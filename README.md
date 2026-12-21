@@ -2,6 +2,22 @@
 
 Local noncommercial Android adaptation of [Nightmare Mobile](https://github.com/AbrahamPaulJ/nightmare-mobile/tree/8d02947f57363411141b45df4e123d5a6f1cd819) by Abraham Paul Jaison, based on 1.6.446. Branch `s24-offline`, package `app.pocketgraph.offline`. See [NOTICE](NOTICE) and [LICENSE](LICENSE).
 
+## Changes in 0.2.1
+
+The first Run probes the local engine before starting it. Version 0.2.0 threw an exception when the Unix socket was absent, which aborted the launch. A cold probe now returns a disconnected response so the launcher can start the app's own child process. Unexpected render exceptions appear on the canvas run bar.
+
+### First physical render · Galaxy S26 Ultra
+
+On 2026-12-21 a Galaxy S26 Ultra (SM-S948U, SM8850, v81) rendered one 512 × 512 MOSS SFT image from a cold engine. The saved workflow used seed 42, Euler, CFG 1, 8 steps and the bundled speed LoRA at 1.0. The app reported NPU INT8. The image showed a red fox in a snowy pine forest at dawn.
+
+| Measurement | Seconds |
+| --- | ---: |
+| Sampling alone | 13.37 |
+| Graph including sampling | 16.64 |
+| Backend start through result saved | 18.95 |
+
+These durations overlap. This single test does not establish sustained throughput or predict S24+ performance. The native engine reported that force_ref_timestep_zero is Krea2-only. Decoding and saving completed for this text-only graph.
+
 ## Changes in 0.2.0
 
 - Both Hexagon targets ship in one signed APK. The app picks v75 for SM8650 and v81 for SM8850. It stages only the matching QNN trio, shared pair and DSP kernel, checking their SHA-256 values at startup. The MOSS pack, application ID and workflow format are unchanged.
@@ -13,7 +29,7 @@ Local noncommercial Android adaptation of [Nightmare Mobile](https://github.com/
 - Local, SHA-256 checked MOSS directory installation through the Android folder picker. Select the copied MOSS-S24 directory. Runtime assets come from the APK. The app requires no network permissions, root access or running server on a second device.
 - The native canvas, queue, results and LoRA picker are retained. The Pocket Graph bar can create an 8-step MOSS preset or translate a supported ComfyUI JSON into native prompt, sampler and output nodes. It can also export a conventional 10-node ComfyUI workflow. Export uses desktop filenames and the fixed Euler preset.
 - This is a converter for a subset of MOSS SFT text-to-image graphs. Import keeps positive text, size fitted to the 512–1024 grid and a mobile seed. No arbitrary Python execution, full layout round trip or matching desktop pixels. Foxlet translation and the network API are disabled. Some inherited screens still describe upstream online features.
-- Desktop tests cover the converter and the contents of the APK. Physical SM8650 and SM8850 renders remain unverified.
+- Desktop tests cover the converter and the contents of the APK. The S26 Ultra passed a cold-start test on 0.2.1. An S24+ render remains unverified.
 
 ## Build on Windows
 
@@ -33,6 +49,8 @@ For host converter tests after assembly, use JDK 21 with the compiled debug clas
 ~~~powershell
 java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar" tools/CheckPocket.java ../research/comfy-moss.json ../PocketGraph-MOSS.json
 java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar;$env:ANDROID_HOME/platforms/android-35/android.jar" tools/CheckRuntime.java app/build/outputs/apk/debug/app-debug.apk
+# Set $coroutines to the kotlinx-coroutines-core-jvm 1.10.2 jar.
+java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar;$env:ANDROID_HOME/platforms/android-35/android.jar;$coroutines" tools/CheckColdStart.java
 ~~~
 
 ---

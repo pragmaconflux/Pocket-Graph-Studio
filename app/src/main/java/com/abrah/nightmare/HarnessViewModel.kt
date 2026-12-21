@@ -11742,7 +11742,12 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
                 // all -- indistinguishable from one that never started. This
                 // project has already lost a session to an op that failed in
                 // silence (`notes/HANDOFF.md` §5).
-                say("$label threw ${e.javaClass.simpleName}: ${e.message}", bad = true)
+                val failure = "$label threw ${e.javaClass.simpleName}: ${e.message}"
+                if (label == "canvas" || label == "batch" || label == "upscale-batch") {
+                    runError = failure
+                    ErrorReport.record(e)
+                }
+                say(failure, bad = true)
             } finally {
                 // ⚠ FIRST in the finally: every other line here can throw, and a
                 // breadcrumb left behind turns the next routine reclaim into a
