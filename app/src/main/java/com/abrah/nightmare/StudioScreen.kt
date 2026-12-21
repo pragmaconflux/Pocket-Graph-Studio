@@ -1,5 +1,8 @@
 package com.abrah.nightmare
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.zIndex
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
@@ -8,7 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,7 +30,7 @@ private val chrome = Color(0xff202126)
 @Composable
 internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
     var canvas by remember { mutableStateOf<StudioCanvas?>(null) }
-    var menu by remember { mutableStateOf(false) }
+    var field by remember { mutableStateOf<StudioField?>(null) }
     var library by remember { mutableStateOf(false) }
     var showImage by remember { mutableStateOf(false) }
     var selected by remember { mutableIntStateOf(0) }
@@ -49,61 +51,73 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
     val reset = vm.reset
     MaterialTheme(colorScheme = darkColorScheme(primary = blue, background = chrome, surface = chrome,
         surfaceContainerHigh = Color(0xff282a30), onSurface = Color(0xffeceef4))) {
-        Column(Modifier.fillMaxSize().background(chrome).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal=6.dp), verticalAlignment=Alignment.CenterVertically) {
-                Box {
-                    TextButton(onClick={menu=true},contentPadding=PaddingValues(8.dp)) { Text("☰",fontSize=22.sp) }
-                    DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
-                        @Composable fun item(title: String, action: () -> Unit) {
-                            DropdownMenuItem(text={Text(title)}, onClick={menu=false;action()})
-                        }
-                        item("New MOSS workflow") { vm.change(StudioGraph.starter()); vm.reset++ }
-                        item("Open workflow…") { pick.launch(arrayOf("*/*")) }
-                        item("Save workflow JSON…") { save.launch("PocketGraph-MOSS.json") }
-                        item("Export diagnostics…") { logs.launch("PocketGraph-Studio-diagnostics.txt") }
-                        item("Canvas controls") {
-                            vm.notice = "Tap a node to edit it. Drag to move. Pinch to zoom. Drag from a right socket to a matching input, or tap both in turn. Tap a connected input to unplug it. Fit frames all nodes. Edits autosave locally."
-                        }
+        Box(Modifier.fillMaxSize().background(chrome).safeDrawingPadding()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().zIndex(1f).background(chrome).heightIn(min=54.dp).padding(horizontal=6.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    StudioMenu(vm,fit={canvas?.fit()},add={library=true},result={showImage=true},
+                        openJson={pick.launch(arrayOf("*/*"))}, exportJson={save.launch("PocketGraph-MOSS.json")},
+                        logs={logs.launch("PocketGraph-Studio-"+System.currentTimeMillis()+".txt")})
+                    Column(Modifier.weight(1f)) {
+                        Text("Studio", fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+                        Text(if (setup.ready) "MOSS SFT   /   v${setup.runtimeArch}" else "Canvas only",fontSize=11.sp,color=blue)
+                    }
+                    TextButton(enabled=vm.canUndo,onClick={vm.undo()}) { Text("Undo") }
+                    TextButton(enabled=preview!=null,onClick={showImage=true}) { Text("Result") }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
+                    AndroidView(factory={ctx -> StudioCanvas(ctx).also { v ->
+                        v.vm=vm
+                        v.edit={selected=it}
+                        v.quickEdit={id,k,x,y -> field=StudioField(id,k,x,y)}
+                        v.showImage={showImage=true}
+                        v.tip={hint=it}
+                        v.zoomChanged={zoom=it}
+                        canvas=v
+                    }}, modifier=Modifier.fillMaxSize().clipToBounds(),update={ v ->
+                        // AndroidView tracks the graph and result snapshots to invalidate its native canvas.
+                        v.contentDescription="Workflow with ${graph.nodes.size} nodes, " + (if (busy) "running" else "idle") +
+                            (if (preview != null) ", result available" else "")
+                        v.sync(reset)
+                    })
+                    if (hint != null) Surface(Modifier.align(Alignment.TopCenter).padding(8.dp), shape=RoundedCornerShape(10.dp)) {
+                        Text(hint.orEmpty(), color=blue,modifier=Modifier.padding(10.dp),fontSize=13.sp)
                     }
                 }
-                Column(Modifier.weight(1f)) {
-                    Text("Pocket Graph Studio", fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
-                    Text(if (setup.ready) "MOSS SFT   /   v${setup.runtimeArch}" else "Canvas only",fontSize=11.sp,color=blue)
+                if (busy) RenderProgress(vm)
+                Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                    TextButton(onClick={library=true}) { Text("+ Node") }
+                    TextButton(onClick={canvas?.fit()}) { Text("Fit · $zoom%") }
+                    Spacer(Modifier.width(8.dp))
+                    if (!busy) Text(vm.status, fontSize=12.sp, maxLines=2, color=Color(0xffc4ccd8))
                 }
-                TextButton(enabled=vm.canUndo,onClick={vm.undo()}) { Text("Undo") }
-                TextButton(enabled=preview!=null,onClick={showImage=true}) { Text("Result") }
-            }
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                AndroidView(factory={ctx -> StudioCanvas(ctx).also { v ->
-                    v.vm=vm
-                    v.edit={selected=it}
-                    v.showImage={showImage=true}
-                    v.tip={hint=it}
-                    v.zoomChanged={zoom=it}
-                    canvas=v
-                }}, modifier=Modifier.fillMaxSize(),update={ v ->
-                    // AndroidView tracks the graph and result snapshots to invalidate its native canvas.
-                    v.contentDescription="Workflow with ${graph.nodes.size} nodes, " + (if (busy) "running" else "idle") +
-                        (if (preview != null) ", result available" else "")
-                    v.sync(reset)
-                })
-                if (hint != null) Surface(Modifier.align(Alignment.TopCenter).padding(8.dp), shape=RoundedCornerShape(10.dp)) {
-                    Text(hint.orEmpty(), color=blue,modifier=Modifier.padding(10.dp),fontSize=13.sp)
+                Button(enabled=!vm.releasing,onClick={if (setup.ready) vm.submit() else setup.canvas=false},
+                    modifier=Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,bottom=10.dp).height(48.dp),
+                    shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xff3475db),contentColor=Color.White)) {
+                    Text(when { !setup.ready -> "Set up MOSS"; busy -> "+ Queue prompt  ·  ${vm.waiting} waiting"; else -> "▶   Queue Prompt" },
+                        fontSize=16.sp,fontWeight=FontWeight.SemiBold)
                 }
             }
-            if (busy) LinearProgressIndicator(progress={vm.fraction},modifier=Modifier.fillMaxWidth())
-            Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                TextButton(onClick={library=true}) { Text("+ Node") }
-                TextButton(onClick={canvas?.fit()}) { Text("Fit · $zoom%") }
-                Spacer(Modifier.weight(1f))
-                Text(vm.status, fontSize=12.sp, maxLines=1, color=Color(0xffc4ccd8))
-                if (busy) TextButton(onClick={vm.stop()}) { Text("Stop", color=Color(0xffffa4a4)) }
+            if (showImage && preview!=null) {
+                BackHandler { showImage=false }
+                Surface(Modifier.fillMaxSize().zIndex(2f),color=Color.Black) {
+                    Column(Modifier.fillMaxSize().padding(horizontal=14.dp)) {
+                        Row(Modifier.fillMaxWidth().heightIn(min=56.dp),verticalAlignment=Alignment.CenterVertically) {
+                            TextButton(onClick={showImage=false}) { Text("‹  Back to graph") }
+                            Spacer(Modifier.weight(1f))
+                            Text("${preview.width} × ${preview.height}",fontSize=14.sp,color=Color.White)
+                        }
+                        Image(preview.asImageBitmap(),"Latest image",Modifier.fillMaxWidth().weight(1f))
+                        Text("Pictures/PocketGraphStudio",Modifier.padding(vertical=12.dp),fontSize=13.sp,color=Color.White)
+                    }
+                }
             }
-            Button(onClick={if (setup.ready) vm.submit() else setup.canvas=false},
-                modifier=Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,bottom=10.dp).height(48.dp),
-                shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xff3475db),contentColor=Color.White)) {
-                Text(when { !setup.ready -> "Set up MOSS"; busy -> "+ Queue prompt  ·  ${vm.waiting} waiting"; else -> "▶   Queue Prompt" },
-                    fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+            field?.let { hit ->
+                graph.index[hit.id]?.let { node ->
+                    Box(Modifier.fillMaxSize().imePadding().zIndex(3f)) {
+                        QuickField(hit,node,vm,close={field=null},more={field=null;selected=hit.id})
+                    }
+                }
             }
         }
         if (library) {
@@ -124,14 +138,6 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
         }
         graph.index[selected]?.let { node ->
             key(node.id) { StudioEditor(node,vm) { selected=0 } }
-        }
-        if (showImage && preview!=null) Dialog(onDismissRequest={showImage=false},
-            properties=DialogProperties(usePlatformDefaultWidth=false)) {
-            Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(14.dp)) {
-                Image(preview.asImageBitmap(),"Latest image",Modifier.fillMaxWidth().weight(1f))
-                Text("${preview.width} × ${preview.height}  ·  Pictures/PocketGraphStudio",fontSize=13.sp,color=Color.White)
-                Button(onClick={showImage=false},modifier=Modifier.fillMaxWidth()) { Text("Back to graph") }
-            }
         }
         vm.notice?.let { msg ->
             AlertDialog(onDismissRequest={vm.notice=null},title={Text("Studio")},text={Text(msg,Modifier.verticalScroll(rememberScrollState()))},
@@ -155,13 +161,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                 Text("#${node.id}    ${node.title}",color=Color(StudioCanvas.color(node.kind.output)),fontSize=20.sp,fontWeight=FontWeight.SemiBold)
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     for ((k,v) in values) {
-                        val choices = when(k) {
-                            "width","height" -> (512..1024 step 64).map { it.toString() }
-                            "sampler" -> StudioGraph.samplers
-                            "scheduler" -> StudioGraph.schedules
-                            "lora" -> vm.adapters()
-                            else -> emptyList()
-                        }
+                        val choices = fieldOptions(k,vm)
                         when {
                             choices.isNotEmpty() -> StudioChoice(k,v,choices){values=values+(k to it)}
                             k in listOf("model","encoder","vae") -> {
@@ -210,12 +210,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                     TextButton(onClick=close) {Text("Cancel")}
                     Button(enabled=!vm.importing,onClick={
                         try {
-                            for ((k,v) in values) when(k) {
-                                "seed" -> require((v.toIntOrNull() ?: -1)>=0) { "Use seed 0 to 2147483647." }
-                                "steps" -> require((v.toIntOrNull() ?: 0) in 1..50) { "Use 1 to 50 steps." }
-                                "cfg" -> require((v.toDoubleOrNull() ?: 0.0) in 1.0..15.0) { "Use CFG 1 to 15." }
-                                "strength" -> require((v.toDoubleOrNull() ?: 99.0) in -2.0..2.0) { "Use a strength from −2 to 2." }
-                            }
+                            for ((k,v) in values) StudioGraph.validateField(k,v)
                             var g=vm.graph.replace(node.copy(params=values,ins=emptyMap()))
                             for ((key,id) in ins) g=g.connect(id,node.id,key)
                             vm.change(g); close()

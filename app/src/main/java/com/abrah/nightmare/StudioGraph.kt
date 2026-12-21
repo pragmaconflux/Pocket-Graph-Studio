@@ -35,6 +35,13 @@ internal data class StudioNode(
         else -> 54f + 27f * maxOf(kind.inputs.size, if (kind.output.isEmpty()) 0 else 1) + 34f * params.size
     }
     fun value(name: String) = params.getValue(name)
+    val fieldTop get() = 45f + 27f * maxOf(1, kind.inputs.size)
+    fun fieldAt(yInCard: Float): String? {
+        val offset = yInCard - fieldTop
+        if (offset < 0 || yInCard >= height - 6) return null
+        if (kind == StudioType.TEXT) return "text"
+        return params.keys.elementAtOrNull((offset / 34).toInt())?.takeUnless { it in listOf("model","encoder","vae") }
+    }
 }
 
 internal data class StudioPlan(
@@ -46,6 +53,31 @@ internal data class StudioPlan(
 internal data class StudioGraph(val nodes: List<StudioNode>) {
     val index = nodes.associateBy { it.id }
     fun replace(node: StudioNode) = copy(nodes = nodes.map { if (it.id == node.id) node else it })
+    fun arrange(): StudioGraph {
+        val left = listOf(StudioType.CLIP, StudioType.MODEL, StudioType.LORA, StudioType.LATENT, StudioType.VAE)
+        val right = listOf(StudioType.TEXT, StudioType.SAMPLE, StudioType.DECODE, StudioType.SAVE)
+        val positions = mutableMapOf<Int, StudioNode>()
+        fun stack(kinds: List<StudioType>, x: Float) {
+            var y = 0f
+            for (kind in kinds) for (node in nodes.filter { it.kind == kind }) {
+                if (kind == StudioType.VAE) y = maxOf(y, 815f)
+                if (kind == StudioType.SAMPLE) y += 16f
+                positions[node.id] = node.copy(x=x, y=y)
+                y += node.height + 48f
+            }
+        }
+        stack(left,0f)
+        stack(right,362f)
+        return copy(nodes=nodes.map { positions.getValue(it.id) })
+    }
+    // The 0.3.0 template can be upgraded without moving a user's hand-placed nodes.
+    fun upgradeLayout(): StudioGraph {
+        val old = starterPositions(PocketComfy.Plan("")).index
+        return if (nodes.size == old.size && nodes.all {
+            val before = old[it.id]
+            before != null && before.kind == it.kind && before.x == it.x && before.y == it.y
+        }) arrange() else this
+    }
     fun remove(id: Int) = copy(nodes = nodes.filterNot { it.id == id }.map { n ->
         n.copy(ins = n.ins.filterValues { it != id })
     })
@@ -169,7 +201,18 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         fun validAdapter(name: String) = name.length in 1..190 && name.endsWith(".safetensors", true) &&
             name.none { it in "/\\,@:" || it.isISOControl() }
 
-        fun starter(plan: PocketComfy.Plan = PocketComfy.Plan("a red fox sitting in a snowy pine forest at dawn, soft light, photograph")): StudioGraph {
+        fun validateField(k:String,v:String) {
+            when(k) {
+                "seed" -> require((v.toIntOrNull() ?: -1)>=0) { "Use seed 0 to 2147483647." }
+                "steps" -> require((v.toIntOrNull() ?: 0) in 1..50) { "Use 1 to 50 steps." }
+                "cfg" -> require((v.toDoubleOrNull() ?: 0.0) in 1.0..15.0) { "Use CFG 1 to 15." }
+                "strength" -> require((v.toDoubleOrNull() ?: 99.0) in -2.0..2.0) { "Use a strength from −2 to 2." }
+                "prefix" -> require(v.isNotBlank() && v.matches(Regex("[A-Za-z0-9 _-]{1,48}"))) { "Use 1–48 letters, digits, spaces, _ or -." }
+            }
+        }
+        fun starter(plan: PocketComfy.Plan = PocketComfy.Plan("a red fox sitting in a snowy pine forest at dawn, soft light, photograph")) =
+            starterPositions(plan).arrange()
+        private fun starterPositions(plan: PocketComfy.Plan): StudioGraph {
             fun n(id: Int, t: StudioType, x: Int, y: Int, vararg inputs: Int) =
                 StudioNode(id, t, x.toFloat(), y.toFloat(), ins = t.inputs.map { it.first }.zip(inputs.toList()).toMap())
             return StudioGraph(listOf(

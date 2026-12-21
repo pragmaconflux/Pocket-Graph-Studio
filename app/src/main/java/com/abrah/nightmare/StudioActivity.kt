@@ -56,7 +56,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     private val history = ArrayDeque<StudioGraph>()
     private val loraDir get() = BackendProcess.lorasDir(app)
     private val queue = ArrayDeque<StudioGraph>()
-    var graph by mutableStateOf(runCatching { StudioGraph.read(draft.readText()) }.getOrElse { StudioGraph.starter() })
+    val library = StudioLibrary(File(app.filesDir, "studio/workflows"))
+    var graph by mutableStateOf(runCatching { StudioGraph.read(draft.readText()).upgradeLayout() }.getOrElse { StudioGraph.starter() })
         private set
     var notice by mutableStateOf<String?>(null)
     var preview by mutableStateOf(if (last.isFile) BitmapFactory.decodeFile(last.path) else null)
@@ -64,14 +65,63 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var fraction by mutableFloatStateOf(0f)
     var waiting by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
+    var startedAt by mutableLongStateOf(0L)
+    var releasing by mutableStateOf(false)
+        private set
     var importing by mutableStateOf(false)
     var canUndo by mutableStateOf(false)
     var reset by mutableIntStateOf(0)
     private var lastIssue = ""
-    private val ops by lazy { HarnessOps(app, object: HarnessOps.Sink {
+    private val opsHolder = lazy { HarnessOps(app, object: HarnessOps.Sink {
         override fun say(text: String, bad: Boolean) { if (bad) lastIssue = text }
     }) }
+    private val ops by opsHolder
     private val engine by lazy { ApiCore(app, ops, "studio") }
+
+    fun release(clear: Boolean) {
+        if (busy || releasing || importing) return
+        releasing = true
+        status = "Unloading…"
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    check(RunLock.tryAcquire("studio-release")) { "Wait for generation to finish." }
+                    try {
+                        synchronized(BackendIdle) {
+                            check(!BackendIdle.inUse()) { "A render is still using the model." }
+                            BackendProcess.stop()
+                            if (clear && opsHolder.isInitialized()) {
+                                ops.dropNodeCache()
+                                ops.images.clear()
+                            }
+                        }
+                        track(if (clear) "Model unloaded and render cache cleared" else "Model unloaded")
+                    } finally { RunLock.release("studio-release") }
+                }
+                status = if (clear) "Unloaded · cache cleared" else "Model unloaded"
+            } catch (e: Exception) {
+                notice = e.message ?: "Could not unload the model."
+                status = "Release failed"
+            } finally { releasing = false }
+        }
+    }
+
+    fun saveNamed(name: String, overwrite: Boolean) {
+        val snapshot = graph
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { library.save(name,snapshot,overwrite) }
+                notice = "Saved “$name” in Workflows on this phone."
+            } catch (e: Exception) { notice = "Could not save workflow. " + e.message }
+        }
+    }
+    fun openNamed(name: String) = viewModelScope.launch {
+        try {
+            val saved = withContext(Dispatchers.IO) { library.open(name) }
+            change(saved)
+            reset++
+        } catch (e: Exception) { notice = "Could not open workflow. " + e.message }
+    }
 
     fun change(g: StudioGraph, remember: Boolean = true) {
         if (graph == g) return
@@ -103,7 +153,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     }
                     text.toString()
                 }
-                StudioGraph.read(raw) to (JSONObject(raw).optJSONObject("extra")?.optInt("pocketStudio") != 1)
+                StudioGraph.read(raw).upgradeLayout() to (JSONObject(raw).optJSONObject("extra")?.optInt("pocketStudio") != 1)
             }
             change(g)
             reset++
@@ -113,7 +163,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     fun export(uri: Uri, text: String) = viewModelScope.launch {
         try {
             withContext(Dispatchers.IO) {
-                checkNotNull(app.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(text) }
+                checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
             }
             notice = "Workflow saved. Desktop ComfyUI needs the corresponding desktop weights."
         } catch (e: Exception) { notice = "Export failed. " + e.message }
@@ -169,15 +219,18 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     appendLine("Hexagon v" + DeviceProbe.caps().arch + "  |  S24+ MOSS profile")
                     appendLine("Pack present: " + PocketPack.ready(app))
                     appendLine("Time in UTC. Prompts, media, paths and identifiers omitted.")
-                    if (report.isFile) append(report.readText())
+                    synchronized(this@StudioEngine) {
+                        if (report.isFile) append(report.readText())
+                    }
                 }
-                checkNotNull(app.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(text) }
+                checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
             }
-            notice = "Diagnostics saved. You can review the text file before sharing."
+            notice = "Log saved. You can review the text file before sharing."
         } catch (e: Exception) { notice = "Could not save diagnostics. " + e.message }
     }
 
     fun submit() {
+        if (releasing) return
         try {
             check(PocketPack.ready(app)) { "Choose the MOSS-S24 folder before running." }
             val p = graph.compile()
@@ -186,7 +239,11 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             require(queue.size < 5) { "Five jobs are already waiting." }
             queue.addLast(graph)
             waiting = queue.size
-        } catch (e: Exception) { notice = e.message; return }
+        } catch (e: Exception) {
+            track("Queue rejected before render: ${e.javaClass.simpleName}, nodes=${graph.nodes.size}, waiting=$waiting")
+            notice = e.message
+            return
+        }
         if (busy) return
         busy = true
         viewModelScope.launch {
@@ -196,10 +253,10 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     waiting = queue.size
                     fraction = 0f
                     status = "Starting engine"
-                    val start = android.os.SystemClock.elapsedRealtime()
+                    startedAt = android.os.SystemClock.elapsedRealtime()
                     val png = withContext(Dispatchers.IO) { render(snapshot) }
                     preview = png
-                    val elapsed = (android.os.SystemClock.elapsedRealtime() - start) / 1000.0
+                    val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000.0
                     status = "Saved · %.1f s".format(elapsed)
                     fraction = 1f
                 }
@@ -244,7 +301,14 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         try {
             val answer = engine.run(job) { event, data ->
                 when (event) {
-                    "node" -> status = if (data.optString("node") == "generate") "Encoding prompt" else "Preparing"
+                    "node" -> {
+                        status = when(data.optString("node")) {
+                            "generate" -> "Encoding prompt"
+                            "prompt" -> "Preparing"
+                            else -> "Preparing output"
+                        }
+                        track("$status at ${android.os.SystemClock.elapsedRealtime()-started} ms")
+                    }
                     "progress" -> {
                         val step = data.optInt("step")
                         val total = data.optInt("total", p.steps).coerceAtLeast(1)
@@ -252,12 +316,17 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                         fraction = (step.toFloat()/total).coerceIn(0f, 1f)
                         status = if (step >= total) "Decoding" else "Sampling $step / $total"
                     }
-                    "done_node" -> if (data.optString("outcome") == "failed") lastIssue = data.optString("detail")
+                    "done_node" -> {
+                        val outcome = data.optString("outcome")
+                        if (outcome == "failed") lastIssue = data.optString("detail")
+                        track("$status · $outcome in ${data.optLong("ms")} ms")
+                    }
                 }
             }.answer
             if (answer.has("error")) error(answer.getString("error") + if (lastIssue.isBlank()) "" else "\n$lastIssue")
             val output = answer.getJSONArray("results").optJSONObject(0) ?: error(lastIssue.ifBlank { "No image returned." })
             val file = engine.resultFileOf(output.getString("url"))
+            status = "Saving PNG"
             val bitmap = checkNotNull(BitmapFactory.decodeFile(file.path)) { "Cannot decode result." }
             file.copyTo(last, overwrite = true)
             File(file.parentFile, "workflow.json").writeText(snapshot.json())

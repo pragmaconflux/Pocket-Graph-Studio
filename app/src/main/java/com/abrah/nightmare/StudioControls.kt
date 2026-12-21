@@ -1,0 +1,212 @@
+package com.abrah.nightmare
+
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+@Composable
+internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, result: () -> Unit,
+                        openJson: () -> Unit, exportJson: () -> Unit, logs: () -> Unit) {
+    var section by remember { mutableStateOf("") }
+    var popup by rememberSaveable { mutableStateOf("") }
+    fun close() { section = "" }
+    fun dialog(name: String) { close(); popup = name }
+    Box {
+        TextButton(onClick={section="Menu"},contentPadding=PaddingValues(8.dp)) { Text("☰  Menu") }
+        DropdownMenu(expanded=section.isNotEmpty(),onDismissRequest={close()}, modifier=Modifier.widthIn(min=232.dp)) {
+            @Composable fun item(label: String, enabled: Boolean = true, action: () -> Unit) {
+                DropdownMenuItem(text={Text(label)}, enabled=enabled,onClick={close();action()})
+            }
+            if (section != "Menu" && section.isNotEmpty()) {
+                item("‹   $section") { section="Menu" }
+                HorizontalDivider()
+            }
+            when(section) {
+                "Menu" -> {
+                    for (name in listOf("Workflow","Edit","View","Models","Help")) {
+                        DropdownMenuItem(text={Text(name)}, trailingIcon={Text("›",fontSize=20.sp)}, onClick={section=name})
+                    }
+                    HorizontalDivider()
+                    item("Export logs…", action=logs)
+                }
+                "Workflow" -> {
+                    item("New MOSS workflow") { vm.change(StudioGraph.starter()); vm.reset++ }
+                    item("Open workflow…") { dialog("Open workflow") }
+                    item("Save as…") { dialog("Save as") }
+                    HorizontalDivider()
+                    item("Import workflow JSON…", action=openJson)
+                    item("Export workflow JSON…", action=exportJson)
+                }
+                "Edit" -> {
+                    item("Undo", vm.canUndo) { vm.undo() }
+                    item("Add node…", action=add)
+                    item("Arrange nodes") { vm.change(vm.graph.arrange()); vm.reset++ }
+                }
+                "View" -> {
+                    item("Fit all nodes", action=fit)
+                    item("Last result", vm.preview != null, result)
+                }
+                "Models" -> {
+                    val idle = !vm.busy && !vm.importing && !vm.releasing
+                    item("Unload model",idle) { vm.release(false) }
+                    item("Unload & clear cache",idle) { vm.release(true) }
+                    Text(if (idle) "Clears render memory only. Files stay on your phone. The next run reloads the model."
+                        else "Available when rendering and imports finish.",
+                        Modifier.width(244.dp).padding(16.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
+                }
+                "Help" -> {
+                    item("Canvas controls") {
+                        vm.notice = "Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nThe draft saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
+                    }
+                    item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
+                }
+            }
+        }
+    }
+    if (popup.isNotEmpty()) {
+        val saving = popup == "Save as"
+        val names = remember(popup) { vm.library.names() }
+        var name by rememberSaveable { mutableStateOf("") }
+        var replace by remember { mutableStateOf(false) }
+        val target = name.trim()
+        AlertDialog(onDismissRequest={popup=""},title={Text(popup)},text={
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                if (saving) {
+                    OutlinedTextField(name,{ name=it.take(64); replace=false },singleLine=true, label={Text("Workflow name")})
+                    Text(if (replace) "Replace “$target”? The previously saved copy will be overwritten."
+                        else "Saved in Studio on this phone. Export JSON to keep a copy outside the app.",fontSize=13.sp)
+                } else if (names.isEmpty()) Text("No saved workflows yet. Open a JSON file or use Save as to save your draft.")
+                if (!replace) LazyColumn(Modifier.heightIn(max=280.dp)) {
+                    items(names) { entry ->
+                        Text(entry,Modifier.fillMaxWidth().clickable {
+                            if (saving) name=entry else { popup=""; vm.openNamed(entry) }
+                        }.padding(vertical=12.dp),color=MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        },dismissButton={ TextButton(onClick={popup=""}) { Text("Cancel") } },
+        confirmButton={
+            if (saving) TextButton(enabled=target.isNotBlank(),onClick={
+                if (target in names && !replace) replace=true
+                else { vm.saveNamed(target,replace); popup="" }
+            }) { Text(if (replace) "Replace" else "Save") }
+            else TextButton(onClick={popup="";openJson()}) { Text("Open JSON…") }
+        })
+    }
+}
+
+@Composable
+internal fun RenderProgress(vm: StudioEngine) {
+    val start = vm.startedAt
+    val elapsed by produceState(0.0,start) {
+        while (start > 0L) {
+            value = (SystemClock.elapsedRealtime()-start)/1000.0
+            delay(200)
+        }
+    }
+    val fraction = vm.fraction
+    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
+        Text(vm.status,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=14.sp)
+        Text("%.1f s".format(elapsed),color=MaterialTheme.colorScheme.primary,fontSize=14.sp)
+        TextButton(onClick={vm.stop()}) { Text("Stop",color=Color(0xffffa4a4)) }
+    }
+    if (fraction > 0f && fraction < 1f) LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
+    else LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+}
+
+internal data class StudioField(val id:Int, val key:String, val x:Float, val y:Float)
+internal fun fieldOptions(k: String, vm: StudioEngine): List<String> = when(k) {
+    "width","height" -> (512..1024 step 64).map { it.toString() }
+    "sampler" -> StudioGraph.samplers
+    "scheduler" -> StudioGraph.schedules
+    "lora" -> vm.adapters()
+    else -> emptyList()
+}
+
+@Composable
+internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, close: () -> Unit, more: () -> Unit) {
+    BackHandler { close() }
+    val key = hit.key
+    val options = remember(hit) { fieldOptions(key,vm) }
+    val old = node.value(key)
+    val numeric = key in listOf("seed","steps","cfg","strength")
+    val prompt = key == "text"
+    var value by rememberSaveable(stateSaver=TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(old, if (numeric) TextRange(0,old.length) else TextRange(old.length)))
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun apply(s:String) {
+        try {
+            val v = if (numeric) s.trim().replace(',','.') else s
+            StudioGraph.validateField(key,v)
+            vm.change(vm.graph.replace(node.copy(params=node.params+(key to v))))
+            close()
+        } catch (e:Exception) { error=e.message }
+    }
+    // Position in canvas pixels. Remeasure on keyboard insets so Apply stays reachable.
+    Box(Modifier.fillMaxSize().background(Color(0x55000000)).clickable(onClickLabel="Cancel edit") { close() })
+    Surface(Modifier.layout { measurable, constraints ->
+        val margin = 6.dp.roundToPx()
+        val card = measurable.measure(constraints.copy(minWidth=0,minHeight=0,
+            maxWidth=minOf(328.dp.roundToPx(),(constraints.maxWidth-2*margin).coerceAtLeast(0)),
+            maxHeight=(constraints.maxHeight-2*margin).coerceAtLeast(0)))
+        layout(constraints.maxWidth,constraints.maxHeight) {
+            val x = (hit.x.toInt()-card.width/2).coerceIn(margin,maxOf(margin,constraints.maxWidth-card.width-margin))
+            val y = (hit.y.toInt()+54.dp.roundToPx()-card.height/2).coerceIn(margin,maxOf(margin,constraints.maxHeight-card.height-margin))
+            card.place(x,y)
+        }
+    },shape=RoundedCornerShape(14.dp),tonalElevation=8.dp,shadowElevation=8.dp) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+            verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text("#${node.id}   ${node.title}   /   $key",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
+            if (options.isNotEmpty()) {
+                for (option in options) {
+                    Text((if (option==old) "✓  " else "")+option,
+                        Modifier.fillMaxWidth().clickable { apply(option) }.padding(vertical=11.dp),
+                        color=if(option==old) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                }
+            } else {
+                val focus = remember { FocusRequester() }
+                OutlinedTextField(value,{ if (it.text.length<=32768) { value=it;error=null } },
+                    modifier=Modifier.fillMaxWidth().focusRequester(focus), singleLine=!prompt,
+                    minLines=if(prompt) 3 else 1,maxLines=if(prompt) 6 else 1,
+                    keyboardOptions=KeyboardOptions(keyboardType=when(key) {
+                        "steps","seed" -> KeyboardType.Number
+                        "cfg" -> KeyboardType.Decimal
+                        else -> KeyboardType.Text
+                    },imeAction=if(prompt) ImeAction.Default else ImeAction.Done),
+                    keyboardActions=KeyboardActions(onDone={apply(value.text)}),isError=error!=null)
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                error?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=13.sp) }
+            }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                if (options.isNotEmpty()) TextButton(onClick=more) { Text("Node…") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick=close) { Text("Cancel") }
+                if (options.isEmpty()) Button(onClick={apply(value.text)}) { Text("Apply") }
+            }
+        }
+    }
+}

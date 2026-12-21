@@ -2,6 +2,9 @@ package com.abrah.nightmare
 
 import android.content.Context
 import android.graphics.*
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -26,6 +29,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
     }
     lateinit var vm: StudioEngine
     var edit: (Int) -> Unit = {}
+    var quickEdit: (Int, String, Float, Float) -> Unit = { _,_,_,_ -> }
     var showImage: () -> Unit = {}
     var tip: (String?) -> Unit = {}
     var zoomChanged: (Int) -> Unit = {}
@@ -43,6 +47,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
     private var origin = PointF()
     private var cursor = PointF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val promptPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14f }
     private val thin = Typeface.create("sans-serif", Typeface.NORMAL)
     private val bold = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
@@ -52,7 +57,9 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         if (cable != 0 && cable !in vm.graph.index) clearCable()
         invalidate()
     }
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { post { fit() } }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (oldw != w || oldh == 0) post { fit() }
+    }
     fun fit() {
         if (!::vm.isInitialized || width == 0 || height == 0) return
         val all = vm.graph.nodes
@@ -60,7 +67,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         val y = all.minOfOrNull { it.y } ?: 0f
         val w = (all.maxOfOrNull { it.x + W } ?: W) - x
         val h = (all.maxOfOrNull { it.y + it.height } ?: W) - y
-        scale = min(width / (w + 90f), height / (h + 74f)).coerceIn(dpi * .1f, dpi * 1.5f)
+        scale = min(width / (w + 104f), height / (h + 74f)).coerceIn(dpi * .1f, dpi * 1.5f)
         dx = width / 2f - (x + w/2) * scale
         dy = height / 2f - (y + h/2) * scale
         zoomChanged((scale / dpi * 100).roundToInt())
@@ -142,7 +149,10 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                     cable != 0 -> if (drag || active != cable) clearCable()
                     !drag && n != null -> {
                         performClick()
-                        if (n.kind == StudioType.SAVE && cursor.y > n.y + 116 && vm.preview != null) showImage()
+                        val key = n.fieldAt(cursor.y-n.y)
+                        if (key != null && cursor.x-n.x in 8f..(W-8f)) {
+                            quickEdit(n.id, key, dx + (n.x+W/2)*scale, e.y)
+                        } else if (n.kind == StudioType.SAVE && cursor.y > n.y + 110 && vm.preview != null) showImage()
                         else edit(n.id)
                     }
                 }
@@ -160,15 +170,29 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         paint.textAlign = if (right) Paint.Align.RIGHT else Paint.Align.LEFT
         c.drawText(s,x,y,paint)
     }
-    private fun wire(c: Canvas, x: Float, y: Float, tx: Float, ty: Float, col: Int) {
+    private fun wire(c: Canvas, x: Float, y: Float, tx: Float, ty: Float, col: Int,
+                     target: StudioNode? = null, key: String = "", nodes: List<StudioNode> = emptyList()) {
         val bend = (abs(tx-x)*.46f).coerceIn(38f,155f)
         val path = Path()
         path.moveTo(x, y)
-        if (tx < x - 90 && ty > y + 105) {
-            val mid = ty - 87
-            path.cubicTo(x+40,y,x+42,mid,x+6,mid)
-            path.lineTo(tx-12,mid)
-            path.cubicTo(tx-47,mid,tx-44,ty,tx,ty)
+        if (target != null && tx < x - 90 && target.y > y + 35) {
+            // Use the actual free space above the destination, independent of its input slot.
+            val bottom = nodes.filter { it.y+it.height <= target.y && it.x+W > tx && it.x < x }
+                .maxOfOrNull { it.y+it.height } ?: y
+            val gap = (target.y-bottom).coerceIn(18f,64f)
+            val lane = when(key) { "positive" -> .64f; "negative" -> .30f; else -> .46f }
+            val mid = target.y-gap*lane
+            val rail = when(key) { "positive" -> 37f; "negative" -> 18f; else -> 25f }
+            val right = x + rail
+            val left = tx - rail
+            val r = min(16f, (mid-y).coerceAtLeast(2f)/2)
+            path.quadTo(right,y,right,y+r)
+            path.lineTo(right,mid-r)
+            path.quadTo(right,mid,right-r,mid)
+            path.lineTo(left+r,mid)
+            path.quadTo(left,mid,left,mid+r)
+            path.lineTo(left,ty-r)
+            path.quadTo(left,ty,tx,ty)
         } else path.cubicTo(x+bend,y,tx-bend,ty,tx,ty)
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 6f; paint.color = 0xff121316.toInt()
         c.drawPath(path,paint)
@@ -177,7 +201,11 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
     }
     override fun onDraw(c: Canvas) {
         if (!::vm.isInitialized) return
-        c.drawColor(0xff151619.toInt())
+        val viewport = c.save()
+        c.clipRect(0,0,width,height)
+        paint.style = Paint.Style.FILL
+        paint.color = 0xff151619.toInt()
+        c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint)
         paint.color = 0xff36383d.toInt()
         paint.style = Paint.Style.FILL
         var grid = 28f * scale
@@ -194,7 +222,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         val nodes = graph.nodes.map { if (it.id == draft?.id) draft!! else it }.sortedBy { it.id == active }
         val map = nodes.associateBy { it.id }
         for (n in nodes) n.kind.inputs.forEachIndexed { i, (key,t) ->
-            map[n.ins[key]]?.let { src -> wire(c,src.x+W,src.y+SOCKET,n.x,n.y+SOCKET+i*STEP,color(t)) }
+            map[n.ins[key]]?.let { src -> wire(c,src.x+W,src.y+SOCKET,n.x,n.y+SOCKET+i*STEP,color(t),n,key,nodes) }
         }
         val sampler = nodes.firstOrNull { it.kind == StudioType.SAMPLE }
         for (n in nodes) {
@@ -229,12 +257,20 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 c.drawCircle(0f,y,if (map[cable]?.kind?.output == t) 10f else 7f,paint)
                 if (key !in n.ins) { paint.color = 0xff222327.toInt(); c.drawCircle(0f,y,4f,paint) }
             }
-            val top = 45f+STEP*maxOf(1,n.kind.inputs.size)
+            val top = n.fieldTop
             if (n.kind == StudioType.TEXT) {
                 paint.color = 0xff1e2024.toInt()
                 c.drawRoundRect(10f,top,W-10,n.height-10,6f,6f,paint)
-                val lines = n.value("text").ifBlank { if (negative) "Optional · CFG above 1" else "Tap to enter a prompt" }.replace('\n',' ').chunked(28)
-                for ((i,line) in lines.take(4).withIndex()) text(c,line,18f,top+21+i*19,light,14f)
+                val prompt = n.value("text")
+                val label = prompt.ifBlank { if (negative) "Optional · CFG above 1" else "Tap to enter a prompt" }
+                promptPaint.color = if (prompt.isBlank()) 0xffa3acbb.toInt() else light
+                val layout = StaticLayout.Builder.obtain(label,0,label.length,promptPaint,(W-36).toInt())
+                    .setIncludePad(false).setMaxLines(4).setEllipsize(TextUtils.TruncateAt.END).build()
+                c.save()
+                c.clipRect(18f,top+5,W-18,n.height-12)
+                c.translate(18f,top+8)
+                layout.draw(c)
+                c.restore()
             } else for ((i,field) in n.params.entries.withIndex()) {
                 val y = top+i*34
                 paint.color = 0xff191b1f.toInt()
@@ -260,6 +296,6 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             c.restore()
         }
         map[cable]?.let { wire(c,it.x+W,it.y+SOCKET,cursor.x,cursor.y,color(it.kind.output)) }
-        c.restore()
+        c.restoreToCount(viewport)
     }
 }
