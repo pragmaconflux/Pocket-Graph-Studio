@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
         DeviceProbe.loadHmxVerdict(this)
         com.abrah.nightmare.canvas.RunProgress.load(this)
         // ⭐ The API, if it was left on (`api/ApiService.kt`).
-        runCatching { com.abrah.nightmare.api.ApiService.syncWith(this) }
+        // Offline build. No HTTP listener.
         // ⚠ Before NODE_TYPES is touched: the upscale node's default and its
         // dropdown read this cache, and an empty one makes a new node default to
         // an upscaler that may not be installed.
@@ -208,6 +208,11 @@ class MainActivity : ComponentActivity() {
         // SAME intent, which replayed the last adb op (`model_delete X`) every time.
         if (savedInstanceState == null) { takeOp(intent); takeShare(intent); takeExit(intent) }
         setContent {
+            val setup: PocketSetup = viewModel()
+            if (!setup.canvas) {
+                PocketInstaller(setup)
+                return@setContent
+            }
             // ⚠⚠ Read from the view model, not from `Prefs` directly: the object
             // is a plain singleton with no Compose state, so a write to it would
             // change the value and recompose nothing.
@@ -256,7 +261,9 @@ class MainActivity : ComponentActivity() {
                             Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
                         ) {
                             ExitGuard(vm)
-                            HarnessScreen(op = pending, nonce = pendingNonce, vm = vm)
+                            PocketWorkspace(setup, vm) {
+                                HarnessScreen(op = pending, nonce = pendingNonce, vm = vm)
+                            }
                         }
                     }
                 }

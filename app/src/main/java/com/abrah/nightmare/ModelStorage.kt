@@ -13,7 +13,7 @@ import java.io.IOException
  * Two places, the person's choice in Settings → Downloads:
  * - [Place.APP] — `Android/data/com.abrah.nightmare/files/`, the default. No
  *   permission, invisible to file pickers, wiped on uninstall.
- * - [Place.DOWNLOAD] — `Download/Nightmare/`, visible to every file manager and
+ * - [Place.DOWNLOAD] — `Download/PocketGraph/`, visible to every file manager and
  *   kept across an uninstall. ⚠ Needs **All files access**
  *   (`MANAGE_EXTERNAL_STORAGE`), asked only when a person picks it — the
  *   user's call, 2026-09-26: *"some users would be wary"*.
@@ -43,7 +43,7 @@ object ModelStorage {
     enum class Place { APP, DOWNLOAD }
 
     /** ⭐ The folder under `Download/`, named in the UI as written here. */
-    const val FOLDER = "Nightmare"
+    const val FOLDER = "PocketGraph"
 
     /**
      * ⚠ The subtrees that are MODELS and move with the choice. `downloads/`

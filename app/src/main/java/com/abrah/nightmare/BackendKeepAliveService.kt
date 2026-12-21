@@ -161,7 +161,7 @@ class BackendKeepAliveService : Service() {
                 context, 2, Intent(context, BackendKeepAliveService::class.java).setAction(ACTION_FREE), flags,
             )
             return Notification.Builder(context, CHANNEL)
-                .setContentTitle("Nightmare")
+                .setContentTitle("PocketGraph")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setOngoing(true)

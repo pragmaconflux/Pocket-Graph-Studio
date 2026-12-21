@@ -4,7 +4,7 @@
       한국어. ⚠ 키와 %1$s 순서는 values/strings.xml을 그대로 따릅니다. 위치 지정
       표식은 영어와 어순이 달라질 수 있도록 있는 것입니다.
     -->
-    <string name="app_name">Nightmare</string>
+    <string name="app_name">Pocket Graph</string>
 
     <string name="nav_models">모델</string>
     <string name="nav_flows">플로우</string>

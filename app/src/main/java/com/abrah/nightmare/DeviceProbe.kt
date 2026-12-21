@@ -593,7 +593,9 @@ object DeviceProbe {
     }.getOrDefault(0L)
 
     /** The SoC as Android reports it, uppercased — the key for both tables. */
-    fun soc(): String = (Build.SOC_MODEL ?: "").uppercase()
+    fun soc(): String = (Build.SOC_MODEL ?: "").uppercase().trim().let {
+        if (it.startsWith("SM8650-") || it.startsWith("SM8650 ")) "SM8650" else it
+    }
 
     /**
      * ⭐⭐ What to gate and label with.

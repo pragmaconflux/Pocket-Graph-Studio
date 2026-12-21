@@ -1,10 +1,6 @@
 package com.abrah.nightmare
 
 import android.content.Context
-import io.github.yinvoker.foxlet.ExternalModel
-import io.github.yinvoker.foxlet.Foxlet
-import io.github.yinvoker.foxlet.LanguagePair
-import io.github.yinvoker.foxlet.ModelFiles
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -123,43 +119,13 @@ object PromptTranslate {
 
     /** ⚠ Releases the engine first — it may hold these files open. */
     suspend fun delete(context: Context, source: Source) = lock.withLock {
-        client?.shutdown()
-        client = null
         dir(context, source).deleteRecursively()
     }
 
     private val lock = Mutex()
-    private var client: Foxlet? = null
+    suspend fun translate(context: Context, prompt: String, source: Source): String =
+        error("Prompt translation is unavailable in this offline build.")
 
-    /**
-     * ⭐⭐ [prompt] with every Russian or Chinese PIECE in English, and nothing
-     * else touched.
-     *
-     * ⚠⚠ A prompt is a comma list with weights — `(красная шляпа:1.3), 8k` — and
-     * a translator handed the whole string rewrites it as a sentence, dropping
-     * the commas and the weights. So it is split on commas and newlines; only a
-     * piece with Cyrillic or Han text is translated, and inside a
-     * `(text:weight)` only the text. English tags, embedding names and numbers
-     * pass through as typed.
-     */
-    suspend fun translate(context: Context, prompt: String, source: Source): String = lock.withLock {
-        val foxlet = client ?: Foxlet.create(context.applicationContext).also { client = it }
-        val model = ExternalModel(LanguagePair(source.code, "en"), ModelFiles.fromDirectory(dir(context, source)))
-        val pieces = splitPrompt(prompt)
-        val todo = pieces.withIndex().filter { (_, p) -> p is Piece.Text && detect(p.core) != null }
-        if (todo.isEmpty()) return@withLock prompt
-        val out = foxlet.translator.translate(todo.map { (it.value as Piece.Text).core }, model)
-        val done = pieces.toMutableList()
-        todo.forEachIndexed { k, (i, p) -> done[i] = (p as Piece.Text).copy(core = out[k].trim().trimEnd('.')) }
-        // ⚠ Chinese separators become ", " — CLIP does not read `，` or `、` as a
-        // comma, and they survived translation untouched (measured 2026-09-26).
-        done.replaceAll { if (it is Piece.Sep && it.text.any { c -> c == '，' || c == '、' }) Piece.Sep(", ") else it }
-        done.joinToString("") { it.render() }
-    }
-
-    // ---- prompt pieces ------------------------------------------------------
-
-    /** A separator kept verbatim, or a piece of text with what surrounds its words. */
     sealed interface Piece {
         fun render(): String
         data class Sep(val text: String) : Piece { override fun render() = text }

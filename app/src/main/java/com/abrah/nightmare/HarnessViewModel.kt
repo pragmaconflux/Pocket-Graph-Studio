@@ -1242,6 +1242,18 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
             r.model ?: "?",
         )
 
+    internal fun openPocketPlan(p: PocketComfy.Plan) {
+        guardedOpen("MOSS-Image") {
+            val ctx = getApplication<Application>()
+            SelectedModel.set(ctx, PocketPack.MODEL)
+            val values = com.abrah.nightmare.canvas.PictureParams.Read(
+                prompt = p.prompt, negative = "", seed = p.seed.toLong(), steps = 8, cfg = 1.0,
+                width = p.width, height = p.height, sampler = "euler", from = "ComfyUI",
+            )
+            openWorkflow(pictureParamsFlow(values))
+        }
+    }
+
     fun importWorkflow(uri: android.net.Uri) {
         val ctx = getApplication<Application>()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -2189,6 +2201,7 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun installModel(spec: ModelSpec) {
+        if (PocketPack.OFFLINE) return toast("Offline build. Use Set up for MOSS or import local files.")
         // ⭐⭐ A model with terms the person must accept (MiniMax H3's territories) asks first, here, where every
         // download the screen starts passes: the Models tab, the queue, a flow's missing-model offer.
         if (spec.licence != null && !Prefs.licenceAccepted(getApplication(), spec.id)) {
@@ -5489,6 +5502,7 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
      * and leave two progress owners.
      */
     fun downloadLora(label: String, version: LoraSources.Version) {
+        if (PocketPack.OFFLINE) return toast("Offline build. Use Set up for MOSS or import local files.")
         if (installing != null) return
         val ctx = getApplication<Application>()
         val id = LORA_INSTALL_PREFIX + version.id
@@ -5543,6 +5557,7 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
      * card ([loraFetch]). A failure after the download deletes the file (it is in the way of the next try's disk check).
      */
     fun downloadCheckpoint(label: String, version: LoraSources.Version, target: LoraSources.Target) {
+        if (PocketPack.OFFLINE) return toast("Offline build. Use Set up for MOSS or import local files.")
         if (installing != null) return
         val ctx = getApplication<Application>()
         val id = LORA_INSTALL_PREFIX + version.id
@@ -5853,6 +5868,7 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun chooseApi(on: Boolean) {
+        if (on && PocketPack.OFFLINE) return toast("The network API is disabled in Pocket Graph.")
         val ctx = getApplication<Application>()
         com.abrah.nightmare.api.ApiSettings.setEnabled(ctx, on)
         com.abrah.nightmare.api.ApiService.syncWith(ctx)

@@ -124,3 +124,5 @@ icon-source.png
 media/*.mp4
 media/*.gif
 __pycache__/
+
+app/src/main/assets/pocket-runtime/

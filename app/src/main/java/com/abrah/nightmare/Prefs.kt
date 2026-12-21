@@ -60,7 +60,7 @@ object Prefs {
         // ⚠ An unknown value falls back rather than throwing. A preferences
         // file survives a downgrade, and a theme nobody recognises must not
         // stop the app opening.
-        theme = Theme.entries.firstOrNull { it.name == raw } ?: Theme.SYSTEM
+        theme = Theme.entries.firstOrNull { it.name == raw } ?: Theme.DARK
         accent = Accent.entries.firstOrNull {
             it.name == context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_ACCENT, null)
         } ?: Accent.VIOLET

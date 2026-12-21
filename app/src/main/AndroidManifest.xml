@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- ⚠ INTERNET: the backend is an HTTP server on localhost in this app's
-         process tree; model / LoRA downloads; and the local API (api/ApiService,
-         off by default, LAN-only, token-protected). Generating stays entirely
-         offline — the product claim (docs/ARCHITECTURE.md section 7).
-         Any future plugin download must be host-mediated and manifest-declared,
-         never a raw socket from JS. -->
-    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Drop network permissions even when libraries request them. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" tools:node="remove" />
 
     <!-- ⭐⭐ Android 17: an app targeting SDK 37 must declare this to reach the NPU at all (the
          Android 17 release notes, "NPU Management"). On the 8 Elite Gen 6 (SM8975, HTP v85) every QNN
@@ -16,12 +13,6 @@
          (GitHub #61, #62, #142, #172; the fix is local-dream's PR #370). Not required: a phone with no
          NPU still installs the app and runs the GPU and CPU flows. docs/DEVICES.md -->
     <uses-feature android:name="android.hardware.npu" android:required="false" />
-
-    <!-- ⭐ Android 17, targeting SDK 37: the Wi-Fi's other devices are out of reach, both ways, until
-         the person allows this ("Nearby devices"). Asked only by what needs it (LocalNetwork.kt): the
-         local API, an agent model on a PC at home, a download address on the LAN. The backend on
-         loopback, the internet and a VPN (Tailscale) need nothing. -->
-    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- For OpService, the headless op runner. "Foreground" here means process
          priority, not the screen: it is what keeps a 30 s render alive while the
@@ -87,7 +78,7 @@
         android:theme="@style/Theme.Nightmare"
         tools:targetApi="31"
         xmlns:tools="http://schemas.android.com/tools"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false">
         <!-- ⚠⚠⚠ THE HEXAGON DSP IS REACHED THROUGH A VENDOR LIBRARY, AND FROM
              targetSdk 31 AN APP MUST NAME IT HERE.
 

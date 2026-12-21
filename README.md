@@ -1,3 +1,39 @@
+# Pocket Graph · S24+ offline fork
+
+Local noncommercial Android adaptation of [Nightmare Mobile](https://github.com/AbrahamPaulJ/nightmare-mobile/tree/8d02947f57363411141b45df4e123d5a6f1cd819) by Abraham Paul Jaison, based on 1.6.446. Branch `s24-offline`, package `app.pocketgraph.offline`. See [NOTICE](NOTICE) and [LICENSE](LICENSE).
+
+## Changes in 0.1.0
+
+- Local, SHA-256 checked MOSS directory installation through the Android folder picker. Select the copied MOSS-S24 directory. Runtime assets come from the APK. The app requires no network permissions, root access or running server on a second device.
+- The native canvas, queue, results and LoRA picker are retained. The Pocket Graph bar can create an 8-step MOSS preset or translate a supported ComfyUI JSON into native prompt, sampler and output nodes. It can also export a conventional 10-node ComfyUI workflow. Export uses desktop filenames and the fixed Euler preset.
+- This is a converter for a subset of MOSS SFT text-to-image graphs. Import keeps positive text, size fitted to the 512–1024 grid and a mobile seed. No arbitrary Python execution, full layout round trip or matching desktop pixels. Only the Hexagon v75/CPU runtime is staged. Foxlet translation and the network API are disabled. Some inherited screens still describe upstream online features.
+- Desktop tests cover the converter and the contents of the APK. A physical SM8650 render remains unverified.
+
+## Build on Windows
+
+Use JDK 21, Android SDK platform 35 and build tools 34.0.0. Set JAVA_HOME and ANDROID_HOME if necessary. The script uses the local PocketGraph SDK and Gradle caches when present. A new checkout needs Python 3 with requests and network access during staging and the first build.
+
+~~~powershell
+.\tools\build-pocket.ps1 -Stage
+python tools/pocket_models.py
+python tools/check_pack.py app/build/outputs/apk/debug/app-debug.apk ../MOSS-S24
+.\tools\build-pocket.ps1 -Offline
+~~~
+
+The staging script pins the upstream 1.6.440 ARM64 native binaries, ABI 111 DiT engine, v75 skel and QNN libraries. The app layer builds from this fork. Staged binaries and the five large model files stay outside Git. The model sources, revisions, sizes and hashes are in [pocket-moss.json](app/src/main/assets/pocket-moss.json). Keep third-party redistribution terms separate from this project's CC BY-NC 4.0 licence.
+
+For host converter tests after assembly, use JDK 21 with the compiled debug classes, Kotlin stdlib 2.0.21 and org.json 20250517. Pass [the pinned template](https://github.com/Comfy-Org/workflow_templates/blob/413543c5d469526da711a17f47ca27565c129525/templates/image_moss_image_t2i.json) and an output path for the sample export.
+
+~~~powershell
+java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar" tools/CheckPocket.java ../research/comfy-moss.json ../PocketGraph-MOSS.json
+~~~
+
+---
+
+## Original upstream documentation
+
+The following describes the upstream app and releases. Use the instructions above to build this fork.
+
 # Nightmare Mobile
 
 **ComfyUI-style image and video generation on an Android phone, running on the Snapdragon NPU.**

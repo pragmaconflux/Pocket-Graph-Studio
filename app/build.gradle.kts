@@ -38,7 +38,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.abrah.nightmare"
+        applicationId = "app.pocketgraph.offline"
         // 31 to match DreamUI. The backend and QNN runtime set the real floor;
         // there is no reason to support anything the NPU path cannot run on.
         minSdk = 31
@@ -56,36 +56,12 @@ android {
         // minor moves only when a release is called a release. âš  versionCode
         // stays a plain incrementing integer; Android requires that.
         versionCode = 753
-        versionName = "1.6.446"
+        versionName = "0.1.0"
         // ⭐ Which build the logs name ([com.abrah.nightmare.ErrorReport.storeName]). ⚠ The Play flavour sets its own over this one.
         buildConfigField("boolean", "PLAY", "false")
         ndk { abiFilters += "arm64-v8a" }
 
-        // The plugin runtime and the NPU runner, both built from source.
-        // âš  arm64 only, like everything else here: the NPU path has no other
-        // target, and building quickjs.c (2.1 MB of C) four times for ABIs that
-        // can never run a model is pure build time.
-        //
-        // âš âš  `c++_static`, not `none`. It was `none` while the only native code
-        // was `nmjs.c` (C, no STL); `nmqnn.cpp` uses std::string/vector/mutex
-        // and does not compile without one. â­ STATIC rather than shared so the
-        // STL is linked into libnmqnn.so and no `libc++_shared.so` has to be
-        // packaged -- libnmjs.so is C and links none of it either way.
-        externalNativeBuild {
-            cmake { arguments += "-DANDROID_STL=c++_static" }
-        }
-    }
-
-    // âš  Our own C, unlike the backend: libstable_diffusion_core.so is BUILT
-    // ELSEWHERE and copied into jniLibs by tools/stage_backend.ps1 (it is an
-    // executable, and its tree is CC BY-NC and uncommittable). libnmjs.so is
-    // ours plus MIT QuickJS, so it is a normal Gradle native build -- and that
-    // means it cannot silently go stale the way a staged binary can.
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
+        // Native code staged by tools/pocket_runtime.py.
     }
 
     signingConfigs {
@@ -214,7 +190,7 @@ dependencies {
     // into app/libs by tools/build_foxlet.sh and gitignored like jniLibs
     // (docs/TRANSLATE.md). A local AAR carries no dependency metadata, so its
     // coroutines dependency is declared here.
-    implementation(files("libs/foxlet-release.aar"))
+    // No Foxlet in this build.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")

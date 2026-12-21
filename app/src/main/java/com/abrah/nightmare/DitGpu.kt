@@ -23,7 +23,8 @@ object DitGpu {
     @androidx.annotation.VisibleForTesting
     internal var openClForTest: Boolean? = null
 
-    val hasOpenCl: Boolean get() = openClForTest ?: detected
+    // OpenCL requires a different engine and extra decoder downloads. Only v75 is packaged here.
+    val hasOpenCl: Boolean get() = openClForTest ?: (detected && !PocketPack.OFFLINE)
 
     /** ⭐ Whether this phone's DiT renders may use the GPU at all; the engine variant follows it ([DitEngine]). */
     fun wanted(caps: DeviceProbe.Caps = DeviceProbe.caps()): Boolean = autoWanted(caps) || (hasOpenCl && DitRoute.anyGpu())
