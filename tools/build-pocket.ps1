@@ -12,8 +12,17 @@ try {
         python tools/pocket_runtime.py
         if ($LASTEXITCODE) { throw 'Runtime staging failed' }
     }
-    foreach ($file in @('assets/pocket-runtime/engine.zip','jniLibs/arm64-v8a/libstable_diffusion_core.so',
-        'assets/ditlibs/libggml-htp-v75.so','assets/pocket-runtime/libQnnHtpV75Skel.so')) {
+    $required = @('assets/pocket-runtime/engine.zip', 'assets/pocket-runtime/libQnnHtp.so', 'assets/pocket-runtime/libQnnSystem.so')
+    foreach ($abi in @(75,81)) {
+        $required += "assets/ditlibs/libggml-htp-v$abi.so"
+        foreach ($suffix in @('', 'Stub', 'Skel')) {
+            $required += "assets/pocket-runtime/libQnnHtpV$abi$suffix.so"
+        }
+    }
+    foreach ($library in @('stable_diffusion_core','nmjs','nmmp3','nmqnn')) {
+        $required += "jniLibs/arm64-v8a/lib$library.so"
+    }
+    foreach ($file in $required) {
         if (-not (Test-Path "app/src/main/$file")) { throw "Missing $file. Run the build with -Stage first." }
     }
     $options = @('--max-workers=2','--console=plain','-Pkotlin.compiler.execution.strategy=in-process',':app:assembleDebug')

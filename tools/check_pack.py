@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import zipfile
 
@@ -30,13 +31,24 @@ require(sum(item['bytes'] for item in manifest['files']) == manifest['total_byte
 with zipfile.ZipFile(apk) as z:
     require(z.testzip() is None, 'APK CRC')
     require(z.read('assets/pocket-moss.json') == raw, 'APK and local model manifests differ')
-    files = ['assets/ditlibs/libggml-htp-v75.so']
-    files += ['assets/pocket-runtime/' + n for n in (
-        'engine.zip', 'libQnnHtp.so', 'libQnnSystem.so', 'libQnnHtpV75.so',
-        'libQnnHtpV75Stub.so', 'libQnnHtpV75Skel.so')]
+    kt = src / 'java/com/abrah/nightmare'
+    engine = (kt / 'DitEngine.kt').read_text(encoding='utf8')
+    qnn = (kt / 'QnnPack.kt').read_text(encoding='utf8')
+    hashes = dict(re.findall(r'"(libQnn[^"]+\.so)" to \([\d_]+L to "([0-9a-f]{64})"', qnn))
+    hashes.update(re.findall(r'"(libggml-htp-v\d+\.so)" to "([0-9a-f]{64})"', engine))
+    hashes['engine.zip'] = re.search(r'NPU_SHA256 = "([0-9a-f]{64})"', engine)[1]
+    files = ['assets/pocket-runtime/' + n for n in ('engine.zip', 'libQnnHtp.so', 'libQnnSystem.so')]
+    for arch in (75, 81):
+        files.append(f'assets/ditlibs/libggml-htp-v{arch}.so')
+        files.extend(f'assets/pocket-runtime/libQnnHtpV{arch}{suffix}.so'
+                     for suffix in ('', 'Stub', 'Skel'))
+    for member in files:
+        require(hashlib.sha256(z.read(member)).hexdigest() == hashes[Path(member).name],
+                f'{member} does not match the native source pin')
     files += ['lib/arm64-v8a/' + n for n in (
         'libstable_diffusion_core.so', 'libnmjs.so', 'libnmmp3.so', 'libnmqnn.so')]
     for member in files:
+        require(z.namelist().count(member) == 1, f'Missing or duplicate entry {member}')
         path = src / member.replace('lib/arm64-v8a/', 'jniLibs/arm64-v8a/')
         require(hashlib.sha256(z.read(member)).hexdigest() == digest(path), member)
     print('Verified APK contents and all', len(files), 'runtime files')

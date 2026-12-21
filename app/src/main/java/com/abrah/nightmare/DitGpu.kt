@@ -23,7 +23,7 @@ object DitGpu {
     @androidx.annotation.VisibleForTesting
     internal var openClForTest: Boolean? = null
 
-    // OpenCL requires a different engine and extra decoder downloads. Only v75 is packaged here.
+    // OpenCL requires a different engine and extra decoder downloads. Both offline targets use the Hexagon engine.
     val hasOpenCl: Boolean get() = openClForTest ?: (detected && !PocketPack.OFFLINE)
 
     /** ⭐ Whether this phone's DiT renders may use the GPU at all; the engine variant follows it ([DitEngine]). */

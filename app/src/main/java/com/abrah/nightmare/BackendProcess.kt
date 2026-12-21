@@ -486,12 +486,7 @@ object BackendProcess {
         val arch = DeviceProbe.caps().arch
         if (runtimeArch == arch) runtimeUnpacked?.let { return it }
         val dir = runtimeDir(context).apply { mkdirs() }
-        // ⭐⭐ DOWNLOADED for this phone's NPU ([QnnPack], the user 2026-11-01): QAIRT 2.51's shared pair and the
-        // device's arch trio, ~28 MB once, kept through updates. Until 1.6.272 the APK carried all six 2.50 trios
-        // (52 MB) because `libQnnHtp.so` dispatches on the DEVICE's arch and its Skel must be present or NPU init
-        // fails outright. ⚠ An SoC we do not recognise gets every arch and lets QNN choose: slower, always correct.
-        // A guessed arch is fast and fatal.
-        val names = DeviceProbe.runtimeLibs(QnnPack.FILES.keys.toList())
+        val names = PocketRuntime.libraries(arch)
         // ⚠ Another arch's trio left by an earlier layout is DELETED, never left for `libQnnHtp` to find: the arch it
         // dispatches to is the DEVICE's, so a stale stub of another SDK beside the wrong shared pair is the failure
         // above. Unlinking a mapped file is safe (the inode lives on for whoever has it open).
@@ -499,22 +494,8 @@ object BackendProcess {
             .filter { f -> QNN_ARCH_FILE.matches(f.name) && f.name !in names }
             .forEach { f -> if (f.delete()) Log.i(TAG, "removed stale ${f.name}") }
         QnnPack.legacyDir(context).takeIf { it.exists() }?.deleteRecursively()
-        QnnPack.ensure(dir, names, onProgress)
-        // ⭐ The DiT engine's Hexagon skels (`libggml-htp-v79/v81.so`), beside
-        // the QNN ones on the DSP search path — upstream's `ditlibs`. FastRPC
-        // hands them to the DSP by bare name; nothing on the CPU loads them.
-        // ⚠ Absent from assets is not an error: a build staged without the
-        // engine simply cannot run a DiT model, and says so at launch.
-        for (n in context.assets.list(DIT_ASSETS).orEmpty()) {
-            val dst = File(dir, n)
-            val tmp = File(dir, "$n.tmp")
-            context.assets.open("$DIT_ASSETS/$n").use { input ->
-                tmp.outputStream().use { input.copyTo(it) }
-            }
-            tmp.setReadable(true, false)
-            tmp.setExecutable(true, false)
-            check(tmp.renameTo(dst)) { "cannot replace ${dst.absolutePath}" }
-        }
+        onProgress(ModelInstaller.Progress("Preparing Hexagon v$arch", 0, 0))
+        PocketPack.ensureLibraries(context, dir, arch)
         Log.i(TAG, "runtime: ${names.size}/${QnnPack.FILES.size} libs (${DeviceProbe.caps()}) in ${dir.absolutePath}")
         runtimeUnpacked = dir
         runtimeArch = arch
@@ -582,13 +563,7 @@ object BackendProcess {
      * first on INT8 HMX, `dit/182` mended the 16-bit group norm that its filter had hidden (sums added as f32, read as qf32, below
      * v79), and `dit/177` copies rows past 64 KB without the fault. ⚠ The 8 Gen 2 and the 8 Gen 3 keep their filter: not proven there.
      */
-    /**
-     * The arches the DiT engine carries a skel for (`assets/ditlibs`). ⭐ v69 (8 Gen 1) is ours, engine `dit/034`:
-     * built from the shipped tree with v69 versions of v73's three vconv conversions, HVX only.
-     * ⭐ v85 (8 Elite Gen 6) is `dit/033`: the SAME tree, built with Hexagon SDK 6.7 (the first with v85's HVX
-     * intrinsics, CI 39445483546), the very change local-dream alpha.6 made. The shipped engine opens it when told 85.
-     */
-    val DIT_SKEL_ARCHES = setOf(69, 73, 75, 79, 81, 85)
+    val DIT_SKEL_ARCHES = PocketRuntime.arches
 
     /**
      * ⭐ `GGML_HEXAGON_ARCH` from the chip table, or null when the table does not name this chip.
@@ -1087,9 +1062,7 @@ object BackendProcess {
                 ) else null
                 launchedKeptBytes = if (memPlan?.keepDit == true) DitMemoryPlan.keptDitBytes(ditReq) else 0L
                 if (launchedKeptBytes > 0L) say("the model stays loaded between pictures (${"%.1f".format(ditDevice.availBytes / 1e9)} GB free)")
-                launchedDitCeiling = if (dit) DeviceProbe.caps().let { c ->
-                    DitMemoryPlan.lowArchDitBudget(spec, c.arch).takeIf { c.known && c.arch < ModelCatalog.DIT_MIN_ARCH && spec?.family != Family.WAN }
-                } else null
+                launchedDitCeiling = if (dit) DitMemoryPlan.streamingCeiling(ditReq, ditDevice) else null
                 // ⚠⚠ The engine is DOWNLOADED, not shipped (`DitEngine`), so
                 // "missing" is an ordinary state and not a broken build: an
                 // app update replaces the native dir, and before 1.5.502 this

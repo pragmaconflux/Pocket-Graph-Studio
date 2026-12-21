@@ -76,6 +76,14 @@ object DitMemoryPlan {
     fun plan(req: Request, device: Device, learnedCap: String? = null, maxVramOverride: String? = null): Plan =
         launch(keyBudget(req, device, learnedCap), req, device, maxVramOverride)
 
+    // Use the S24+ MOSS map budget and disk streaming on the Ultra as well.
+    // Keep the measured arch for kernels, operators, diagnostics and device-specific workarounds.
+    internal fun streamingCeiling(req: Request, device: Device): String? {
+        val baseline = req.family == Family.MOSS && device.arch in PocketRuntime.arches
+        if ((!device.belowV79 && !baseline) || req.family == Family.WAN) return null
+        return lowArchDitBudget(req.spec, if (baseline) 75 else device.arch)
+    }
+
     /**
      * ⭐ The launch key's budget: the request's own ([videoBudget] for a clip, [kleinEditBudget] for a picture), then
      * what this phone's NPU taught us for this model ([learnedCap], GitHub #97: a changed budget in the key relaunches).
@@ -94,7 +102,7 @@ object DitMemoryPlan {
         if (clip == null && req.family?.dit != true) return own
         if (learnedCap?.toDoubleOrNull() == null) return own
         // ⭐ The budget this launch would get without the cap (audit §4 item 3): the request's own, else the chip's.
-        val ceiling = own ?: lowArchDitBudget(req.spec, device.arch).takeIf { device.belowV79 && req.family != Family.WAN }
+        val ceiling = own ?: streamingCeiling(req, device)
         return cappedDitBudget(ceiling, learnedCap)
     }
 
@@ -121,7 +129,7 @@ object DitMemoryPlan {
         // resident and fails at block 25 of 30 (the S25 forced to v75 at 2.75). Wan gets
         // one per clip instead, with `all=disk`: [videoBudget] (`docs/VIDEO-GGML.md` §4).
         // ⚠ Not on the GPU route's streamed Klein 9B ([gpuStreams]): the map below v79 is the NPU's, and 2.75 is what ran.
-        val chip = lowArchDitBudget(spec, device.arch).takeIf { device.belowV79 && spec?.family != Family.WAN && !gpuStreams(req) }
+        val chip = streamingCeiling(req, device).takeUnless { gpuStreams(req) }
         // ⭐ Step 2 of the budget audit: ONE free-RAM rule ([footprint], [freeRamBudget]) on every RAM class.
         val fp = footprint(req, device)
         val freeRam = fp?.let { freeRamBudget(it, device.availBytes) }
@@ -140,7 +148,7 @@ object DitMemoryPlan {
             // ([kreaBudget]) needs this, and the backend gives Z-Image only `te=disk` of its own.
             // ⭐ And whenever the free-RAM rule streams: an imported FLUX.2 or Z-Image too big to hold got a budget
             // without it before step 2, which kept its segments resident (Krea-launched families get it from the backend).
-            allDisk = device.belowV79 || keyBudget != null || streamsLikeKrea(spec, device.ramBytes, req.gpuWhole) ||
+            allDisk = device.belowV79 || chip != null || keyBudget != null || streamsLikeKrea(spec, device.ramBytes, req.gpuWhole) ||
                 (freeRam != null && maxVramOverride == null && chip == null),
             // ⭐ The VAE in 512 px pieces where one tile would hold the whole picture ([vaeTile]), any chip.
             vaeTile = vaeTile(spec),
@@ -148,7 +156,7 @@ object DitMemoryPlan {
             // area: its tokens put one Klein 9B / Qwen 2.1 block just over the budget
             // at 1 MP (GitHub #35). Backend 034 applies it only to requests with a
             // reference; engine `dit/021` does the encode. An older engine ignores it.
-            refCapPixels = BackendProcess.REF_CAP_PIXELS.takeIf { device.belowV79 },
+            refCapPixels = BackendProcess.REF_CAP_PIXELS.takeIf { device.belowV79 || chip != null },
             keepDit = budget == null && keepsDit(req, device),
             wholeNeeds = fp?.whole?.let { it + fp.floor },
         )

@@ -1,5 +1,5 @@
-Pocket Graph 0.1.0, local noncommercial adaptation
-Modified for the Galaxy S24+ with a separate app identity, local-only runtime,
+Pocket Graph 0.2.0, local noncommercial adaptation
+Modified for the Galaxy S24+ and S26 Ultra with a separate app identity, local-only runtime,
 verified folder import and a ComfyUI MOSS workflow converter.
 Based on https://github.com/AbrahamPaulJ/nightmare-mobile at 8d02947.
 Original credits and terms follow. Runtime libraries and model weights retain

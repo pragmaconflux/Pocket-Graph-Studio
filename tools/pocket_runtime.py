@@ -1,4 +1,4 @@
-"""Stage the upstream ARM64 native bridge and the matching v75 engine for a local offline build."""
+"""Stage the ARM64 bridge, shared DiT engine and both offline Hexagon targets."""
 from pathlib import Path
 import hashlib
 import io
@@ -42,16 +42,18 @@ fetch(url, assets/'pocket-runtime/engine.zip', sha)
 skels = fetch(url.rsplit('/', 1)[0]+'/ditlibs-185.zip', cache/'ditlibs-185.zip',
               '61a278d5c2faa13c8ba5e8c0c1f1a8521c09f0f65519b969c41423e08633584b')
 with zipfile.ZipFile(io.BytesIO(skels)) as z:
-    name = 'libggml-htp-v75.so'
-    data = z.read(next(n for n in z.namelist() if Path(n).name == name))
-    if hashlib.sha256(data).hexdigest() != re.search(r'"libggml-htp-v75.so" to "(\w+)"',dit)[1]:
-        raise ValueError('Wrong Hexagon v75 binary')
     (assets/'ditlibs').mkdir(exist_ok=True)
-    (assets/'ditlibs'/name).write_bytes(data)
+    for arch in (75, 81):
+        name = f'libggml-htp-v{arch}.so'
+        data = z.read(next(n for n in z.namelist() if Path(n).name == name))
+        if hashlib.sha256(data).hexdigest() != re.search(rf'"{re.escape(name)}" to "(\w+)"', dit)[1]:
+            raise ValueError(f'Wrong Hexagon v{arch} binary')
+        (assets/'ditlibs'/name).write_bytes(data)
+        print('Verified', name, flush=True)
 qnn = (kt/'QnnPack.kt').read_text(encoding='utf8')
 base = re.search(r'const val BASE = "([^"]+)"', qnn)[1]
-files = re.findall(r'"(libQnn(?:System|Htp(?:V75(?:Stub|Skel)?)?)\.so)" to \([\d_]+L to "(\w+)"', qnn)
-if len(files) != 5:
+files = re.findall(r'"(libQnn(?:System|Htp(?:V(?:75|81)(?:Stub|Skel)?)?)\.so)" to \([\d_]+L to "(\w+)"', qnn)
+if len(dict(files)) != 8:
     raise ValueError('Review the QNN runtime pins')
 for name, sha in files:
     fetch(base+name, assets/'pocket-runtime'/name, sha)

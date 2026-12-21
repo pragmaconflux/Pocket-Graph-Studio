@@ -1,13 +1,19 @@
-# Pocket Graph · S24+ offline fork
+# Pocket Graph · S24+ baseline and S26 Ultra testing
 
 Local noncommercial Android adaptation of [Nightmare Mobile](https://github.com/AbrahamPaulJ/nightmare-mobile/tree/8d02947f57363411141b45df4e123d5a6f1cd819) by Abraham Paul Jaison, based on 1.6.446. Branch `s24-offline`, package `app.pocketgraph.offline`. See [NOTICE](NOTICE) and [LICENSE](LICENSE).
 
-## Changes in 0.1.0
+## Changes in 0.2.0
+
+- Both Hexagon targets ship in one signed APK. The app picks v75 for SM8650 and v81 for SM8850. It stages only the matching QNN trio, shared pair and DSP kernel, checking their SHA-256 values at startup. The MOSS pack, application ID and workflow format are unchanged.
+- The S24+ remains the MOSS baseline. Both chips stream from disk with a default 2.75 GiB mapping budget. Smaller learned limits still apply. Device-specific kernels use the actual chip. This does not emulate total RAM, bandwidth or thermal behavior.
+- Check the initial setup screen or MOSS dialog for the selected Hexagon version. No Android Studio is needed for the command-line build.
+
+## Initial features
 
 - Local, SHA-256 checked MOSS directory installation through the Android folder picker. Select the copied MOSS-S24 directory. Runtime assets come from the APK. The app requires no network permissions, root access or running server on a second device.
 - The native canvas, queue, results and LoRA picker are retained. The Pocket Graph bar can create an 8-step MOSS preset or translate a supported ComfyUI JSON into native prompt, sampler and output nodes. It can also export a conventional 10-node ComfyUI workflow. Export uses desktop filenames and the fixed Euler preset.
-- This is a converter for a subset of MOSS SFT text-to-image graphs. Import keeps positive text, size fitted to the 512–1024 grid and a mobile seed. No arbitrary Python execution, full layout round trip or matching desktop pixels. Only the Hexagon v75/CPU runtime is staged. Foxlet translation and the network API are disabled. Some inherited screens still describe upstream online features.
-- Desktop tests cover the converter and the contents of the APK. A physical SM8650 render remains unverified.
+- This is a converter for a subset of MOSS SFT text-to-image graphs. Import keeps positive text, size fitted to the 512–1024 grid and a mobile seed. No arbitrary Python execution, full layout round trip or matching desktop pixels. Foxlet translation and the network API are disabled. Some inherited screens still describe upstream online features.
+- Desktop tests cover the converter and the contents of the APK. Physical SM8650 and SM8850 renders remain unverified.
 
 ## Build on Windows
 
@@ -20,12 +26,13 @@ python tools/check_pack.py app/build/outputs/apk/debug/app-debug.apk ../MOSS-S24
 .\tools\build-pocket.ps1 -Offline
 ~~~
 
-The staging script pins the upstream 1.6.440 ARM64 native binaries, ABI 111 DiT engine, v75 skel and QNN libraries. The app layer builds from this fork. Staged binaries and the five large model files stay outside Git. The model sources, revisions, sizes and hashes are in [pocket-moss.json](app/src/main/assets/pocket-moss.json). Keep third-party redistribution terms separate from this project's CC BY-NC 4.0 licence.
+The staging script pins the upstream 1.6.440 ARM64 native binaries, ABI 111 DiT engine, v75 and v81 skels and QNN libraries. The app layer builds from this fork. Staged binaries and the five large model files stay outside Git. The model sources, revisions, sizes and hashes are in [pocket-moss.json](app/src/main/assets/pocket-moss.json). Keep third-party redistribution terms separate from this project's CC BY-NC 4.0 licence.
 
 For host converter tests after assembly, use JDK 21 with the compiled debug classes, Kotlin stdlib 2.0.21 and org.json 20250517. Pass [the pinned template](https://github.com/Comfy-Org/workflow_templates/blob/413543c5d469526da711a17f47ca27565c129525/templates/image_moss_image_t2i.json) and an output path for the sample export.
 
 ~~~powershell
 java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar" tools/CheckPocket.java ../research/comfy-moss.json ../PocketGraph-MOSS.json
+java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar;$env:ANDROID_HOME/platforms/android-35/android.jar" tools/CheckRuntime.java app/build/outputs/apk/debug/app-debug.apk
 ~~~
 
 ---

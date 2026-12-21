@@ -29,7 +29,8 @@ internal class PocketSetup(app: Application) : AndroidViewModel(app) {
     var status by mutableStateOf("Preparing the on-device engine…")
     var progress by mutableFloatStateOf(0f)
     var busy by mutableStateOf(true)
-    var supported by mutableStateOf(false)
+    var runtimeArch by mutableIntStateOf(0)
+    val supported get() = runtimeArch != 0
     var ready by mutableStateOf(false)
     var canvas by mutableStateOf(false)
     var fresh by mutableStateOf(false)
@@ -45,8 +46,7 @@ internal class PocketSetup(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    PocketPack.runtime(ctx)
-                    supported = true
+                    runtimeArch = PocketPack.runtime(ctx)
                     if (tree != null) {
                         PocketPack.install(ctx, tree) { label, fraction ->
                             status = label
@@ -90,6 +90,7 @@ internal fun PocketInstaller(setup: PocketSetup) {
                 Spacer(Modifier.height(14.dp))
                 Text("POCKET GRAPH     /     OFFLINE", color = Mint, letterSpacing = 1.6.sp, fontSize = 12.sp,
                     fontWeight = FontWeight.Bold)
+                if (setup.supported) Text("Hexagon v${setup.runtimeArch}  ·  S24+ memory profile", color = Mint)
                 Text("Set up MOSS-Image", fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold)
                 Text("Copy MOSS-S24 to your phone, then select it below. Keep this screen open while each file is verified.",
                     color = Color(0xffc4c9d1), lineHeight = 23.sp)
@@ -213,6 +214,7 @@ internal fun PocketWorkspace(setup: PocketSetup, vm: HarnessViewModel, editor: @
         AlertDialog(onDismissRequest = { plan = null }, title = { Text("Open MOSS-Image?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (setup.supported) Text("Hexagon v${setup.runtimeArch}  ·  S24+ memory profile")
                     Text(p.prompt, maxLines = 6)
                     Text("${p.width} × ${p.height}   ·   Seed " + (if (p.seed == 0) "random" else p.seed.toString()))
                     Text("This replaces the canvas. Save any edits first. Only the positive prompt, fitted size and mobile seed carry over. The sampler combines the Q4_0 models, VAE and speed LoRA at 8 steps, Euler, CFG 1. Enhancer, negative prompt and other desktop nodes are omitted.")

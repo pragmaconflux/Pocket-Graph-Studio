@@ -31,25 +31,35 @@ internal object PocketPack {
         File(spec.ownDir(ctx), it.name).length() == it.length
     } && spec.installed(ctx)
 
-    fun runtime(ctx: Context) {
-        check(DeviceProbe.caps().arch == 75) { "This offline build needs a Snapdragon 8 Gen 3 (Hexagon v75)." }
-        val dir = BackendProcess.runtimeDir(ctx).apply { mkdirs() }
-        for (name in DeviceProbe.runtimeLibs(QnnPack.FILES.keys.toList())) {
-            val (size, hash) = QnnPack.FILES.getValue(name)
+    /** Stage the matching Qualcomm trio and DSP kernel from the signed APK, including on cold starts. */
+    fun ensureLibraries(ctx: Context, dir: File, arch: Int) {
+        val kernel = PocketRuntime.skel(arch)
+        for (name in PocketRuntime.libraries(arch) + kernel) {
+            val dsp = name == kernel
+            val asset = if (dsp) "${BackendProcess.DIT_ASSETS}/$name" else "$RUNTIME/$name"
+            val hash = if (dsp) DitEngine.SKELS.getValue(name) else QnnPack.FILES.getValue(name).second
             val file = File(dir, name)
-            if (file.length() != size || file.inputStream().use { digest(it) } != hash) {
+            if (!file.isFile || file.inputStream().use { digest(it) } != hash) {
                 val temp = File(dir, name + ".install")
                 try {
-                    ctx.assets.open("$RUNTIME/$name").use { src ->
+                    ctx.assets.open(asset).use { src ->
                         temp.outputStream().use { dst -> src.copyTo(dst) }
                     }
-                    check(temp.length() == size && temp.inputStream().use { digest(it) } == hash) { "Invalid runtime file $name" }
+                    check(temp.inputStream().use { digest(it) } == hash) { "Invalid runtime file $name" }
                     temp.setReadable(true, false)
                     temp.setExecutable(true, false)
                     check(temp.renameTo(file)) { "Cannot install $name" }
                 } finally { temp.delete() }
             }
         }
+    }
+
+    fun runtime(ctx: Context): Int {
+        val caps = DeviceProbe.caps()
+        check(caps.arch in PocketRuntime.arches && (caps.measured || caps.soc in DeviceProbe.SOC_TO_ARCH)) {
+            "This build requires Hexagon v75 or v81. Detected ${caps.soc.ifBlank { "unknown chip" }}."
+        }
+        BackendProcess.prepareRuntime(ctx)
         if (!DitEngine.isInstalled(ctx)) {
             val zip = File(ctx.cacheDir, "pocket-engine.zip")
             try {
@@ -58,6 +68,7 @@ internal object PocketPack {
             } finally { zip.delete() }
         }
         DitEngine.refresh(ctx)
+        return caps.arch
     }
 
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it.toInt() and 255) }
