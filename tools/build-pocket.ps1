@@ -34,7 +34,7 @@ try {
     & "$bt/apksigner.bat" verify --verbose $apk
     if ($LASTEXITCODE) { throw 'Signature check failed' }
     $manifest = & "$bt/aapt.exe" dump badging $apk
-    if ($LASTEXITCODE -or !($manifest -match "package: name='app.pocketgraph.offline'") -or
+    if ($LASTEXITCODE -or !($manifest -match "package: name='app.pocketgraph.studio'") -or
         ($manifest -match 'uses-permission.*(INTERNET|ACCESS_LOCAL_NETWORK|ACCESS_NETWORK_STATE)')) {
         throw 'Invalid package or unexpected network access'
     }

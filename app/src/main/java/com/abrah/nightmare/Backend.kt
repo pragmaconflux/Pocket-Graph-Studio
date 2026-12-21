@@ -921,7 +921,8 @@ object Ops {
                     }
                 }
                 // ⭐ The running model's own LoRA first, on every render ([BackendProcess.launchedOwnLora]).
-                val sent = listOfNotNull(BackendProcess.launchedOwnLora()?.let { it to BackendProcess.ownLoraWeight() }) + loras
+                val speed = StudioEngine.speed
+                val sent = listOfNotNull(BackendProcess.launchedOwnLora()?.takeIf { speed != 0.0 }?.let { it to speed }) + loras
                 // ⭐ GitHub #104: on the HexAnima route `megarun` folds the DiT part of these ([HexAnima.writeLoras]).
                 if (BackendProcess.launchedHexAnima) HexAnima.writeLoras(sent.map { java.io.File(it.first) to it.second.toFloat() })
                 if (sent.isNotEmpty()) {

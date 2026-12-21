@@ -70,7 +70,7 @@ internal class PocketSetup(app: Application) : AndroidViewModel(app) {
     fun cancel() { job?.cancel() }
 }
 
-private val Mint = Color(0xff95e6c1)
+private val Mint = Color(0xff99c4ff)
 
 @Composable
 internal fun PocketInstaller(setup: PocketSetup) {
@@ -88,11 +88,11 @@ internal fun PocketInstaller(setup: PocketSetup) {
             Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
                 .widthIn(max = 540.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Spacer(Modifier.height(14.dp))
-                Text("POCKET GRAPH     /     OFFLINE", color = Mint, letterSpacing = 1.6.sp, fontSize = 12.sp,
+                Text("POCKET GRAPH    /    STUDIO", color = Mint, letterSpacing = 1.6.sp, fontSize = 12.sp,
                     fontWeight = FontWeight.Bold)
                 if (setup.supported) Text("Hexagon v${setup.runtimeArch}  ·  S24+ memory profile", color = Mint)
                 Text("Set up MOSS-Image", fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold)
-                Text("Copy MOSS-S24 to your phone, then select it below. Keep this screen open while each file is verified.",
+                Text("Choose the existing MOSS-S24 folder in Downloads. Studio verifies each file and keeps its own copy.",
                     color = Color(0xffc4c9d1), lineHeight = 23.sp)
                 Column(Modifier.fillMaxWidth().background(Color(0xff1d2127), RoundedCornerShape(16.dp)).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {

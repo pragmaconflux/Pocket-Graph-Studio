@@ -1,4 +1,16 @@
-# Pocket Graph · S24+ baseline and S26 Ultra testing
+# Pocket Graph Studio 0.3.0
+
+Separate Android app on branch `studio-offline` with ID `app.pocketgraph.studio`. Install alongside Pocket Graph 0.2.1. The SDK and command-line Gradle build are sufficient. No USB debugging or device control is required.
+
+The launcher opens a ten-node editor for a single MOSS text-to-image pipeline. It follows the connections upstream from Save Image, validates socket types, then sends a single job to the original fused native sampler. The diffusion, encoder and VAE nodes use the corresponding files in one verified pack. They do not swap arbitrary desktop weights. Model-only LoRAs can be added and stacked. The speed adapter is sent once at the connected strength. Bypassing it changes the model behavior.
+
+The graph, result preview and diagnostic events are local to Studio. Save Image writes to Pictures/PocketGraphStudio. Menu → Export diagnostics writes a user-selected text document with runtime, settings, progress and failure categories. No system logs, raw engine output, prompt text, file paths, media or serial numbers are exported. Classic's developer operations and network services are absent from the Studio manifest.
+
+Use `tools/CheckStudio.java` after assembly with the same host classpath as CheckPocket, the official MOSS template and a destination JSON path. It exports the starter graph after the checks. Studio JSON uses the ComfyUI 0.4 structure with a Studio marker. The converter for other MOSS JSON files only brings over positive prompt, fitted size and seed.
+
+**Testing scope.** Studio is a PC-built test APK. The on-device results below are for Classic only.
+
+## Classic history and build prerequisites
 
 Local noncommercial Android adaptation of [Nightmare Mobile](https://github.com/AbrahamPaulJ/nightmare-mobile/tree/8d02947f57363411141b45df4e123d5a6f1cd819) by Abraham Paul Jaison, based on 1.6.446. Branch `s24-offline`, package `app.pocketgraph.offline`. See [NOTICE](NOTICE) and [LICENSE](LICENSE).
 
@@ -47,7 +59,7 @@ The staging script pins the upstream 1.6.440 ARM64 native binaries, ABI 111 DiT 
 For host converter tests after assembly, use JDK 21 with the compiled debug classes, Kotlin stdlib 2.0.21 and org.json 20250517. Pass [the pinned template](https://github.com/Comfy-Org/workflow_templates/blob/413543c5d469526da711a17f47ca27565c129525/templates/image_moss_image_t2i.json) and an output path for the sample export.
 
 ~~~powershell
-java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar" tools/CheckPocket.java ../research/comfy-moss.json ../PocketGraph-MOSS.json
+java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar" tools/CheckStudio.java ../research/comfy-moss.json ../PocketGraph-MOSS.json
 java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar;$env:ANDROID_HOME/platforms/android-35/android.jar" tools/CheckRuntime.java app/build/outputs/apk/debug/app-debug.apk
 # Set $coroutines to the kotlinx-coroutines-core-jvm 1.10.2 jar.
 java -classpath "app/build/tmp/kotlin-classes/debug;$stdlib;$jsonJar;$env:ANDROID_HOME/platforms/android-35/android.jar;$coroutines" tools/CheckColdStart.java

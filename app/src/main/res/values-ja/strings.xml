@@ -11,7 +11,7 @@
       word order can move. Several of these read backwards in Russian if the
       value is pinned to the end.
     -->
-<string name="app_name">Pocket Graph</string>
+<string name="app_name">Pocket Graph Studio</string>
 <!-- Canvas: the top bar and the run bar. -->
 <string name="nav_models">モデル</string>
 <string name="nav_flows">フロー</string>

@@ -38,7 +38,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.pocketgraph.offline"
+        applicationId = "app.pocketgraph.studio"
         // 31 to match DreamUI. The backend and QNN runtime set the real floor;
         // there is no reason to support anything the NPU path cannot run on.
         minSdk = 31
@@ -55,8 +55,8 @@ android {
         // a minor bump per push, which is what the rule exists to stop. The
         // minor moves only when a release is called a release. âš  versionCode
         // stays a plain incrementing integer; Android requires that.
-        versionCode = 755
-        versionName = "0.2.1"
+        versionCode = 756
+        versionName = "0.3.0"
         // ⭐ Which build the logs name ([com.abrah.nightmare.ErrorReport.storeName]). ⚠ The Play flavour sets its own over this one.
         buildConfigField("boolean", "PLAY", "false")
         ndk { abiFilters += "arm64-v8a" }

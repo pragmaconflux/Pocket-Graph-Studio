@@ -23,8 +23,8 @@ import java.util.Locale
  */
 object ImageSaver {
 
-    /** Pictures/PocketGraph — its own folder, so a gallery groups the renders. */
-    const val FOLDER = "PocketGraph"
+    /** Pictures/PocketGraphStudio — its own folder, so a gallery groups the renders. */
+    const val FOLDER = "PocketGraphStudio"
 
     /**
      * ⭐⭐ **Save a BITMAP by streaming it** — the form to prefer, and the one
