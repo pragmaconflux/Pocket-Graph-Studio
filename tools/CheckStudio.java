@@ -128,6 +128,48 @@ class CheckStudio {
         check(StudioJobs.INSTANCE.recover(draft.toFile(),backup.toFile()).compile().equals(huge.compile()),"Primary recovery");
         Files.delete(draft);
         Files.delete(backup);
+        var wan=WanGraph.INSTANCE;
+        var template=wan.starter();
+        check(template.getVideo() && template.getNodes().size()==10,"Missing Wan nodes");
+        var starterPlan=wan.compile(c.read(template.json()));
+        check(starterPlan.getSeconds()==1 && starterPlan.getWidth()==320 && starterPlan.getHeight()==320
+              && starterPlan.getAdapters().isEmpty() && starterPlan.getSeed()==42,"Wan defaults");
+        check(template.arrange().equals(template),"Wan arrange");
+        for (var n : template.getNodes()) {
+            int id=n.getId();
+            reject(()->wan.compile(template.remove(id)));
+        }
+        check(wan.compile(template.connect(3,8,"model").remove(4)).equals(starterPlan),"Wan LoRA bypass");
+        reject(()->wan.compile(template.connect(7,9,"samples")));
+        reject(()->template.add(StudioType.MODEL,0,0));
+        reject(()->wan.compile(set(template,7,"seconds","0")));
+        reject(()->wan.compile(set(template,7,"size","2048x2048")));
+        reject(()->wan.compile(set(template,4,"lora",PocketComfy.SPEED)));
+        reject(()->c.read(set(template,8,"steps","30").json()));
+        var selected=set(set(set(set(set(template,2,"source","content://selected/photo"),7,"seconds","3"),
+            7,"size","832x480"),8,"seed","999"),4,"lora","test-wan.safetensors");
+        check(!selected.json().contains("content://"),"Leaked photo path");
+        reject(()->wan.compile(c.read(selected.localJson())));
+        var chosen=wan.compile(c.readLocal(selected.localJson()));
+        check(chosen.getSource().equals("content://selected/photo") && chosen.getWidth()==832
+            && chosen.getHeight()==480 && chosen.getSeconds()==3 && chosen.getSeed()==999
+            && chosen.getAdapters().size()==1,"Local Wan round trip");
+        var customJob=StudioJobs.INSTANCE.video(chosen.getSource(),chosen.getMotion(),chosen.getSeconds(),
+            chosen.getWidth(),chosen.getHeight(),chosen.getSeed(),chosen.getAdapters());
+        var params=customJob.getGraph().getNodes().get(2).getParams();
+        check(params.get("seed").equals("999") && params.get("width").equals("832")
+            && params.toString().contains("test-wan.safetensors"),"Wan native job values");
+        var videoLibrary=new StudioLibrary(dir.toFile());
+        videoLibrary.save("Clip",selected,false);
+        check(wan.compile(videoLibrary.open("Clip")).equals(chosen),"Saved Wan");
+        videoLibrary.delete("Clip");
+        Files.writeString(draft,g.json());
+        Files.writeString(backup,selected.localJson());
+        check(wan.compile(StudioJobs.INSTANCE.recoverMode(draft.toFile(),backup.toFile(),true)).equals(chosen),"Mode recovery");
+        Files.delete(draft);
+        Files.delete(backup);
+        Files.writeString(Path.of(args[1]).resolveSibling("PocketGraph-Wan-I2V.json"),template.json()+System.lineSeparator());
+        System.out.println("Passed Wan graph routing, loader validation, export privacy, named saves and native seed/adapter settings.");
         var video=StudioJobs.INSTANCE.video("content://selected/photo","Movement",1,320,320);
         var vn=video.getGraph().getNodes();
         check(vn.size()==4 && vn.get(1).getParams().get("uri").equals("content://selected/photo")
@@ -152,7 +194,7 @@ class CheckStudio {
         lib.delete("Moved");
         check(lib.names().isEmpty(),"Delete");
         Files.delete(dir);
-        System.out.println("Studio 0.3.2 checks passed: arrangement, fields, validation and named saves.");
+        System.out.println("Studio 0.3.3 checks passed: arrangement, fields, validation and named saves.");
         Files.writeString(Path.of(args[1]),json+System.lineSeparator());
         System.out.println("Studio checks passed: 10 nodes, 10 wires, model routing, LoRA weights, stacking, bypass, invalid graphs, template import, positions, JSON round trip.");
     }

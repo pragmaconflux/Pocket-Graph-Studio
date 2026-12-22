@@ -22,7 +22,26 @@ internal enum class StudioType(
         linkedMapOf("seed" to "42", "steps" to "8", "cfg" to "1", "sampler" to "euler", "scheduler" to "normal",
             "after" to "fixed", "batch" to "1")),
     DECODE("VAEDecode", "VAE Decode", "IMAGE", listOf("samples" to "LATENT", "vae" to "VAE")),
-    SAVE("SaveImage", "Save Image", "", listOf("images" to "IMAGE"), mapOf("prefix" to "Studio"))
+    SAVE("SaveImage", "Save Image", "", listOf("images" to "IMAGE"), mapOf("prefix" to "Studio")),
+    WAN_MODEL("StudioWanUNET", "Load Diffusion Model", "MODEL", defaults=mapOf("model" to "Wan 2.2 5B · Q4_0")),
+    WAN_CLIP("StudioWanCLIP", "Load Text Encoder", "CLIP", defaults=mapOf("encoder" to "umT5 · Q4_K_M")),
+    WAN_VAE("StudioWanVAE", "Load VAE", "VAE", defaults=mapOf("vae" to "TAEHV · Wan 2.2")),
+    WAN_LORA("StudioWanLoRA", "Load LoRA", "MODEL", listOf("model" to "MODEL"),
+        mapOf("lora" to "None", "strength" to "1.0")),
+    PHOTO("StudioLoadImage", "Load Image", "IMAGE", defaults=mapOf("source" to "Latest result")),
+    MOTION("StudioWanText", "Text Encode · Motion", "CONDITIONING", listOf("clip" to "CLIP"),
+        mapOf("text" to "Slow natural movement, steady camera")),
+    I2V("StudioWanImageToVideo", "Wan Image to Video", "LATENT", listOf("image" to "IMAGE","vae" to "VAE"),
+        mapOf("size" to "320x320","seconds" to "1")),
+    WAN_SAMPLE("StudioWanSampler", "KSampler · Wan Turbo", "LATENT",
+        listOf("model" to "MODEL","positive" to "CONDITIONING","latent_image" to "LATENT"),
+        mapOf("seed" to "42","steps" to "4","sampler" to "lcm")),
+    WAN_DECODE("StudioWanDecode", "VAE Decode", "FRAMES", listOf("samples" to "LATENT","vae" to "VAE")),
+    VIDEO("StudioSaveVideo", "Save Video", "", listOf("frames" to "FRAMES"),
+        mapOf("prefix" to "Studio","fps" to "24","format" to "MP4 · H.264"));
+    val video get() = this in WAN_MODEL..VIDEO
+    fun fixed(key:String) = key in listOf("model","encoder","vae","fps","format") ||
+        (this==WAN_SAMPLE && key in listOf("steps","sampler"))
 }
 
 internal data class StudioNode(
@@ -32,7 +51,9 @@ internal data class StudioNode(
 ) {
     val title get() = if (kind == StudioType.TEXT) "Text Encode" else kind.title
     val height get() = if (collapsed) 36f else extra + when (kind) {
-        StudioType.TEXT -> 172f
+        StudioType.TEXT, StudioType.MOTION -> 172f
+        StudioType.PHOTO -> 265f
+        StudioType.VIDEO -> 225f
         StudioType.SAVE -> 265f
         else -> 54f + 27f * maxOf(kind.inputs.size, if (kind.output.isEmpty()) 0 else 1) + 34f * params.size
     }
@@ -42,8 +63,8 @@ internal data class StudioNode(
         if (collapsed) return null
         val offset = yInCard - fieldTop
         if (offset < 0 || yInCard >= height - 6) return null
-        if (kind == StudioType.TEXT) return "text"
-        return params.keys.elementAtOrNull((offset / 34).toInt())?.takeUnless { it in listOf("model","encoder","vae") }
+        if (kind == StudioType.TEXT || kind == StudioType.MOTION) return "text"
+        return params.keys.elementAtOrNull((offset / 34).toInt())?.takeUnless { kind.fixed(it) }
     }
 }
 
@@ -53,18 +74,20 @@ internal data class StudioPlan(
     val adapters: List<Pair<String, Double>>, val prefix: String
 )
 
-internal data class StudioGraph(val nodes: List<StudioNode>) {
+internal data class StudioGraph(val nodes: List<StudioNode>, val video:Boolean=false) {
+    init { require(nodes.all { it.kind.video==video }) { "Use nodes for this workflow type." } }
     val index = nodes.associateBy { it.id }
     fun replace(node: StudioNode) = copy(nodes = nodes.map { if (it.id == node.id) node else it })
     fun arrange(): StudioGraph {
-        val left = listOf(StudioType.CLIP, StudioType.MODEL, StudioType.LORA, StudioType.LATENT, StudioType.VAE)
-        val right = listOf(StudioType.TEXT, StudioType.SAMPLE, StudioType.DECODE, StudioType.SAVE)
+        val left = if(video) WanGraph.left else listOf(StudioType.CLIP, StudioType.MODEL, StudioType.LORA, StudioType.LATENT, StudioType.VAE)
+        val right = if(video) WanGraph.right else listOf(StudioType.TEXT, StudioType.SAMPLE, StudioType.DECODE, StudioType.SAVE)
         val positions = mutableMapOf<Int, StudioNode>()
         fun stack(kinds: List<StudioType>, x: Float) {
             var y = 0f
             for (kind in kinds) for (node in nodes.filter { it.kind == kind }) {
                 if (kind == StudioType.VAE) y = maxOf(y, 815f)
                 if (kind == StudioType.SAMPLE) y += 16f
+                if (kind == StudioType.WAN_SAMPLE) y = maxOf(y,560f)
                 positions[node.id] = node.copy(x=x, y=y)
                 y += node.height + 48f
             }
@@ -75,6 +98,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
     }
     // The 0.3.0 template can be upgraded without moving a user's hand-placed nodes.
     fun upgradeLayout(): StudioGraph {
+        if(video) return this
         val old = starterPositions(PocketComfy.Plan("")).index
         val layout=arrange()
         // 0.3.1 had no batch and seed-mode rows. Its lower cards sit 68 units higher.
@@ -187,7 +211,9 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             algo + if (schedule == "normal") "" else "_$schedule", speed, adapters.reversed(), prefix)
     }
 
-    fun json(): String {
+    fun json(): String = encode(false)
+    fun localJson(): String = encode(true)
+    private fun encode(local:Boolean): String {
         val list = JSONArray()
         val links = JSONArray()
         val byId = mutableMapOf<Int, JSONObject>()
@@ -206,6 +232,12 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                     if (p["sampler"] == "euler_a") "euler_ancestral" else n.value("sampler"), n.value("scheduler"), 1.0)
                 StudioType.DECODE -> array()
                 StudioType.SAVE -> array(n.value("prefix"))
+                else -> JSONArray().also { values ->
+                    for (key in n.kind.defaults.keys) {
+                        val value=n.value(key)
+                        values.put(if(!local && key=="source" && value!="Latest result") "Choose image" else value)
+                    }
+                }
             }
             val outputs = JSONArray()
             val type = n.kind.output
@@ -231,7 +263,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         }
         return JSONObject().put("version", 0.4).put("nodes", list).put("links", links)
             .put("last_node_id", index.keys.maxOrNull() ?: 0).put("last_link_id", links.length())
-            .put("groups", JSONArray()).put("config", JSONObject()).put("extra", JSONObject().put("pocketStudio", 1)).toString()
+            .put("groups", JSONArray()).put("config", JSONObject()).put("extra", JSONObject().put("pocketStudio", 1).put("workflow",if(video) "wan-i2v" else "moss")).toString()
     }
 
     companion object {
@@ -268,7 +300,9 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 n(10, StudioType.SAVE, 330, 915, 9)
             ))
         }
-        fun read(s: String): StudioGraph {
+        fun read(s: String): StudioGraph = parse(s,false)
+        fun readLocal(s:String): StudioGraph = parse(s,true)
+        private fun parse(s:String,local:Boolean): StudioGraph {
             require(s.length <= 4_194_304) { "Workflow exceeds 4 MB." }
             val root = JSONObject(s)
             if (root.optJSONObject("extra")?.optInt("pocketStudio") != 1) return starter(PocketComfy.read(s))
@@ -287,7 +321,14 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                         "cfg" to a.getDouble(3).toString(), "sampler" to a.getString(4).replace("euler_ancestral", "euler_a"),
                         "scheduler" to a.getString(5), "after" to a.optString(1,"fixed").takeIf { it in modes }.orEmpty().ifEmpty { "fixed" },
                         "batch" to o.optString("studioBatch","1").also { require(it.toIntOrNull() in 1..5) })
-                    else -> type.defaults
+                    else -> if(!type.video) type.defaults else type.defaults.mapValues { (key,default) ->
+                        val value=a.getString(type.defaults.keys.indexOf(key))
+                        when {
+                            type.fixed(key) -> default.also { require(value==default) { "Unsupported Wan $key." } }
+                            key=="source" && value!="Latest result" && (!local || !value.startsWith("content://")) -> "Choose image"
+                            else -> value
+                        }
+                    }
                 }
                 val pos = o.getJSONArray("pos")
                 fun coord(j: Int) = (pos.getDouble(j) / 1.4).toFloat().also { require(it in -50000f..50000f) }
@@ -296,7 +337,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                     extra=o.optDouble("studioExtra",0.0).toFloat().also { require(it in 0f..600f) },
                     collapsed=o.optJSONObject("flags")?.optBoolean("collapsed")==true)
             }
-            var graph = StudioGraph(items)
+            var graph = StudioGraph(items,root.optJSONObject("extra")?.optString("workflow")=="wan-i2v")
             require(graph.index.size == items.size)
             val links = root.getJSONArray("links")
             require(links.length() <= 256)

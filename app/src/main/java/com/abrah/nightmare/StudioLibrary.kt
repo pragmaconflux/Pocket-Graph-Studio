@@ -19,7 +19,7 @@ internal class StudioLibrary(private val dir: File) {
     @Synchronized fun save(name: String, graph: StudioGraph, overwrite: Boolean) {
         val target = file(name)
         require(overwrite || !target.exists()) { "This name is already in use." }
-        val json = graph.json()
+        val json = graph.localJson()
         require(json.length <= 4194304) { "This workflow exceeds 4 MB." }
         check(dir.isDirectory || dir.mkdirs()) { "Could not create workflow folder." }
         val temp = File.createTempFile("save", ".tmp", dir)
@@ -36,6 +36,6 @@ internal class StudioLibrary(private val dir: File) {
     @Synchronized fun delete(name:String) { Files.delete(file(name).toPath()) }
     fun open(name: String): StudioGraph {
         val f=file(name)
-        return StudioGraph.read(f.readText()).also { f.setLastModified(System.currentTimeMillis()) }
+        return StudioGraph.readLocal(f.readText()).also { f.setLastModified(System.currentTimeMillis()) }
     }
 }

@@ -49,11 +49,12 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                         DropdownMenuItem(text={Text(name)}, trailingIcon={Text("›",fontSize=20.sp)}, onClick={section=name})
                     }
                     HorizontalDivider()
-                    item("Image to video…",!vm.busy && !vm.importing && !vm.releasing) { dialog("Video") }
                     item("Export logs…", action=logs)
                 }
                 "Workflow" -> {
-                    item("New MOSS workflow") { vm.change(StudioGraph.starter()); vm.reset++ }
+                    item(if(vm.graph.video) "New Wan workflow" else "New MOSS workflow") {
+                        vm.change(if(vm.graph.video) WanGraph.starter() else StudioGraph.starter()); vm.reset++
+                    }
                     item("Recent workflows…") { dialog("Recent workflows") }
                     item("Open workflow…") { dialog("Open workflow") }
                     item("Save as…") { dialog("Save as") }
@@ -71,7 +72,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                 }
                 "View" -> {
                     item("Fit all nodes", action=fit)
-                    item("Last result", vm.preview != null, result)
+                    item("Last result", vm.hasResult, result)
                 }
                 "Models" -> {
                     val idle = !vm.busy && !vm.importing && !vm.releasing
@@ -85,13 +86,12 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                     item("Canvas controls") {
                         vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nThe draft saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
                     }
-                    item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
+                    item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT + Wan 2.2 Turbo · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
                 }
             }
         }
     }
-    if(popup=="Video") StudioVideo(vm) { popup="" }
-    else if(popup=="Privacy") AlertDialog(onDismissRequest={popup=""},title={Text("Embed workflow in PNG?")},
+    if(popup=="Privacy") AlertDialog(onDismissRequest={popup=""},title={Text("Embed workflow in PNG?")},
         text={Text("Enabled images include prompts, model and LoRA names, seed, settings and layout. Anyone with the file can read them. Applies to future saves. Currently "+if(vm.embed) "on." else "off.")},
         confirmButton={TextButton(onClick={vm.toggleEmbed();popup=""}) { Text(if(vm.embed) "Disable" else "Enable") }},
         dismissButton={TextButton(onClick={popup=""}) { Text("Cancel") }})
@@ -160,7 +160,9 @@ internal fun fieldOptions(k: String, vm: StudioEngine): List<String> = when(k) {
     "width","height" -> (512..2048 step 64).map { it.toString() }
     "sampler" -> StudioGraph.samplers
     "scheduler" -> StudioGraph.schedules
-    "lora" -> vm.adapters()
+    "size" -> WanGraph.sizes
+    "seconds" -> listOf("1","2","3")
+    "lora" -> if(vm.graph.video) listOf("None")+vm.adapters().filter { it!=PocketComfy.SPEED } else vm.adapters()
     else -> emptyList()
 }
 
