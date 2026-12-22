@@ -1,5 +1,6 @@
 """Verify a transfer set offline. Supply an APK and a MOSS-S24 folder."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -32,6 +33,15 @@ with zipfile.ZipFile(apk) as z:
     require(z.testzip() is None, 'APK CRC')
     require(z.read('assets/pocket-moss.json') == raw, 'APK and local model manifests differ')
     kt = src / 'java/com/abrah/nightmare'
+    require("assets/pocket-wan.json" not in z.namelist(), "Unexpected video pack")
+    subtract = (kt / 'StudioSubtract.kt').read_text(encoding='utf8')
+    sha = re.search(r'SHA = "([0-9a-f]{64})"', subtract)[1]
+    with zipfile.ZipFile(io.BytesIO(z.read('assets/pocket-runtime/negative.zip'))) as exp:
+        require(exp.namelist() == ['libdit_engine.so'], 'Experimental engine payload')
+        lib = exp.read('libdit_engine.so')
+        require(hashlib.sha256(lib).hexdigest() == sha and b'PG_SUBTRACT_ACK' in lib,
+                'Negative Subtract native engine mismatch')
+    print('Verified subtraction engine and absence of video manifest')
     engine = (kt / 'DitEngine.kt').read_text(encoding='utf8')
     qnn = (kt / 'QnnPack.kt').read_text(encoding='utf8')
     hashes = dict(re.findall(r'"(libQnn[^"]+\.so)" to \([\d_]+L to "([0-9a-f]{64})"', qnn))

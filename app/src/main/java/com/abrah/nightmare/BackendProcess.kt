@@ -1009,6 +1009,7 @@ object BackendProcess {
                 }
 
                 val runtime = prepareRuntime(context)
+                val subtract = StudioSubtract.active?.takeIf { modelId == PocketPack.MODEL && !upscalerOnly }
                 // ⚠⚠ The `--type` comes from the CATALOGUE, through the same
                 // function every node's `contextKey()` reads
                 // (`backendContextKey`). It was a literal here and in three node
@@ -1160,7 +1161,9 @@ object BackendProcess {
                         val dir = ModelCatalog.byId(modelId)?.launchDir(model) ?: model
                         addAll(modelLaunchArgs(ModelCatalog.backendTypeOf(modelId), if (dir == model) look else runCatching { SharedFiles.launchDir(context, dir) }.getOrDefault(dir)))
                     }
-                    // ⭐ Always the runtime dir. ⚠ It used to be the NATIVE
+                    // The optional Studio engine has its own directory. QNN and DSP
+                    // dependencies still resolve from the verified runtime via LD/DSP_LIBRARY_PATH.
+                    // ⭐ Normally the runtime dir. ⚠ It used to be the NATIVE
                     // dir for DiT types (upstream BackendService's shape),
                     // because that is where `libdit_engine.so` shipped; since
                     // 1.5.502 the engine is downloaded into the runtime dir
@@ -1169,7 +1172,7 @@ object BackendProcess {
                     // DiT process rather than falling back to the bare soname
                     // (`backend-patches/008`) — the fallback stays as a
                     // backstop, but nothing routine depends on it any more.
-                    add("--lib_dir"); add(runtime.absolutePath)
+                    add("--lib_dir"); add((subtract?.dir ?: runtime).absolutePath)
                     add("--port"); add(port.toString())
                     // ⭐ backend-patches 059: the app reaches its backend over a Unix socket, which a per-app
                     // network block cannot drop as it drops loopback TCP ([UnixHttpConnection]).
@@ -1217,6 +1220,10 @@ object BackendProcess {
                     if (!upscalerOnly) spec?.partsDirs(context, model)?.takeIf { it.isNotEmpty() }?.let { d -> add("--wan_parts"); add(d.joinToString(":") { it.absolutePath }) }
                 }
                 val env = buildMap {
+                    subtract?.let {
+                        put("PG_SUBTRACT", it.amount.toString())
+                        put("PG_SUBTRACT_ACK", it.ack.absolutePath)
+                    }
                     put(
                         "LD_LIBRARY_PATH",
                         listOf(

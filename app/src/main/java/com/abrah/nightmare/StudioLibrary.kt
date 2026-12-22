@@ -13,13 +13,23 @@ internal class StudioLibrary(private val dir: File) {
         return File(dir, "$name.json")
     }
 
-    fun names(): List<String> = dir.listFiles().orEmpty().filter { it.isFile && it.extension == "json" }
+    // Keep old non-image saves private and intact across upgrades.
+    private fun legacyClip(file: File) = runCatching {
+        java.io.RandomAccessFile(file,"r").use { input ->
+            val bytes = ByteArray(minOf(512L,input.length()).toInt())
+            input.seek(input.length()-bytes.size)
+            input.readFully(bytes)
+            String(bytes, Charsets.UTF_8).contains("\"workflow\":\"wan-i2v\"")
+        }
+    }.getOrDefault(false)
+
+    fun names(): List<String> = dir.listFiles().orEmpty().filter { it.isFile && it.extension == "json" && !legacyClip(it) }
         .sortedByDescending { it.lastModified() }.map { it.nameWithoutExtension }
 
     @Synchronized fun save(name: String, graph: StudioGraph, overwrite: Boolean) {
         val target = file(name)
-        require(overwrite || !target.exists()) { "This name is already in use." }
-        val json = graph.localJson()
+        require(!target.exists() || (overwrite && !legacyClip(target))) { "This name is already in use." }
+        val json = graph.json()
         require(json.length <= 4194304) { "This workflow exceeds 4 MB." }
         check(dir.isDirectory || dir.mkdirs()) { "Could not create workflow folder." }
         val temp = File.createTempFile("save", ".tmp", dir)
@@ -36,6 +46,6 @@ internal class StudioLibrary(private val dir: File) {
     @Synchronized fun delete(name:String) { Files.delete(file(name).toPath()) }
     fun open(name: String): StudioGraph {
         val f=file(name)
-        return StudioGraph.readLocal(f.readText()).also { f.setLastModified(System.currentTimeMillis()) }
+        return StudioGraph.read(f.readText()).also { f.setLastModified(System.currentTimeMillis()) }
     }
 }

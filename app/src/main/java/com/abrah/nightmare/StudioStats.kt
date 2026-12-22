@@ -8,7 +8,8 @@ internal object StudioTiming {
     @Volatile var listener: ((String,Double)->Unit)? = null
 }
 
-internal data class StudioStats(val mb:Long,val temperature:String,val thermal:String,val engine:String) {
+internal data class StudioStats(val mb:Long,val temperature:String,val thermal:String,val engine:String,
+                               val thermalLevel:Int, val batteryTenths:Int?) {
     fun line() = "available=${mb}MiB battery=$temperature thermal=$thermal backend=$engine"
     companion object {
         fun read(app:Context):StudioStats {
@@ -20,11 +21,11 @@ internal data class StudioStats(val mb:Long,val temperature:String,val thermal:S
             val engine=when {
                 !BackendProcess.isRunning -> "Unloaded"
                 BackendProcess.launchedKey?.model==PocketPack.MODEL -> "MOSS loaded"
-                BackendProcess.launchedKey?.model==ModelCatalog.WAN22.id -> "Wan loaded"
                 else -> "Engine active"
             }
             return StudioStats(info.availMem shr 20,if(temp==null || temp==Int.MIN_VALUE) "—" else "${temp/10f}°C",
-                listOf("Normal","Light","Moderate","Severe","Critical","Emergency","Shutdown").getOrNull(state)?:"Unknown",engine)
+                listOf("Normal","Light","Moderate","Severe","Critical","Emergency","Shutdown").getOrNull(state)?:"Unknown",engine,state,
+                temp?.takeUnless { it == Int.MIN_VALUE })
         }
     }
 }

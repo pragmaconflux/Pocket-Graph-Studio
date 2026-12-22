@@ -51,39 +51,90 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         @Volatile var speed = 1.0
             private set
     }
-    private val prefs = app.getSharedPreferences("studio",0)
+    private val draft = File(app.filesDir, "studio.json")
+    private val backup = File(app.filesDir,"studio.previous.json")
     private val marker = File(app.filesDir,"studio-render.pending")
-    private var videoMode = prefs.getBoolean("videoMode",false)
-    private val draft get() = File(app.filesDir,if(videoMode) "studio.wan.json" else "studio.json")
-    private val backup get() = File(app.filesDir,if(videoMode) "studio.wan.previous.json" else "studio.previous.json")
-    private val dirtyKey get() = if(videoMode) "wanDirty" else "dirty"
-    private fun recover() = StudioJobs.recoverMode(draft,backup,videoMode)
+    private fun recover() = StudioJobs.recover(draft,backup)
+    private val prefs = app.getSharedPreferences("studio",0)
     var embed by mutableStateOf(prefs.getBoolean("embed",false))
     fun toggleEmbed() { embed=!embed; prefs.edit().putBoolean("embed",embed).apply() }
-    private val redoByMode = mapOf(false to ArrayDeque<StudioGraph>(),true to ArrayDeque<StudioGraph>())
-    private val redoStack get()=redoByMode.getValue(videoMode)
+    private val redoStack=ArrayDeque<StudioGraph>()
     var canRedo by mutableStateOf(false)
-    var dirty by mutableStateOf(prefs.getBoolean(dirtyKey,false))
-    private fun mark(value:Boolean) { dirty=value; prefs.edit().putBoolean(dirtyKey,value).apply() }
+    var dirty by mutableStateOf(prefs.getBoolean("dirty",false))
+    private fun mark(value:Boolean) { dirty=value; prefs.edit().putBoolean("dirty",value).apply() }
     var lit by mutableStateOf(emptySet<StudioType>())
     var etaMs by mutableLongStateOf(0)
-    var videoReady by mutableStateOf(PocketPack.videoReady(app))
-    var videoBusy by mutableStateOf(false)
     private fun stats(tag:String) {
         runCatching { track("$tag "+StudioStats.read(app).line()) }
     }
+    @Volatile private var stopped = false
+    @Volatile private var thermalStop: String? = null
+
+    private fun checkHeat(s: StudioStats) {
+        if (StudioThermal.stop(s.thermalLevel,s.batteryTenths)) {
+            prefs.edit().putBoolean("thermalHold",true).apply()
+            error("Thermal protection · ${s.thermal}, battery ${s.temperature}. Let the phone cool to Light or Normal and 40°C or lower before retrying.")
+        }
+        if (prefs.getBoolean("thermalHold",false)) {
+            check(StudioThermal.cooled(s.thermalLevel,s.batteryTenths)) {
+                "Cooling down · ${s.thermal}, battery ${s.temperature}. Retry at Light or Normal and 40°C or lower."
+            }
+            prefs.edit().remove("thermalHold").apply()
+        }
+    }
+
+    // Only rest between images. An in-flight MOSS render cannot be paused.
+    private suspend fun beforeImage(between: Boolean) {
+        var cooling = false
+        while (!stopped) {
+            val s = StudioStats.read(app)
+            checkHeat(s)
+            if (!between || (if (cooling) StudioThermal.cooled(s.thermalLevel,s.batteryTenths)
+                             else !StudioThermal.rest(s.thermalLevel,s.batteryTenths))) {
+                if (cooling) track("Cooldown complete "+s.line())
+                return
+            }
+            if (!cooling) {
+                track("Batch cooling "+s.line())
+                lit=emptySet()
+                startedAt=0L
+                etaMs=0L
+                fraction=0f
+                cooling=true
+            }
+            status="Cooling · ${s.thermal} · ${s.temperature}"
+            delay(2000)
+        }
+        error("cancelled")
+    }
+
     private fun monitor() = viewModelScope.launch(Dispatchers.IO) {
-        while (isActive) { stats("During"); delay(5000) }
+        var samples=0
+        while (isActive) {
+            val s=runCatching { StudioStats.read(app) }.getOrNull()
+            if (s != null && samples++ % 5 == 0) track("During "+s.line())
+            if (!stopped && s != null && StudioThermal.stop(s.thermalLevel,s.batteryTenths)) {
+                prefs.edit().putBoolean("thermalHold",true).apply()
+                thermalStop="Stopped for heat · ${s.thermal}, battery ${s.temperature}. Queue cleared. Let the phone cool and retry."
+                stopped=true
+                track("Thermal stop stage=$status "+s.line())
+            }
+            // Repeat cancellation if it arrived during runtime preparation.
+            if (stopped) {
+                engine.cancel()
+                if (thermalStop != null && BackendProcess.isRunning) BackendProcess.stop()
+            }
+            delay(1000)
+        }
     }
     fun undo() { if(history.isNotEmpty()) { redoStack.addLast(graph); change(history.removeLast(),false) } }
     fun redo() { if(redoStack.isNotEmpty()) { history.addLast(graph); change(redoStack.removeLast(),false) } }
     fun restorePrevious() {
-        runCatching { change(StudioGraph.readLocal(backup.readText())); reset++ }
+        runCatching { change(StudioGraph.read(backup.readText())); reset++ }
             .onFailure { notice="No previous draft available." }
     }
     private val last = File(app.filesDir, "last.png")
-    private val histories = mapOf(false to ArrayDeque<StudioGraph>(),true to ArrayDeque<StudioGraph>())
-    private val history get()=histories.getValue(videoMode)
+    private val history = ArrayDeque<StudioGraph>()
     private val loraDir get() = BackendProcess.lorasDir(app)
     private val queue = ArrayDeque<StudioGraph>()
     val library = StudioLibrary(File(app.filesDir, "studio/workflows"))
@@ -141,24 +192,6 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         }
     }
 
-    private val drafts=mutableMapOf<Boolean,StudioGraph>()
-    private val originals=mutableMapOf<Boolean,StudioGraph?>()
-    fun switchTo(video:Boolean) {
-        if(video==videoMode) return
-        check(!busy && !importing && !releasing) { "Wait for Studio to finish before switching workflows." }
-        drafts[videoMode]=graph
-        originals[videoMode]=savedGraph
-        videoMode=video
-        graph=drafts[video] ?: recover()
-        dirty=prefs.getBoolean(dirtyKey,false)
-        savedGraph=if(video in originals) originals[video] else graph.takeUnless { dirty }
-        canUndo=history.isNotEmpty()
-        canRedo=redoStack.isNotEmpty()
-        status="Ready"
-        prefs.edit().putBoolean("videoMode",video).apply()
-        reset++
-    }
-
     fun saveNamed(name: String, overwrite: Boolean) {
         val snapshot = graph
         viewModelScope.launch {
@@ -178,7 +211,6 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     }
 
     fun change(g: StudioGraph, remember: Boolean = true) {
-        if(g.video!=videoMode) switchTo(g.video)
         if (graph == g) return
         if (remember) {
             redoStack.clear()
@@ -191,7 +223,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         canUndo = history.isNotEmpty()
         runCatching {
             val tmp = File(app.filesDir, "studio.tmp")
-            val content=g.localJson()
+            val content=g.json()
             require(content.length<=4194304) { "Draft too large." }
             tmp.outputStream().use { it.write(content.toByteArray()); it.fd.sync() }
             if(draft.exists()) draft.copyTo(backup,overwrite=true)
@@ -225,7 +257,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             if(!converted) saved()
             reset++
             if (converted) notice = "Converted the MOSS prompt, fitted size and seed to the 8-step phone preset. Extra desktop nodes, settings and layout were omitted. Undo restores the previous graph."
-        } catch (e: Exception) { notice = "Cannot open this workflow. " + e.message }
+        } catch (e: Exception) { notice = "Cannot open this MOSS workflow. " + e.message }
     }
     fun export(uri: Uri, text: String) = viewModelScope.launch {
         try {
@@ -233,7 +265,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
             }
             if(graph.json()==text) saved()
-            notice = if (graph.video) "Studio video workflow saved. Picked photos stay private. Choose the photo again when importing this JSON."
+            notice = if ("NegativeEmbeddingSubtraction" in text) "Workflow saved. Negative Subtract is a Studio-only node."
                 else "Workflow saved. Desktop ComfyUI needs the corresponding desktop weights."
         } catch (e: Exception) { notice = "Export failed. " + e.message }
     }
@@ -246,7 +278,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 val label = cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 } ?: error("Cannot determine filename.")
-                require(StudioGraph.validAdapter(label) && label != PocketComfy.SPEED) { "Choose a compatible .safetensors LoRA." }
+                require(StudioGraph.validAdapter(label) && label != PocketComfy.SPEED) { "Choose an additional MOSS .safetensors LoRA." }
                 val target = File(loraDir.apply { mkdirs() }, label)
                 require(!target.exists()) { "This file already exists. Select it in the LoRA node." }
                 val temp = File.createTempFile("studio", ".partial", loraDir)
@@ -306,9 +338,11 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         }
     }
     fun submit() {
-        if (releasing || videoBusy || importing) return
+        if (releasing || importing) return
         try {
             check(PocketPack.ready(app)) { "Choose the MOSS-S24 folder before running." }
+            check(!busy || !stopped) { "Wait for the current render to stop." }
+            checkHeat(StudioStats.read(app))
             val p = graph.compile()
             require(p.adapters.all { it.first in adapters() }) { "Import the missing LoRA in its node." }
             require(p.scheduler in ModelCatalog.schedulersFor(Family.MOSS)) { "Unsupported scheduler." }
@@ -323,24 +357,34 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             return
         }
         if (busy) return
+        stopped = false
+        thermalStop = null
         busy = true
         viewModelScope.launch {
             try {
-                while (queue.isNotEmpty()) {
+                var between = false
+                while (queue.isNotEmpty() && !stopped) {
+                    beforeImage(between)
+                    between = true
                     val snapshot = queue.removeFirst()
                     waiting = queue.size
                     fraction = 0f
                     status = "Starting engine"
                     startedAt = android.os.SystemClock.elapsedRealtime()
                     val plan=snapshot.compile()
-                    val key="time-${plan.width}-${plan.height}-${plan.steps}-${plan.cfg}-${plan.speed}"
+                    val key="time-${plan.width}-${plan.height}-${plan.steps}-${plan.cfg}-${plan.speed}-${plan.subtraction}"
                     val count=prefs.getInt(key+"count",0)
                     val mean=prefs.getLong(key,0)
                     etaMs=if (count>=2) mean else 0L
                     marker.writeText("MOSS")
                     val watcher=monitor()
                     val png = try { withContext(Dispatchers.IO) { render(snapshot) } }
-                    finally { watcher.cancel(); stats("After MOSS"); marker.delete() }
+                    finally {
+                        withContext(NonCancellable) { watcher.cancelAndJoin() }
+                        stats("After MOSS")
+                        marker.delete()
+                    }
+                    check(!stopped) { "cancelled" }
                     val duration=android.os.SystemClock.elapsedRealtime()-startedAt
                     if(status=="Saving PNG" && duration>1000) prefs.edit()
                         .putLong(key,(mean*count+duration)/(count+1)).putInt(key+"count",minOf(6,count+1)).apply()
@@ -350,8 +394,10 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     fraction = 1f
                 }
             } catch (e: Exception) {
-                status = "Stopped"
-                if (e.message != "cancelled") notice = e.message ?: "Render failed."
+                status = if (thermalStop != null || prefs.getBoolean("thermalHold",false)) "Thermal stop" else "Stopped"
+                if (thermalStop != null) notice = thermalStop
+                else if (!stopped && e.message != "cancelled") notice = e.message ?: "Render failed."
+                track("Queue stopped · $status · remaining=${queue.size}")
             } finally {
                 lit=emptySet()
                 busy = false
@@ -360,139 +406,33 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             }
         }
     }
-    var importLabel by mutableStateOf("")
-    fun importWan(uri:Uri) {
-        if(busy || releasing || importing) return
-        importing=true
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    PocketPack.install(app,uri,true) { name,ratio ->
-                        importLabel="$name · ${(ratio*100).toInt()}%"
-                    }
-                }
-                videoReady=PocketPack.videoReady(app)
-                notice="Wan 2.2 Turbo verified."
-            } catch(e:Exception) {
-                notice="Video import failed. "+e.message
-                track("Wan import failed: ${failureKind(e)}")
-            } finally { importing=false; importLabel="" }
-        }
-    }
-
-    var lastClip by mutableStateOf(prefs.getString("lastClip",null)?.let(Uri::parse))
-        private set
-    val hasResult get()=if(graph.video) lastClip!=null else preview!=null
-    fun submitVideo() {
-        if (busy || releasing || importing || !videoReady) return
-        val p=try {
-            WanGraph.compile(graph).also { plan ->
-                require(plan.adapters.all { it.first in adapters() }) { "Import the missing Wan LoRA or select None." }
-                require(plan.source!="Latest result" || last.isFile) { "Tap Load Image to choose a photo or generate an image first." }
-            }
-        } catch(e:Exception) { notice=e.message; return }
-        val seed=if(p.seed==0) kotlin.random.Random.nextInt(1,Int.MAX_VALUE) else p.seed
-        val w=p.width
-        val h=p.height
-        val seconds=p.seconds
-        busy=true
-        videoBusy=true
-        fraction=0f
-        startedAt=android.os.SystemClock.elapsedRealtime()
-        etaMs=0
-        status="Starting Wan"
-        lit=setOf(StudioType.WAN_MODEL,StudioType.WAN_CLIP,StudioType.WAN_VAE)
-        viewModelScope.launch {
-            val watcher=monitor()
-            try {
-                withContext(Dispatchers.IO) {
-                    marker.writeText("Wan")
-                    stats("Before Wan")
-                    val source=if(p.source=="Latest result") last.absolutePath else p.source
-                    if(source.startsWith("content://")) {
-                        require(runCatching { app.contentResolver.openInputStream(Uri.parse(source))?.use { it.read()>=0 }==true }.getOrDefault(false)) {
-                            "The photo is unavailable. Choose it again in Load Image."
-                        }
-                    }
-                    val workflow=StudioJobs.video(source,p.motion,seconds,w,h,seed,p.adapters)
-                    track("Wan 2.2 Turbo I2V ${w}x$h seconds=$seconds seed=$seed adapters=${p.adapters.size}")
-                    lastIssue=""
-                    val job=ApiCore.Prepared("v"+System.currentTimeMillis(),workflow)
-                    var prior=""
-                    val answer=engine.run(job) { event,data ->
-                        when(event) {
-                            "node" -> {
-                                val node=data.optString("node")
-                                lit=when(node) {
-                                    "video" -> setOf(StudioType.I2V,StudioType.WAN_CLIP,StudioType.MOTION)
-                                    "output" -> setOf(StudioType.VIDEO)
-                                    "prompt" -> setOf(StudioType.MOTION)
-                                    else -> setOf(StudioType.PHOTO)
-                                }
-                                status=when(node) {
-                                    "video" -> "Starting Wan"
-                                    "output" -> "Preparing MP4"
-                                    "prompt" -> "Preparing motion"
-                                    else -> "Preparing image"
-                                }
-                            }
-                            "progress" -> {
-                                val step=data.optInt("step")
-                                val total=data.optInt("total").coerceAtLeast(1)
-                                fraction=(step.toFloat()/total).coerceIn(0f,1f)
-                                lit=when {
-                                    step<=0 -> setOf(StudioType.MOTION,StudioType.I2V)
-                                    step>=4 -> setOf(StudioType.WAN_VAE,StudioType.WAN_DECODE)
-                                    else -> setOf(StudioType.WAN_SAMPLE)
-                                }
-                                status=when {
-                                    step<=0 -> "Conditioning"
-                                    step>=total -> "Encoding MP4"
-                                    step>=4 -> "Decoding frames"
-                                    else -> "Wan · $step / 4"
-                                }
-                                if(status!=prior) { prior=status; track(status) }
-                            }
-                            "done_node" -> if(data.optString("outcome")=="failed") lastIssue=data.optString("detail")
-                        }
-                    }.answer
-                    if(answer.has("error")) error(answer.getString("error")+" "+lastIssue)
-                    val results=answer.getJSONArray("results")
-                    val out=(0 until results.length()).map { results.getJSONObject(it) }.firstOrNull {
-                        it.optString("kind")=="video"
-                    } ?: error(lastIssue.ifBlank { "No MP4 returned" })
-                    status="Saving MP4"
-                    lit=setOf(StudioType.VIDEO)
-                    lastClip=publishClip(app,engine.resultFileOf(out.getString("url")),p.prefix)
-                    prefs.edit().putString("lastClip",lastClip.toString()).apply()
-                    track("Saved MP4 after ${android.os.SystemClock.elapsedRealtime()-startedAt} ms")
-                }
-                status="MP4 · %.1f s".format((android.os.SystemClock.elapsedRealtime()-startedAt)/1000.0)
-            } catch(e:Exception) {
-                track("Wan failure ${failureKind(e)} ${e.javaClass.simpleName} stage=$status")
-                status="Video stopped"
-                notice=e.message ?: "Video generation failed"
-            } finally {
-                watcher.cancel()
-                lit=emptySet()
-                stats("After Wan")
-                marker.delete()
-                busy=false
-                videoBusy=false
-            }
-        }
-    }
-
     fun stop() {
         queue.clear()
         waiting = 0
         if (busy) {
+            stopped = true
             status = "Stopping"
             engine.cancel()
         }
     }
     private fun render(snapshot: StudioGraph): android.graphics.Bitmap {
         val p = snapshot.compile()
+        if (p.subtraction == 0.0) return renderImage(snapshot,p,null)
+        status = "Preparing Negative Subtract"
+        track("Negative Subtract requested amount=${p.subtraction}")
+        BackendProcess.stop()
+        ops.dropNodeCache()
+        val session = StudioSubtract.begin(app,p.subtraction)
+        return try {
+            renderImage(snapshot,p,session)
+        } finally {
+            StudioSubtract.end()
+            BackendProcess.stop()
+            ops.dropNodeCache()
+        }
+    }
+
+    private fun renderImage(snapshot: StudioGraph, p: StudioPlan, session: StudioSubtract.Session?): android.graphics.Bitmap {
         val started = android.os.SystemClock.elapsedRealtime()
         track("MOSS ${p.width}x${p.height} steps=${p.steps} cfg=${p.cfg} seed=${p.seed} sampler=${p.scheduler} speed=${p.speed} adapters=${p.adapters.size}")
         lastIssue = ""
@@ -527,6 +467,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             }
         }
         try {
+            check(!stopped) { "cancelled" }
             val answer = engine.run(job) { event, data ->
                 when (event) {
                     "node" -> {
@@ -536,7 +477,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                             else -> "Preparing output"
                         }
                         lit=when(data.optString("node")) {
-                            "generate" -> setOf(StudioType.CLIP,StudioType.TEXT)
+                            "generate" -> if (session == null) setOf(StudioType.CLIP,StudioType.TEXT)
+                                    else setOf(StudioType.CLIP,StudioType.TEXT,StudioType.SUBTRACT)
                             "prompt" -> setOf(StudioType.TEXT)
                             else -> setOf(StudioType.SAVE)
                         }
@@ -558,7 +500,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                             }
                             lit=when {
                                 decode -> setOf(StudioType.DECODE,StudioType.VAE)
-                                step==0 && !encoderDone.get() -> setOf(StudioType.CLIP,StudioType.TEXT)
+                                step==0 && !encoderDone.get() -> if (session == null) setOf(StudioType.CLIP,StudioType.TEXT)
+                                    else setOf(StudioType.CLIP,StudioType.TEXT,StudioType.SUBTRACT)
                                 else -> setOf(StudioType.SAMPLE)
                             }
                             track("$status at ${android.os.SystemClock.elapsedRealtime()-started} ms")
@@ -573,11 +516,14 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     }
                 }
             }.answer
+            check(!stopped) { "cancelled" }
             if (answer.has("error")) error(answer.getString("error") + if (lastIssue.isBlank()) "" else "\n$lastIssue")
+            if (session != null) track("Negative Subtract ${session.confirmation()} amount=${session.amount}")
             val output = answer.getJSONArray("results").optJSONObject(0) ?: error(lastIssue.ifBlank { "No image returned." })
             val file = engine.resultFileOf(output.getString("url"))
             status = "Saving PNG"
             val bitmap = checkNotNull(BitmapFactory.decodeFile(file.path)) { "Cannot decode result." }
+            check(!stopped) { "cancelled" }
             file.copyTo(last, overwrite = true)
             File(file.parentFile, "workflow.json").writeText(snapshot.json())
             ImageSaver.savePngFile(app, file, p.prefix,if(embed) PngInfo.Info("","",snapshot.json()) else null)

@@ -52,9 +52,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                     item("Export logs…", action=logs)
                 }
                 "Workflow" -> {
-                    item(if(vm.graph.video) "New Wan workflow" else "New MOSS workflow") {
-                        vm.change(if(vm.graph.video) WanGraph.starter() else StudioGraph.starter()); vm.reset++
-                    }
+                    item("New MOSS workflow") { vm.change(StudioGraph.starter()); vm.reset++ }
                     item("Recent workflows…") { dialog("Recent workflows") }
                     item("Open workflow…") { dialog("Open workflow") }
                     item("Save as…") { dialog("Save as") }
@@ -72,7 +70,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                 }
                 "View" -> {
                     item("Fit all nodes", action=fit)
-                    item("Last result", vm.hasResult, result)
+                    item("Last result", vm.preview != null, result)
                 }
                 "Models" -> {
                     val idle = !vm.busy && !vm.importing && !vm.releasing
@@ -86,7 +84,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                     item("Canvas controls") {
                         vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nThe draft saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
                     }
-                    item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT + Wan 2.2 Turbo · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
+                    item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
                 }
             }
         }
@@ -146,7 +144,7 @@ internal fun RenderProgress(vm: StudioEngine) {
     val remaining=vm.etaMs/1000.0-elapsed
     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
         Text(vm.status,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=14.sp)
-        Text("%.1f s".format(elapsed)+(if(remaining>1) "  ~${remaining.toInt()}s left" else ""),color=MaterialTheme.colorScheme.primary,fontSize=14.sp)
+        if (start > 0L) Text("%.1f s".format(elapsed)+(if(remaining>1) "  ~${remaining.toInt()}s left" else ""),color=MaterialTheme.colorScheme.primary,fontSize=14.sp)
         TextButton(onClick={vm.stop()}) { Text("Stop",color=Color(0xffffa4a4)) }
     }
     if (fraction > 0f && fraction < 1f) LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
@@ -160,9 +158,7 @@ internal fun fieldOptions(k: String, vm: StudioEngine): List<String> = when(k) {
     "width","height" -> (512..2048 step 64).map { it.toString() }
     "sampler" -> StudioGraph.samplers
     "scheduler" -> StudioGraph.schedules
-    "size" -> WanGraph.sizes
-    "seconds" -> listOf("1","2","3")
-    "lora" -> if(vm.graph.video) listOf("None")+vm.adapters().filter { it!=PocketComfy.SPEED } else vm.adapters()
+    "lora" -> vm.adapters()
     else -> emptyList()
 }
 
@@ -172,7 +168,7 @@ internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, cl
     val key = hit.key
     val options = remember(hit) { fieldOptions(key,vm) }
     val old = node.value(key)
-    val numeric = key in listOf("seed","steps","cfg","strength")
+    val numeric = key in listOf("seed","steps","cfg","strength","amount")
     val prompt = key == "text"
     var value by rememberSaveable(stateSaver=TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(old, if (numeric) TextRange(0,old.length) else TextRange(old.length)))
@@ -215,7 +211,7 @@ internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, cl
                     minLines=if(prompt) 3 else 1,maxLines=if(prompt) 6 else 1,
                     keyboardOptions=KeyboardOptions(keyboardType=when(key) {
                         "steps","seed" -> KeyboardType.Number
-                        "cfg" -> KeyboardType.Decimal
+                        "cfg","amount" -> KeyboardType.Decimal
                         else -> KeyboardType.Text
                     },imeAction=if(prompt) ImeAction.Default else ImeAction.Done),
                     keyboardActions=KeyboardActions(onDone={apply(value.text)}),isError=error!=null)

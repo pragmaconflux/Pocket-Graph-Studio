@@ -21,7 +21,6 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             "MODEL" -> 0xffbc91ee
             "CLIP" -> 0xffffd167
             "VAE" -> 0xffff7b7b
-            "FRAMES" -> 0xff6fd6dc
             "CONDITIONING" -> 0xffffa368
             "LATENT" -> 0xffee90ba
             "IMAGE" -> 0xff79c6f6
@@ -29,8 +28,6 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         }.toInt()
     }
     lateinit var vm: StudioEngine
-    var photos:Map<String,Bitmap> = emptyMap()
-    var clipAvailable=false
     var edit: (Int) -> Unit = {}
     var quickEdit: (Int, String, Float, Float) -> Unit = { _,_,_,_ -> }
     var showImage: () -> Unit = {}
@@ -94,10 +91,10 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         invalidate()
     }
     fun add(type: StudioType) {
-        val g = vm.graph.add(type, (width / 2f - dx) / scale - W/2, (height / 2f - dy) / scale - 65f)
+        val g = if (type == StudioType.SUBTRACT) vm.graph.addSubtraction() else vm.graph.add(type, (width / 2f - dx) / scale - W/2, (height / 2f - dy) / scale - 65f)
         vm.change(g)
         active = g.nodes.last().id
-        if (scale < dpi * .7f) zoom(dpi * .87f / scale)
+        if (type == StudioType.SUBTRACT) vm.reset++ else if (scale < dpi * .7f) zoom(dpi * .87f / scale)
         edit(active)
     }
     private fun world(x: Float, y: Float) = PointF((x-dx)/scale, (y-dy)/scale)
@@ -169,9 +166,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                     !drag && n != null -> {
                         performClick()
                         val key = n.fieldAt(cursor.y-n.y)
-                        if (n.kind==StudioType.PHOTO) edit(n.id)
-                        else if(n.kind==StudioType.VIDEO && cursor.y>n.y+175 && clipAvailable) showImage()
-                        else if (key != null && cursor.x-n.x in 8f..(n.width-8f)) {
+                        if (key != null && cursor.x-n.x in 8f..(n.width-8f)) {
                             quickEdit(n.id, key, dx + (n.x+n.width/2)*scale, e.y)
                         } else if (n.kind == StudioType.SAVE && cursor.y > n.y + 110 && vm.preview != null) showImage()
                         else edit(n.id)
@@ -246,12 +241,13 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             map[n.ins[key]]?.let { src -> wire(c,src.x+src.width,src.y+(if(src.collapsed)18f else SOCKET),n.x,n.y+(if(n.collapsed)18f else SOCKET+i*STEP),color(t),n,key,nodes) }
         }
         val sampler = nodes.firstOrNull { it.kind == StudioType.SAMPLE }
+        val prompts = map[sampler?.ins?.get("positive")]?.takeIf { it.kind == StudioType.SUBTRACT } ?: sampler
         for (n in nodes) {
             c.save()
             c.translate(n.x,n.y)
             val out = n.kind.output
-            val positive = sampler?.ins?.get("positive") == n.id
-            val negative = sampler?.ins?.get("negative") == n.id
+            val positive = prompts?.ins?.get("positive") == n.id
+            val negative = prompts?.ins?.get("negative") == n.id
             val accent = if (positive) 0xff8bd7a5.toInt() else if (negative) 0xfff29b99.toInt() else color(out)
             val title = when { positive -> "Text Encode · Positive"; negative -> "Text Encode · Negative"; else -> n.title }
             val W = n.width
@@ -284,11 +280,11 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 if (key !in n.ins) { paint.color = 0xff222327.toInt(); c.drawCircle(0f,y,4f,paint) }
             }
             val top = n.fieldTop
-            if (n.kind == StudioType.TEXT || n.kind==StudioType.MOTION) {
+            if (n.kind == StudioType.TEXT) {
                 paint.color = 0xff1e2024.toInt()
                 c.drawRoundRect(10f,top,W-10,n.height-10,6f,6f,paint)
                 val prompt = n.value("text")
-                val label = prompt.ifBlank { if (negative) "Optional · CFG above 1" else "Tap to enter a prompt" }
+                val label = prompt.ifBlank { if (negative) "CFG > 1 or Negative Subtract" else "Tap to enter a prompt" }
                 promptPaint.color = if (prompt.isBlank()) 0xffa3acbb.toInt() else light
                 val layout = StaticLayout.Builder.obtain(label,0,label.length,promptPaint,(W-36).toInt())
                     .setIncludePad(false).setMaxLines(4+(n.extra/19).toInt()).setEllipsize(TextUtils.TruncateAt.END).build()
@@ -302,16 +298,12 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 paint.color = 0xff191b1f.toInt()
                 c.drawRoundRect(10f,y,W-10,y+29,13f,13f,paint)
                 text(c,field.key,21f,y+20,0xffb8bcc4.toInt(),14f)
-                val value = (if(field.key=="source") photoLabel(field.value) else field.value).removeSuffix(".safetensors").let { if (it.length > 19) it.take(17)+"…" else it }
+                val value = field.value.removeSuffix(".safetensors").let { if (it.length > 19) it.take(17)+"…" else it }
                 text(c,value,W-21,y+20,Color.WHITE,14f,true,true)
             }
-            if(n.kind==StudioType.VIDEO) {
-                text(c,if(clipAvailable) "▶   Play last video" else "Movies/PocketGraphStudio",20f,201f,0xff9ac5ff.toInt(),14f)
-            }
-            if (n.kind == StudioType.SAVE || n.kind==StudioType.PHOTO) {
-                val source=n.params["source"]
-                val bmp = if(source==null || source=="Latest result") vm.preview else photos[source]
-                if (bmp == null) text(c,if(source!=null) "Tap to choose an image" else "Preview after generation",W/2+78,189f,0xff9da4b1.toInt(),14f,right=true)
+            if (n.kind == StudioType.SAVE) {
+                val bmp = vm.preview
+                if (bmp == null) text(c,"Preview after generation",W/2+78,189f,0xff9da4b1.toInt(),14f,right=true)
                 else {
                     val r = min((W-35f)/bmp.width,(142f+n.extra)/bmp.height)
                     val x = (W-bmp.width*r)/2

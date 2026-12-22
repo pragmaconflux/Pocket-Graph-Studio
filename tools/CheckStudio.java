@@ -128,60 +128,37 @@ class CheckStudio {
         check(StudioJobs.INSTANCE.recover(draft.toFile(),backup.toFile()).compile().equals(huge.compile()),"Primary recovery");
         Files.delete(draft);
         Files.delete(backup);
-        var wan=WanGraph.INSTANCE;
-        var template=wan.starter();
-        check(template.getVideo() && template.getNodes().size()==10,"Missing Wan nodes");
-        var starterPlan=wan.compile(c.read(template.json()));
-        check(starterPlan.getSeconds()==1 && starterPlan.getWidth()==320 && starterPlan.getHeight()==320
-              && starterPlan.getAdapters().isEmpty() && starterPlan.getSeed()==42,"Wan defaults");
-        check(template.arrange().equals(template),"Wan arrange");
-        for (var n : template.getNodes()) {
-            int id=n.getId();
-            reject(()->wan.compile(template.remove(id)));
-        }
-        check(wan.compile(template.connect(3,8,"model").remove(4)).equals(starterPlan),"Wan LoRA bypass");
-        reject(()->wan.compile(template.connect(7,9,"samples")));
-        reject(()->template.add(StudioType.MODEL,0,0));
-        reject(()->wan.compile(set(template,7,"seconds","0")));
-        reject(()->wan.compile(set(template,7,"size","2048x2048")));
-        reject(()->wan.compile(set(template,4,"lora",PocketComfy.SPEED)));
-        reject(()->c.read(set(template,8,"steps","30").json()));
-        var selected=set(set(set(set(set(template,2,"source","content://selected/photo"),7,"seconds","3"),
-            7,"size","832x480"),8,"seed","999"),4,"lora","test-wan.safetensors");
-        check(!selected.json().contains("content://"),"Leaked photo path");
-        reject(()->wan.compile(c.read(selected.localJson())));
-        var chosen=wan.compile(c.readLocal(selected.localJson()));
-        check(chosen.getSource().equals("content://selected/photo") && chosen.getWidth()==832
-            && chosen.getHeight()==480 && chosen.getSeconds()==3 && chosen.getSeed()==999
-            && chosen.getAdapters().size()==1,"Local Wan round trip");
-        var customJob=StudioJobs.INSTANCE.video(chosen.getSource(),chosen.getMotion(),chosen.getSeconds(),
-            chosen.getWidth(),chosen.getHeight(),chosen.getSeed(),chosen.getAdapters());
-        var params=customJob.getGraph().getNodes().get(2).getParams();
-        check(params.get("seed").equals("999") && params.get("width").equals("832")
-            && params.toString().contains("test-wan.safetensors"),"Wan native job values");
-        var videoLibrary=new StudioLibrary(dir.toFile());
-        videoLibrary.save("Clip",selected,false);
-        check(wan.compile(videoLibrary.open("Clip")).equals(chosen),"Saved Wan");
-        videoLibrary.delete("Clip");
-        Files.writeString(draft,g.json());
-        Files.writeString(backup,selected.localJson());
-        check(wan.compile(StudioJobs.INSTANCE.recoverMode(draft.toFile(),backup.toFile(),true)).equals(chosen),"Mode recovery");
-        Files.delete(draft);
-        Files.delete(backup);
-        Files.writeString(Path.of(args[1]).resolveSibling("PocketGraph-Wan-I2V.json"),template.json()+System.lineSeparator());
-        System.out.println("Passed Wan graph routing, loader validation, export privacy, named saves and native seed/adapter settings.");
-        var video=StudioJobs.INSTANCE.video("content://selected/photo","Movement",1,320,320);
-        var vn=video.getGraph().getNodes();
-        check(vn.size()==4 && vn.get(1).getParams().get("uri").equals("content://selected/photo")
-              && vn.get(0).getParams().get("prompt").equals("Movement")
-              && vn.get(2).getType().equals("wan.sample")
-              && vn.get(2).getParams().get("seconds").equals("1")
-              && vn.get(2).getParams().get("width").equals("320")
-              && vn.get(2).getInputs().get("image").toString().equals("image")
-              && vn.get(3).getInputs().get("media").toString().equals("video:video"),"Image to video connections");
-        reject(()->StudioJobs.INSTANCE.video("","movement",1,320,320));
-        System.out.println("Passed draft recovery, 0.3.1 layout migration, seed modes, 2048 settings, PNG privacy and Wan graph tests.");
+        System.out.println("Passed draft recovery, 0.3.1 layout migration, seed modes, 2048 settings, PNG privacy tests.");
+        var exp = set(g,6,"text","snow").addSubtraction();
+        var mixed = exp.compile();
+        check(mixed.getSubtraction()==.15 && mixed.getNegative().equals("snow") &&
+            mixed.getPositive().equals(prompt) && mixed.getCfg()==1.0,"Wrong subtraction inputs");
+        check(c.read(exp.json()).compile().equals(mixed),"Subtraction JSON round trip");
+        check(exp.arrange().compile().equals(mixed),"Arrange subtraction");
+        check(exp.remove(11).compile().equals(set(g,6,"text","snow").compile()),"Bypass on deletion");
+        check(g.addSubtraction().compile().equals(plan),"Empty negative must bypass subtraction");
+        check(set(exp,11,"amount","0").compile().getSubtraction()==0,"Explicit zero must bypass");
+        reject(()->set(exp,8,"cfg","2").compile());
+        reject(()->set(exp,11,"amount","NaN").compile());
+        reject(()->set(exp,11,"amount","1.1").compile());
+        reject(()->exp.connect(5,8,"negative").compile());
+        reject(()->exp.remove(6).compile());
+        var heat=StudioThermal.INSTANCE;
+        check(heat.stop(3,null) && heat.stop(4,350) && heat.stop(0,450) && !heat.stop(2,449),"Heat stop");
+        check(heat.rest(2,390) && heat.rest(0,420) && !heat.rest(1,null),"Batch rest");
+        check(!heat.cooled(2,390) && !heat.cooled(1,401) && heat.cooled(1,400),"Cool down");
         var lib = new StudioLibrary(dir.toFile());
+        var legacy=new JSONObject(json);
+        legacy.getJSONObject("extra").put("workflow","moss");
+        check(c.read(legacy.toString()).compile().equals(plan),"0.3.3 MOSS migration");
+        legacy.getJSONObject("extra").put("workflow","wan-i2v");
+        reject(()->c.read(legacy.toString()));
+        var legacyFile=dir.resolve("Legacy.json");
+        Files.writeString(legacyFile, "{\"extra\":{\"workflow\":\"wan-i2v\"}}");
+        check(lib.names().isEmpty(),"Non-image files in library");
+        reject(()->lib.save("Legacy",g,true));
+        Files.delete(legacyFile);
+        System.out.println("Passed subtraction graph, thermal thresholds and 0.3.3 image migration tests.");
         lib.save("Fox",g,false);
         reject(()->lib.save("Fox",large,false));
         reject(()->lib.save("../invalid",large,true));
@@ -194,7 +171,7 @@ class CheckStudio {
         lib.delete("Moved");
         check(lib.names().isEmpty(),"Delete");
         Files.delete(dir);
-        System.out.println("Studio 0.3.3 checks passed: arrangement, fields, validation and named saves.");
+        System.out.println("Studio 0.3.4 checks passed: arrangement, fields, validation and named saves.");
         Files.writeString(Path.of(args[1]),json+System.lineSeparator());
         System.out.println("Studio checks passed: 10 nodes, 10 wires, model routing, LoRA weights, stacking, bypass, invalid graphs, template import, positions, JSON round trip.");
     }
