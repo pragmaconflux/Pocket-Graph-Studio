@@ -26,7 +26,7 @@ object PngInfo {
     const val PARAMETERS = "parameters"
     const val NIGHTMARE = "nightmare"
 
-    data class Info(val parameters: String, val json: String)
+    data class Info(val parameters: String, val json: String, val workflow: String? = null)
 
     private val SIGNATURE = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
 
@@ -38,6 +38,7 @@ object PngInfo {
 
     /** ⚠ Pure: the encoded chunks, `parameters` first. */
     internal fun chunks(info: Info): ByteArray = ByteArrayOutputStream().also { b ->
+        info.workflow?.let { b.write(textChunk("workflow",it,true)); return@also }
         b.write(textChunk(PARAMETERS, info.parameters))
         b.write(textChunk(NIGHTMARE, info.json, forceUtf8 = true))
     }.toByteArray()

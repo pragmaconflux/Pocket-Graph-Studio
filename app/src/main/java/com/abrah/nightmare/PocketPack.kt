@@ -18,8 +18,8 @@ internal object PocketPack {
     private val spec get() = checkNotNull(ModelCatalog.byId(MODEL))
     private data class Part(val name: String, val length: Long, val hash: String)
 
-    private fun parts(ctx: Context): List<Part> {
-        val a = JSONObject(ctx.assets.open("pocket-moss.json").bufferedReader().use { it.readText() }).getJSONArray("files")
+    private fun parts(ctx: Context, video: Boolean = false): List<Part> {
+        val a = JSONObject(ctx.assets.open(if(video) "pocket-wan.json" else "pocket-moss.json").bufferedReader().use { it.readText() }).getJSONArray("files")
         return List(a.length()) { i ->
             val o = a.getJSONObject(i)
             Part(o.getString("local"), o.getLong("bytes"), o.getString("sha256"))
@@ -27,6 +27,8 @@ internal object PocketPack {
     }
 
     private fun stamp(ctx: Context) = File(ctx.filesDir, "pocket-moss-ready")
+    fun videoReady(ctx: Context) = File(ctx.filesDir,"pocket-wan-ready").isFile &&
+        parts(ctx,true).all { File(ModelCatalog.WAN22.ownDir(ctx),it.name).length()==it.length } && ModelCatalog.WAN22.installed(ctx)
     fun ready(ctx: Context) = stamp(ctx).isFile && parts(ctx).all {
         File(spec.ownDir(ctx), it.name).length() == it.length
     } && spec.installed(ctx)
@@ -83,7 +85,7 @@ internal object PocketPack {
         return sha.digest().hex()
     }
 
-    suspend fun install(ctx: Context, tree: Uri, progress: (String, Float) -> Unit) {
+    suspend fun install(ctx: Context, tree: Uri, video: Boolean = false, progress: (String, Float) -> Unit) {
         val resolver = ctx.contentResolver
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val cols = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_DOCUMENT_ID)
@@ -91,9 +93,10 @@ internal object PocketPack {
         resolver.query(children, cols, null, null, null)?.use { c ->
             while (c.moveToNext()) sources[c.getString(0)] = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(1))
         } ?: error("Cannot read that folder")
-        val files = parts(ctx)
+        val spec = if(video) ModelCatalog.WAN22 else this.spec
+        val files = parts(ctx,video)
         val missing = files.filterNot { it.name in sources }
-        require(missing.isEmpty()) { "Choose MOSS-S24. Missing " + missing.joinToString { it.name } }
+        require(missing.isEmpty()) { "Choose the correct model folder. Missing " + missing.joinToString { it.name } }
         val dir = spec.ownDir(ctx).apply { mkdirs() }
         // A killed process may have left a multi-GB temporary copy unaccounted for.
         for (part in files) File(dir, part.name + ".install").delete()
@@ -134,8 +137,8 @@ internal object PocketPack {
             } finally { temp.delete() }
         }
         check(spec.installed(ctx)) { "Model rejected by the native catalog" }
-        stamp(ctx).writeText(MODEL)
-        SelectedModel.set(ctx, MODEL)
+        if(video) File(ctx.filesDir,"pocket-wan-ready").writeText(spec.id)
+        else { stamp(ctx).writeText(MODEL); SelectedModel.set(ctx, MODEL) }
         ModelCatalog.refreshInstalled(ctx)
     }
 }

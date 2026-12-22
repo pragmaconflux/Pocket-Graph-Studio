@@ -19,17 +19,19 @@ internal enum class StudioType(
         defaults = mapOf("width" to "512", "height" to "512")),
     SAMPLE("KSampler", "KSampler", "LATENT", listOf("model" to "MODEL", "positive" to "CONDITIONING",
         "negative" to "CONDITIONING", "latent_image" to "LATENT"),
-        linkedMapOf("seed" to "42", "steps" to "8", "cfg" to "1", "sampler" to "euler", "scheduler" to "normal")),
+        linkedMapOf("seed" to "42", "steps" to "8", "cfg" to "1", "sampler" to "euler", "scheduler" to "normal",
+            "after" to "fixed", "batch" to "1")),
     DECODE("VAEDecode", "VAE Decode", "IMAGE", listOf("samples" to "LATENT", "vae" to "VAE")),
     SAVE("SaveImage", "Save Image", "", listOf("images" to "IMAGE"), mapOf("prefix" to "Studio"))
 }
 
 internal data class StudioNode(
     val id: Int, val kind: StudioType, val x: Float, val y: Float,
-    val params: Map<String, String> = kind.defaults, val ins: Map<String, Int> = emptyMap()
+    val params: Map<String, String> = kind.defaults, val ins: Map<String, Int> = emptyMap(),
+    val width: Float = 260f, val extra: Float = 0f, val collapsed: Boolean = false
 ) {
     val title get() = if (kind == StudioType.TEXT) "Text Encode" else kind.title
-    val height get() = when (kind) {
+    val height get() = if (collapsed) 36f else extra + when (kind) {
         StudioType.TEXT -> 172f
         StudioType.SAVE -> 265f
         else -> 54f + 27f * maxOf(kind.inputs.size, if (kind.output.isEmpty()) 0 else 1) + 34f * params.size
@@ -37,6 +39,7 @@ internal data class StudioNode(
     fun value(name: String) = params.getValue(name)
     val fieldTop get() = 45f + 27f * maxOf(1, kind.inputs.size)
     fun fieldAt(yInCard: Float): String? {
+        if (collapsed) return null
         val offset = yInCard - fieldTop
         if (offset < 0 || yInCard >= height - 6) return null
         if (kind == StudioType.TEXT) return "text"
@@ -67,16 +70,51 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             }
         }
         stack(left,0f)
-        stack(right,362f)
+        stack(right,102f + (nodes.filter { it.kind in left }.maxOfOrNull { it.width } ?: 260f))
         return copy(nodes=nodes.map { positions.getValue(it.id) })
     }
     // The 0.3.0 template can be upgraded without moving a user's hand-placed nodes.
     fun upgradeLayout(): StudioGraph {
         val old = starterPositions(PocketComfy.Plan("")).index
-        return if (nodes.size == old.size && nodes.all {
-            val before = old[it.id]
-            before != null && before.kind == it.kind && before.x == it.x && before.y == it.y
-        }) arrange() else this
+        val layout=arrange()
+        // 0.3.1 had no batch and seed-mode rows. Its lower cards sit 68 units higher.
+        fun matches(legacy:Boolean) = nodes.size==old.size && nodes.all {
+            val before=old[it.id]
+            val expected=if(legacy) before else layout.index[it.id]
+            val delta=if(!legacy && it.kind in listOf(StudioType.DECODE, StudioType.SAVE)) 68f else 0f
+            before?.kind==it.kind && expected!=null && expected.x==it.x && expected.y-delta==it.y
+        }
+        return if(matches(true) || matches(false)) layout else this
+    }
+    fun duplicate(id:Int): StudioGraph {
+        val src = index.getValue(id)
+        val added = add(src.kind,src.x,src.y)
+        return added.replace(src.copy(id=added.nodes.last().id,x=(src.x+36).coerceAtMost(49999f),y=(src.y+55).coerceAtMost(49999f)))
+    }
+    fun samplerNode(): StudioNode {
+        val save = nodes.single { it.kind == StudioType.SAVE }
+        return index.getValue(index.getValue(save.ins.getValue("images")).ins.getValue("samples"))
+    }
+    // Resolve all seeds at submission. A saved PNG records a single reproducible job.
+    fun batch(): Pair<List<StudioGraph>,StudioGraph> {
+        val n = samplerNode()
+        val count = n.value("batch").toInt().also { require(it in 1..5) }
+        val mode = n.value("after")
+        require(mode in modes)
+        var seed = n.value("seed").toInt()
+        fun random() = kotlin.random.Random.nextInt(1,Int.MAX_VALUE)
+        val jobs = List(count) {
+            val actual = if(seed==0) random() else seed
+            val snapshot = replace(n.copy(params=n.params+mapOf("seed" to "$actual","batch" to "1","after" to "fixed")))
+            seed = when(mode) {
+                "increment" -> if(actual==Int.MAX_VALUE) 1 else actual+1
+                "decrement" -> if(actual<=1) Int.MAX_VALUE else actual-1
+                "randomize" -> random()
+                else -> seed
+            }
+            snapshot
+        }
+        return jobs to replace(n.copy(params=n.params+("seed" to "$seed")))
     }
     fun remove(id: Int) = copy(nodes = nodes.filterNot { it.id == id }.map { n ->
         n.copy(ins = n.ins.filterValues { it != id })
@@ -132,8 +170,8 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             else if (weight != 0.0) adapters.add(name to weight)
             model = parent(model, "model", StudioType.LORA, StudioType.MODEL)
         }
-        fun edge(key: String) = size.value(key).toIntOrNull()?.takeIf { it in 512..1024 && it % 64 == 0 }
-            ?: error("Choose a $key from 512 to 1024 in steps of 64.")
+        fun edge(key: String) = size.value(key).toIntOrNull()?.takeIf { it in 512..2048 && it % 64 == 0 }
+            ?: error("Choose a $key from 512 to 2048 in steps of 64.")
         val algo = sampler.value("sampler")
         val schedule = sampler.value("scheduler")
         require(algo in samplers && schedule in schedules) { "Unsupported sampling settings." }
@@ -163,7 +201,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 StudioType.LORA -> array(n.value("lora"), n.value("strength").toDoubleOrNull()?.takeIf { it.isFinite() } ?: 1.0)
                 StudioType.TEXT -> array(n.value("text"))
                 StudioType.LATENT -> array(p["width"]?.toIntOrNull() ?: 512, p["height"]?.toIntOrNull() ?: 512, 1)
-                StudioType.SAMPLE -> array(p["seed"]?.toIntOrNull() ?: 0, if (p["seed"] == "0") "randomize" else "fixed",
+                StudioType.SAMPLE -> array(p["seed"]?.toIntOrNull() ?: 0, p["after"] ?: "fixed",
                     p["steps"]?.toIntOrNull() ?: 8, p["cfg"]?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 1.0,
                     if (p["sampler"] == "euler_a") "euler_ancestral" else n.value("sampler"), n.value("scheduler"), 1.0)
                 StudioType.DECODE -> array()
@@ -173,8 +211,9 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             val type = n.kind.output
             if (type.isNotEmpty()) outputs.put(JSONObject().put("name", type).put("type", type).put("links", JSONArray()).put("slot_index", 0))
             val o = JSONObject().put("id", n.id).put("type", n.kind.desktop).put("order", list.length()).put("mode", 0)
-                .put("pos", array(n.x * 1.4, n.y * 1.4)).put("size", array(336, (n.height * 1.4).toInt()))
-                .put("flags", JSONObject()).put("properties", JSONObject().put("Node name for S&R", n.kind.desktop))
+                .put("pos", array(n.x * 1.4, n.y * 1.4)).put("size", array((n.width*1.4).toInt(), (n.copy(collapsed=false).height * 1.4).toInt()))
+                .put("studioWidth",n.width).put("studioExtra",n.extra).put("studioBatch",p["batch"] ?: "1")
+                .put("flags", JSONObject().put("collapsed",n.collapsed)).put("properties", JSONObject().put("Node name for S&R", n.kind.desktop))
                 .put("widgets_values", widgets).put("inputs", JSONArray()).put("outputs", outputs)
             list.put(o)
             byId[n.id] = o
@@ -196,6 +235,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
     }
 
     companion object {
+        val modes = listOf("fixed","increment","decrement","randomize")
         val samplers = listOf("euler", "euler_a", "heun")
         val schedules = listOf("normal", "simple", "karras", "exponential")
         fun validAdapter(name: String) = name.length in 1..190 && name.endsWith(".safetensors", true) &&
@@ -245,12 +285,16 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                     StudioType.LATENT -> mapOf("width" to a.getInt(0).toString(), "height" to a.getInt(1).toString())
                     StudioType.SAMPLE -> mapOf("seed" to a.getInt(0).toString(), "steps" to a.getInt(2).toString(),
                         "cfg" to a.getDouble(3).toString(), "sampler" to a.getString(4).replace("euler_ancestral", "euler_a"),
-                        "scheduler" to a.getString(5))
+                        "scheduler" to a.getString(5), "after" to a.optString(1,"fixed").takeIf { it in modes }.orEmpty().ifEmpty { "fixed" },
+                        "batch" to o.optString("studioBatch","1").also { require(it.toIntOrNull() in 1..5) })
                     else -> type.defaults
                 }
                 val pos = o.getJSONArray("pos")
                 fun coord(j: Int) = (pos.getDouble(j) / 1.4).toFloat().also { require(it in -50000f..50000f) }
-                StudioNode(o.getInt("id").also { require(it in 1..999999) }, type, coord(0), coord(1), p)
+                StudioNode(o.getInt("id").also { require(it in 1..999999) }, type, coord(0), coord(1), p,
+                    width=o.optDouble("studioWidth",260.0).toFloat().also { require(it in 260f..700f) },
+                    extra=o.optDouble("studioExtra",0.0).toFloat().also { require(it in 0f..600f) },
+                    collapsed=o.optJSONObject("flags")?.optBoolean("collapsed")==true)
             }
             var graph = StudioGraph(items)
             require(graph.index.size == items.size)

@@ -15,7 +15,7 @@ class CheckStudio {
         var n = g.getIndex().get(id);
         var p = new LinkedHashMap<>(n.getParams());
         p.put(key,value);
-        return g.replace(n.copy(id,n.getKind(),n.getX(),n.getY(),p,n.getIns()));
+        return g.replace(n.copy(id,n.getKind(),n.getX(),n.getY(),p,n.getIns(),n.getWidth(),n.getExtra(),n.getCollapsed()));
     }
     public static void main(String[] args) throws Exception {
         var c = StudioGraph.Companion;
@@ -75,10 +75,70 @@ class CheckStudio {
             check(legacy.compile().equals(legacy.upgradeLayout().compile()),"Legacy data lost");
             check(legacy.upgradeLayout().getIndex().get(2).getY()==0,"Legacy layout not upgraded");
             var n=legacy.getIndex().get(1);
-            var moved=legacy.replace(n.copy(1,n.getKind(),23,47,n.getParams(),n.getIns()));
+            var moved=legacy.replace(n.copy(1,n.getKind(),23,47,n.getParams(),n.getIns(),260f,0f,false));
             check(moved.upgradeLayout().equals(moved),"Manual layout changed");
         }
+        var huge=set(set(g,7,"width","2048"),7,"height","2048");
+        check(c.read(huge.json()).compile().getWidth()==2048,"Resolution 2048");
+        reject(()->set(g,7,"width","2112").compile());
+        var three=set(set(g,8,"after","increment"),8,"batch","3");
+        var jobs=c.read(three.json()).batch();
+        check(jobs.getFirst().size()==3 && jobs.getFirst().get(2).compile().getSeed()==44 &&
+            jobs.getSecond().compile().getSeed()==45, "Increment");
+        check(set(three,8,"after","decrement").batch().getSecond().compile().getSeed()==39,"Decrement");
+        check(set(three,8,"after","fixed").batch().getSecond().compile().getSeed()==42,"Fixed");
+        check(set(three,8,"after","randomize").batch().getSecond().compile().getSeed()>0,"Random");
+        check(set(three,8,"seed","2147483647").batch().getFirst().get(1).compile().getSeed()==1,"Wrap");
+        var node=g.getIndex().get(8);
+        var resized=g.replace(node.copy(8,node.getKind(),node.getX(),node.getY(),node.getParams(),node.getIns(),340f,75f,true));
+        var restored=c.read(resized.json()).getIndex().get(8);
+        check(restored.getCollapsed() && restored.getWidth()==340f && restored.getExtra()==75f && restored.getHeight()==36f,"Node geometry");
+        check(g.duplicate(4).getNodes().size()==11 && g.duplicate(4).compile().equals(plan),"Duplicate");
+        var img=new java.awt.image.BufferedImage(4,4,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var bytes=new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img,"png",bytes);
+        for (boolean embed:new boolean[]{true,false}) {
+            var png=new java.io.ByteArrayOutputStream();
+            var metadata=embed?new PngInfo.Info("","",json):null;
+            try(var stream=PngInfo.INSTANCE.wrap(png,metadata)) {stream.write(bytes.toByteArray());}
+            var tags=PngInfo.INSTANCE.read(new java.io.ByteArrayInputStream(png.toByteArray()));
+            check(embed? json.equals(tags.get("workflow")):tags.isEmpty(),"PNG workflow privacy");
+            check(javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(png.toByteArray())).getWidth()==4,"PNG integrity");
+        }
         Path dir=Files.createTempDirectory(Path.of(args[1]).getParent(),"studio-tests-");
+        var previous=new JSONObject(g.json());
+        for(int i=0;i<previous.getJSONArray("nodes").length();i++) {
+            var obj=previous.getJSONArray("nodes").getJSONObject(i);
+            obj.remove("studioWidth");
+            obj.remove("studioExtra");
+            obj.remove("studioBatch");
+            if(obj.getInt("id")>=9){
+                var pos=obj.getJSONArray("pos");
+                pos.put(1,pos.getDouble(1)-68*1.4);
+            }
+        }
+        var old=c.read(previous.toString()).upgradeLayout();
+        check(old.getIndex().get(9).getY()==g.getIndex().get(9).getY(),"0.3.1 node overlap");
+        var draft=dir.resolve("draft.json");
+        var backup=dir.resolve("backup.json");
+        Files.writeString(draft,"{broken");
+        Files.writeString(backup,large.json());
+        check(StudioJobs.INSTANCE.recover(draft.toFile(),backup.toFile()).compile().equals(large.compile()),"Backup recovery");
+        Files.writeString(draft,huge.json());
+        check(StudioJobs.INSTANCE.recover(draft.toFile(),backup.toFile()).compile().equals(huge.compile()),"Primary recovery");
+        Files.delete(draft);
+        Files.delete(backup);
+        var video=StudioJobs.INSTANCE.video("content://selected/photo","Movement",1,320,320);
+        var vn=video.getGraph().getNodes();
+        check(vn.size()==4 && vn.get(1).getParams().get("uri").equals("content://selected/photo")
+              && vn.get(0).getParams().get("prompt").equals("Movement")
+              && vn.get(2).getType().equals("wan.sample")
+              && vn.get(2).getParams().get("seconds").equals("1")
+              && vn.get(2).getParams().get("width").equals("320")
+              && vn.get(2).getInputs().get("image").toString().equals("image")
+              && vn.get(3).getInputs().get("media").toString().equals("video:video"),"Image to video connections");
+        reject(()->StudioJobs.INSTANCE.video("","movement",1,320,320));
+        System.out.println("Passed draft recovery, 0.3.1 layout migration, seed modes, 2048 settings, PNG privacy and Wan graph tests.");
         var lib = new StudioLibrary(dir.toFile());
         lib.save("Fox",g,false);
         reject(()->lib.save("Fox",large,false));
@@ -87,9 +147,12 @@ class CheckStudio {
         lib.save("Fox",large,true);
         check(lib.open("Fox").compile().equals(large.compile()),"Replace workflow");
         check(lib.names().equals(List.of("Fox")),"Extra files in workflow list");
-        Files.delete(dir.resolve("Fox.json"));
+        lib.rename("Fox","Moved");
+        check(lib.open("Moved").compile().equals(large.compile()),"Rename");
+        lib.delete("Moved");
+        check(lib.names().isEmpty(),"Delete");
         Files.delete(dir);
-        System.out.println("Studio 0.3.1 checks passed: arrangement, fields, validation and named saves.");
+        System.out.println("Studio 0.3.2 checks passed: arrangement, fields, validation and named saves.");
         Files.writeString(Path.of(args[1]),json+System.lineSeparator());
         System.out.println("Studio checks passed: 10 nodes, 10 wires, model routing, LoRA weights, stacking, bypass, invalid graphs, template import, positions, JSON round trip.");
     }

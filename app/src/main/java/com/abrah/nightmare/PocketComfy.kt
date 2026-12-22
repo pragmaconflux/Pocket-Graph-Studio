@@ -26,7 +26,7 @@ internal object PocketComfy {
             }
             require(text.isNotBlank() && text.length <= 32768) { "Expected a text prompt." }
             require(w > 0 && h > 0) { "Invalid dimensions." }
-            fun size(px: Int) = ((px.coerceIn(512, 1024) + 32) / 64) * 64
+            fun size(px: Int) = ((px.coerceIn(512, 2048) + 32) / 64) * 64
             // Zero asks the mobile engine for a fresh seed. Keep fixed desktop seeds fixed.
             return Plan(text, size(w), size(h), if (seed <= 0) 0 else ((seed - 1) % Int.MAX_VALUE + 1).toInt())
         }

@@ -43,7 +43,11 @@ class OpTotals {
         }
         if (STEP in line) steps += line.substringAfter(" - ").trim()
         for (p in Part.entries) if (p.end in line) {
-            TAKING.find(line)?.let { whole.merge(p, it.groupValues[1].toDouble(), Double::plus) }
+            TAKING.find(line)?.let {
+                val seconds = it.groupValues[1].toDoubleOrNull() ?: return@let
+                whole.merge(p, seconds, Double::plus)
+                StudioTiming.listener?.invoke(p.name, seconds)
+            }
             // ⚠ A flow with two samplers renders twice in one launch: the next one starts at its text encoder again.
             part = Part.entries[(p.ordinal + 1) % Part.entries.size]
             if (p == Part.DECODE) decoded = true

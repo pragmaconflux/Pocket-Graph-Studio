@@ -31,6 +31,8 @@ private val chrome = Color(0xff202126)
 internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
     var canvas by remember { mutableStateOf<StudioCanvas?>(null) }
     var field by remember { mutableStateOf<StudioField?>(null) }
+    var actions by remember { mutableIntStateOf(0) }
+    var warn by remember { mutableStateOf<StudioPlan?>(null) }
     var library by remember { mutableStateOf(false) }
     var showImage by remember { mutableStateOf(false) }
     var selected by remember { mutableIntStateOf(0) }
@@ -51,7 +53,8 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
     val reset = vm.reset
     MaterialTheme(colorScheme = darkColorScheme(primary = blue, background = chrome, surface = chrome,
         surfaceContainerHigh = Color(0xff282a30), onSurface = Color(0xffeceef4))) {
-        Box(Modifier.fillMaxSize().background(chrome).safeDrawingPadding()) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding(),color=chrome,contentColor=MaterialTheme.colorScheme.onSurface) {
+        Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().zIndex(1f).background(chrome).heightIn(min=54.dp).padding(horizontal=6.dp),
                     verticalAlignment=Alignment.CenterVertically) {
@@ -59,16 +62,18 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
                         openJson={pick.launch(arrayOf("*/*"))}, exportJson={save.launch("PocketGraph-MOSS.json")},
                         logs={logs.launch("PocketGraph-Studio-"+System.currentTimeMillis()+".txt")})
                     Column(Modifier.weight(1f)) {
-                        Text("Studio", fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
-                        Text(if (setup.ready) "MOSS SFT   /   v${setup.runtimeArch}" else "Canvas only",fontSize=11.sp,color=blue)
+                        Text(if(vm.dirty) "Studio *" else "Studio",color=Color.White, fontSize=16.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+                        Text(if (setup.ready) "v${setup.runtimeArch}" else "Canvas only",fontSize=11.sp,color=blue)
                     }
-                    TextButton(enabled=vm.canUndo,onClick={vm.undo()}) { Text("Undo") }
+                    TextButton(enabled=vm.canUndo,onClick={vm.undo()},contentPadding=PaddingValues(2.dp)) { Text("Undo") }
+                    TextButton(enabled=vm.canRedo,onClick={vm.redo()},contentPadding=PaddingValues(2.dp)) { Text("Redo") }
                     TextButton(enabled=preview!=null,onClick={showImage=true}) { Text("Result") }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     AndroidView(factory={ctx -> StudioCanvas(ctx).also { v ->
                         v.vm=vm
                         v.edit={selected=it}
+                        v.actions={actions=it}
                         v.quickEdit={id,k,x,y -> field=StudioField(id,k,x,y)}
                         v.showImage={showImage=true}
                         v.tip={hint=it}
@@ -78,12 +83,14 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
                         // AndroidView tracks the graph and result snapshots to invalidate its native canvas.
                         v.contentDescription="Workflow with ${graph.nodes.size} nodes, " + (if (busy) "running" else "idle") +
                             (if (preview != null) ", result available" else "")
+                        v.isActivated=vm.lit.isNotEmpty()
                         v.sync(reset)
                     })
                     if (hint != null) Surface(Modifier.align(Alignment.TopCenter).padding(8.dp), shape=RoundedCornerShape(10.dp)) {
                         Text(hint.orEmpty(), color=blue,modifier=Modifier.padding(10.dp),fontSize=13.sp)
                     }
                 }
+                StatsStrip(vm)
                 if (busy) RenderProgress(vm)
                 Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
                     TextButton(onClick={library=true}) { Text("+ Node") }
@@ -91,10 +98,16 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
                     Spacer(Modifier.width(8.dp))
                     if (!busy) Text(vm.status, fontSize=12.sp, maxLines=2, color=Color(0xffc4ccd8))
                 }
-                Button(enabled=!vm.releasing,onClick={if (setup.ready) vm.submit() else setup.canvas=false},
+                Button(enabled=!vm.releasing && !vm.videoBusy && !vm.importing,onClick={
+                    if (!setup.ready) setup.canvas=false
+                    else {
+                        val plan=runCatching { vm.graph.compile() }.getOrNull()
+                        if(plan!=null && maxOf(plan.width,plan.height)>1024) warn=plan else vm.submit()
+                    }
+                },
                     modifier=Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,bottom=10.dp).height(48.dp),
                     shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xff3475db),contentColor=Color.White)) {
-                    Text(when { !setup.ready -> "Set up MOSS"; busy -> "+ Queue prompt  ·  ${vm.waiting} waiting"; else -> "▶   Queue Prompt" },
+                    Text(when { !setup.ready -> "Set up MOSS"; vm.videoBusy -> "Generating video…"; vm.importing -> "Importing…"; busy -> "+ Queue prompt  ·  ${vm.waiting} waiting"; else -> "▶   Queue Prompt" },
                         fontSize=16.sp,fontWeight=FontWeight.SemiBold)
                 }
             }
@@ -107,7 +120,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
                             Spacer(Modifier.weight(1f))
                             Text("${preview.width} × ${preview.height}",fontSize=14.sp,color=Color.White)
                         }
-                        Image(preview.asImageBitmap(),"Latest image",Modifier.fillMaxWidth().weight(1f))
+                        ZoomResult(preview,Modifier.fillMaxWidth().weight(1f))
                         Text("Pictures/PocketGraphStudio",Modifier.padding(vertical=12.dp),fontSize=13.sp,color=Color.White)
                     }
                 }
@@ -119,6 +132,14 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
                     }
                 }
             }
+        }
+        }
+        graph.index[actions]?.let { node -> NodeActions(vm,node) { actions=0 } }
+        warn?.let { plan ->
+            AlertDialog(onDismissRequest={warn=null},title={Text("Experimental resolution")},
+                text={Text("${plan.width} × ${plan.height} can exceed available memory, heat the phone or stop the app. Try 1152 first. Your draft is auto-saved.")},
+                confirmButton={TextButton(onClick={warn=null;vm.submit()}) { Text("Queue anyway") }},
+                dismissButton={TextButton(onClick={warn=null}) { Text("Cancel") }})
         }
         if (library) {
             var search by remember { mutableStateOf("") }
@@ -156,7 +177,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
     }
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)) {
         Surface(Modifier.fillMaxWidth().widthIn(max=560.dp).padding(16.dp).imePadding(),
-            shape=RoundedCornerShape(20.dp),color=chrome) {
+            shape=RoundedCornerShape(20.dp),color=chrome,contentColor=MaterialTheme.colorScheme.onSurface) {
             Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Text("#${node.id}    ${node.title}",color=Color(StudioCanvas.color(node.kind.output)),fontSize=20.sp,fontWeight=FontWeight.SemiBold)
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -186,7 +207,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                             }
                             Text("Use lora_latest at 1.0 for the 8-step preset. Chain additional model LoRAs before KSampler. Strength range −2 to 2.",fontSize=13.sp)
                         }
-                        StudioType.SAMPLE -> Text("Seed 0 randomizes. Use 8 steps and CFG 1 with the speed LoRA. Negative conditioning requires CFG above 1.",fontSize=13.sp)
+                        StudioType.SAMPLE -> Text("After sets the next seed when queued. Batch runs 1–5 images sequentially. Fixed repeats the seed. Seed 0 randomizes. Use 8 steps and CFG 1 with the speed LoRA. Negative conditioning requires CFG above 1.",fontSize=13.sp)
                         StudioType.SAVE -> Text("Saves a PNG in Pictures/PocketGraphStudio. Result opens your last image.",fontSize=13.sp)
                         else -> Unit
                     }
@@ -223,7 +244,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
 }
 
 @Composable
-private fun StudioChoice(title: String,value:String,options:List<String>,choose:(String)->Unit) {
+internal fun StudioChoice(title: String,value:String,options:List<String>,choose:(String)->Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().background(Color(0xff16171a),RoundedCornerShape(9.dp)).clickable {open=true}

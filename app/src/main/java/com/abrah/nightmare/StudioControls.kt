@@ -49,18 +49,23 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                         DropdownMenuItem(text={Text(name)}, trailingIcon={Text("›",fontSize=20.sp)}, onClick={section=name})
                     }
                     HorizontalDivider()
+                    item("Image to video…",!vm.busy && !vm.importing && !vm.releasing) { dialog("Video") }
                     item("Export logs…", action=logs)
                 }
                 "Workflow" -> {
                     item("New MOSS workflow") { vm.change(StudioGraph.starter()); vm.reset++ }
+                    item("Recent workflows…") { dialog("Recent workflows") }
                     item("Open workflow…") { dialog("Open workflow") }
                     item("Save as…") { dialog("Save as") }
                     HorizontalDivider()
-                    item("Import workflow JSON…", action=openJson)
+                    item("Restore previous draft") { vm.restorePrevious() }
+                    item("PNG workflow metadata…") { dialog("Privacy") }
+                    item("Import JSON or PNG…", action=openJson)
                     item("Export workflow JSON…", action=exportJson)
                 }
                 "Edit" -> {
                     item("Undo", vm.canUndo) { vm.undo() }
+                    item("Redo",vm.canRedo) { vm.redo() }
                     item("Add node…", action=add)
                     item("Arrange nodes") { vm.change(vm.graph.arrange()); vm.reset++ }
                 }
@@ -78,16 +83,23 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                 }
                 "Help" -> {
                     item("Canvas controls") {
-                        vm.notice = "Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nThe draft saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
+                        vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nThe draft saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
                     }
                     item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
                 }
             }
         }
     }
-    if (popup.isNotEmpty()) {
+    if(popup=="Video") StudioVideo(vm) { popup="" }
+    else if(popup=="Privacy") AlertDialog(onDismissRequest={popup=""},title={Text("Embed workflow in PNG?")},
+        text={Text("Enabled images include prompts, model and LoRA names, seed, settings and layout. Anyone with the file can read them. Applies to future saves. Currently "+if(vm.embed) "on." else "off.")},
+        confirmButton={TextButton(onClick={vm.toggleEmbed();popup=""}) { Text(if(vm.embed) "Disable" else "Enable") }},
+        dismissButton={TextButton(onClick={popup=""}) { Text("Cancel") }})
+    else if (popup.isNotEmpty()) {
         val saving = popup == "Save as"
-        val names = remember(popup) { vm.library.names() }
+        var revision by remember { mutableIntStateOf(0) }
+        val names = remember(popup,revision) { vm.library.names().let { if(popup=="Recent workflows") it.take(6) else it } }
+        var manage by remember { mutableStateOf<String?>(null) }
         var name by rememberSaveable { mutableStateOf("") }
         var replace by remember { mutableStateOf(false) }
         val target = name.trim()
@@ -100,9 +112,12 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                 } else if (names.isEmpty()) Text("No saved workflows yet. Open a JSON file or use Save as to save your draft.")
                 if (!replace) LazyColumn(Modifier.heightIn(max=280.dp)) {
                     items(names) { entry ->
-                        Text(entry,Modifier.fillMaxWidth().clickable {
-                            if (saving) name=entry else { popup=""; vm.openNamed(entry) }
-                        }.padding(vertical=12.dp),color=MaterialTheme.colorScheme.primary)
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text(entry,Modifier.weight(1f).clickable {
+                                if (saving) name=entry else { popup=""; vm.openNamed(entry) }
+                            }.padding(vertical=12.dp),color=MaterialTheme.colorScheme.primary)
+                            if(!saving) TextButton(onClick={manage=entry}) { Text("Manage") }
+                        }
                     }
                 }
             }
@@ -112,8 +127,9 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                 if (target in names && !replace) replace=true
                 else { vm.saveNamed(target,replace); popup="" }
             }) { Text(if (replace) "Replace" else "Save") }
-            else TextButton(onClick={popup="";openJson()}) { Text("Open JSON…") }
+            else TextButton(onClick={popup="";openJson()}) { Text("JSON or PNG…") }
         })
+        manage?.let { entry -> ManageWorkflow(entry,vm) { manage=null; revision++ } }
     }
 }
 
@@ -127,9 +143,10 @@ internal fun RenderProgress(vm: StudioEngine) {
         }
     }
     val fraction = vm.fraction
+    val remaining=vm.etaMs/1000.0-elapsed
     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
         Text(vm.status,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=14.sp)
-        Text("%.1f s".format(elapsed),color=MaterialTheme.colorScheme.primary,fontSize=14.sp)
+        Text("%.1f s".format(elapsed)+(if(remaining>1) "  ~${remaining.toInt()}s left" else ""),color=MaterialTheme.colorScheme.primary,fontSize=14.sp)
         TextButton(onClick={vm.stop()}) { Text("Stop",color=Color(0xffffa4a4)) }
     }
     if (fraction > 0f && fraction < 1f) LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
@@ -138,7 +155,9 @@ internal fun RenderProgress(vm: StudioEngine) {
 
 internal data class StudioField(val id:Int, val key:String, val x:Float, val y:Float)
 internal fun fieldOptions(k: String, vm: StudioEngine): List<String> = when(k) {
-    "width","height" -> (512..1024 step 64).map { it.toString() }
+    "after" -> StudioGraph.modes
+    "batch" -> (1..5).map { it.toString() }
+    "width","height" -> (512..2048 step 64).map { it.toString() }
     "sampler" -> StudioGraph.samplers
     "scheduler" -> StudioGraph.schedules
     "lora" -> vm.adapters()

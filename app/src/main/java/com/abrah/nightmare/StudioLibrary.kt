@@ -28,5 +28,14 @@ internal class StudioLibrary(private val dir: File) {
             Files.move(temp.toPath(),target.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         } finally { temp.delete() }
     }
-    fun open(name: String) = StudioGraph.read(file(name).readText())
+    @Synchronized fun rename(name:String,to:String) {
+        val dest=file(to)
+        require(!dest.exists()) { "Name already in use." }
+        Files.move(file(name).toPath(),dest.toPath())
+    }
+    @Synchronized fun delete(name:String) { Files.delete(file(name).toPath()) }
+    fun open(name: String): StudioGraph {
+        val f=file(name)
+        return StudioGraph.read(f.readText()).also { f.setLastModified(System.currentTimeMillis()) }
+    }
 }
