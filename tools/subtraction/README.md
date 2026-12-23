@@ -1,0 +1,22 @@
+# Studio 0.3.5 offline build
+
+The Studio application ID stays app.pocketgraph.studio. Install this update over Studio 0.3.4, separately from the Lab app. No phone or ADB connection is needed to build.
+
+From the Studio checkout, using a trusted signed copy of the 0.3.5 APK, run these commands in PowerShell if the ignored binaries need restoring.
+
+    python tools/subtraction/stage.py ../Pocket-Graph-Studio-0.3.5.apk
+    ./tools/build-pocket.ps1 -Offline
+    python tools/check_pack.py app/build/outputs/apk/debug/app-debug.apk ../MOSS-S24
+
+The staging script verifies the combined engine, both detector assets and both ARM libraries before writing them. The original SDK, JDK, Gradle cache and 0.3.4 runtime dependencies are also required for an offline build. Keep any old negative.zip outside app/src/main/assets. A fresh checkout without the common runtime dependencies can use the build script's -Stage option after restoring the pinned files. The build does not install anything.
+
+The NPU engine combines the 0.3.4 subtraction implementation with the Lab 765 MOSS conditioning and cache changes. The local native build used the existing 0.3.4 patched C++ tree and NDK r29, with conditioner.hpp, moss_weights.hpp and nm_cond_cache.hpp from Lab under stable-diffusion.cpp/src/conditioning. The patches and CPU checks here document the changes. Subtraction uses a separate backend session. Numeric prompt weights require GGUF encoding. The external INT8 encoder does not implement them.
+
+moss_bridge.c builds as a PIE executable named liblabmoss.so. labblend.c builds as a JNI shared library named liblabblend.so. Their sources are alongside LabShared.java and LabBlend.java. Update the tool checksums and DitEngine.kt pins if rebuilding native components. Detector credits are in assets/lab.
+
+## Device checks
+
+1. Run a normal private MOSS graph. Try F1, mouse wheel zoom, middle drag, node context actions, undo, redo and Ctrl+Enter. Edit a prompt containing shortcut letters and spaces.
+2. In Models, open MOSS storage and select Use MOSS-S24 in place. Choose the local MOSS-S24 folder itself. The app requests read access to this folder. It should survive cancel, invalid folder and malformed pack tests without changing the five original files.
+3. Complete verification, render, close and reopen Studio, and render again. Remove folder access and check that Studio offers recovery or private import. Export logs if an error occurs.
+4. Check image refinement, history, layout, weighted prompts and subtraction independently. Android thermal status is informational. Studio no longer pauses or stops on temperature.
