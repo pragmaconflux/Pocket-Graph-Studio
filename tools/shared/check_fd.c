@@ -40,7 +40,7 @@ static int info(int fd,struct stat *s){
 }
 static int path_info(struct stat *s){info(123,s);if(mismatch)s->st_ino++;return 0;}
 static int read_block(int fd,void *buf,size_t n,off_t pos){
-    if(fd!=123 || truncated || pos>=length)return 0;
+    if((fd!=123 && fd!=345) || truncated || pos>=length)return 0;
     if(n>length-pos)n=length-pos;
     for(size_t i=0;i<n;i++)((char*)buf)[i]=(char)(pos+i);
     return (int)n;
@@ -86,7 +86,9 @@ int __real___open_2(const char *path,int flags){return -1;}
 int run(void){
     const char *path="/studio/llm.gguf";
     REQUIRE(!prepare(123,"/studio",1,"123") && !direct);
+    REQUIRE(!prepare(123,"/studio",3,"123") && !direct);
     denied=1;
+    REQUIRE(prepare(123,"/studio",3,"123")==125 && !direct);
     REQUIRE(!prepare(123,"/studio",1,"123") && direct);
     REQUIRE(__wrap_open(path,O_RDONLY)==908);
     REQUIRE(__wrap___open_2(path,O_RDONLY|O_CLOEXEC)==908);

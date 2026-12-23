@@ -13,14 +13,33 @@ final class StudioTokenizer {
         for(byte b:hash) out.append(String.format(Locale.ROOT,"%02x",b&255));
         return out.toString();
     }
+    private static boolean matches(File file,long size,String sha,LabRead.Progress progress) throws Exception {
+        if(Files.isSymbolicLink(file.toPath()) || !file.isFile() || file.length()!=size)return false;
+        try(InputStream in=new FileInputStream(file)){
+            return sha.equalsIgnoreCase(hex(LabRead.digest(in,size,progress)));
+        }
+    }
+    // The native host opens model_dir/tokenizer.json before the Qwen engine
+    // consults SD_QWEN35_TOKENIZER. Both must see one normal file.
+    static File inModel(File model) { return new File(model,"tokenizer.json"); }
+    static void prepare(File model,long size,String sha,Source source,LabRead.Progress progress) throws Exception {
+        File dest=inModel(model);
+        File legacy=inModel(model.getParentFile());
+        if(!matches(dest,size,sha,progress)) {
+            if(matches(legacy,size,sha,progress)){
+                // Atomic replacement removes an old link itself, never its target.
+                Files.move(legacy.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                ensure(dest,size,sha,source,progress);
+            }
+        }
+        if(Files.isSymbolicLink(dest.toPath()) || !dest.isFile() || !dest.canRead() || dest.length()!=size)
+            throw new IOException("Cannot open tokenizer.json in the local model directory");
+    }
     static void ensure(File dest,long size,String sha,Source source,LabRead.Progress progress) throws Exception {
         if(!dest.getName().equals("tokenizer.json") || size<1 || size>32L*1024*1024)
             throw new IOException("Invalid tokenizer manifest");
-        if(!Files.isSymbolicLink(dest.toPath()) && dest.isFile() && dest.length()==size){
-            try(InputStream in=new FileInputStream(dest)){
-                if(sha.equalsIgnoreCase(hex(LabRead.digest(in,size,progress)))) return;
-            }
-        }
+        if(matches(dest,size,sha,progress)) return;
         File temp=new File(dest.getParentFile(),"tokenizer.json.install");
         Files.deleteIfExists(temp.toPath());
         try {

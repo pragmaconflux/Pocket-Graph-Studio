@@ -41,6 +41,40 @@ public class CheckShared {
                     StudioTokenizer.ensure(dest,length,hash,read,off->{});
                     if(Files.mismatch(file,dest.toPath())!=-1)throw new AssertionError("Repair");
                     System.out.println("Tokenizer staging, offline reuse, damaged copy repair and digest rejection passed");
+                    var dir=Files.createDirectory(tmp.resolve("moss_image"));
+                    var host=dir.resolve("tokenizer.json");
+                    var env=StudioTokenizer.inModel(dir.toFile());
+                    var oldTarget=tmp.resolve("original.txt");
+                    Files.writeString(oldTarget,"leave the shared source untouched");
+                    try {
+                        try {
+                            Files.createSymbolicLink(host,oldTarget);
+                            System.out.println("Testing a 0.3.8 tokenizer link");
+                        } catch(UnsupportedOperationException|FileSystemException blocked) {
+                            if(Files.exists(host,LinkOption.NOFOLLOW_LINKS))throw blocked;
+                            Files.writeString(host,"unusable cache");
+                            System.out.println("No host symlink privileges, testing regular stale file");
+                        }
+                        StudioTokenizer.Source offline=()->{throw new AssertionError("Unexpected provider read");};
+                        StudioTokenizer.prepare(dir.toFile(),length,hash,offline,off->{});
+                        if(Files.isSymbolicLink(host) || !Files.isSameFile(host,env.toPath()) ||
+                           Files.mismatch(host,file)!=-1 || dest.exists() ||
+                           !Files.readString(oldTarget).equals("leave the shared source untouched"))
+                            throw new AssertionError("Upgrade must replace the link with one local file");
+                        StudioTokenizer.prepare(dir.toFile(),length,hash,offline,off->{});
+                        Files.delete(host);
+                        StudioTokenizer.prepare(dir.toFile(),length,hash,read,off->{});
+                        if(Files.mismatch(host,file)!=-1)throw new AssertionError("Clean setup");
+                        try(var bad=new RandomAccessFile(host.toFile(),"rw")){bad.write(0);}
+                        StudioTokenizer.prepare(dir.toFile(),length,hash,read,off->{});
+                        if(Files.mismatch(host,file)!=-1)throw new AssertionError("Repair after migration");
+                        System.out.println("Tokenizer 0.3.8 migration, host path, cold reuse, clean setup and repair passed");
+                    }finally{
+                        Files.deleteIfExists(host);
+                        Files.deleteIfExists(dir.resolve("tokenizer.json.install"));
+                        Files.deleteIfExists(dir);
+                        Files.deleteIfExists(oldTarget);
+                    }
                 }finally{
                     Files.deleteIfExists(tmp.resolve("tokenizer.json.install"));
                     Files.deleteIfExists(tmp.resolve("tokenizer.json"));

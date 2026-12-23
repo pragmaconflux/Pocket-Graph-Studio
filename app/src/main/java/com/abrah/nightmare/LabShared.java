@@ -53,7 +53,7 @@ final class LabShared {
   Session(Context c) throws IOException {
    dir=new File(c.getNoBackupFilesDir(),"studio-shared/moss_image");
    if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot prepare shared model links.");
-   tokenizer=new File(dir.getParentFile(),"tokenizer.json");
+   tokenizer=StudioTokenizer.inModel(dir);
    bridge=new File(c.getApplicationInfo().nativeLibraryDir,"liblabmoss.so").getAbsolutePath();
   }
   File file(int i){return new File(dir,NAMES[i]);}
@@ -68,7 +68,7 @@ final class LabShared {
     throw new IOException("Local tokenizer is unavailable. Reopen Studio to prepare it again.");
    for(int i=0;i<NAMES.length;i++){
     if(!stamps[i].equals(info(i))||!file(i).isFile()||
-       !Os.readlink(file(i).getPath()).equals("/proc/self/fd/"+files[i].getFd()))
+       (!file(i).equals(tokenizer) && !Os.readlink(file(i).getPath()).equals("/proc/self/fd/"+files[i].getFd())))
      throw new IOException("MOSS files changed. Reopen Studio and select MOSS-S24 again.");
    }
   }
@@ -168,11 +168,17 @@ final class LabShared {
     }
     if(name.equals("tokenizer.json")){
      report.show("Preparing local tokenizer…",(float)(done+length)/total);
-     StudioTokenizer.ensure(next.tokenizer,length,spec.getString("sha256"),
+     StudioTokenizer.prepare(next.dir,length,spec.getString("sha256"),
          () -> new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(fd.getFileDescriptor())),
          offset -> checkCancel(job));
-     Os.lseek(fd.getFileDescriptor(),0,OsConstants.SEEK_SET);
+     // Cache the original document's verification key, but pass the private
+     // descriptor to the bridge so its identity matches the host's lookup.
+     fd.close();
+     next.files[i]=ParcelFileDescriptor.open(next.tokenizer,ParcelFileDescriptor.MODE_READ_ONLY);
+     next.stamps[i]=next.info(i);
      next.tokenizerBytes=length;
+     update.putString(name,key);done+=length;
+     continue;
     }
     String path=next.file(i).getAbsolutePath();
     try{
@@ -204,7 +210,7 @@ final class LabShared {
    if(!tree.toString().equals(prior))releaseRead(c,prior,owned);
    SelectedModel.INSTANCE.set(c,ID);
    ModelCatalog.INSTANCE.refreshInstalled(c);
-   prefs.edit().putString("diagnostic",next.direct?"Shared pack verified via Android handles + local tokenizer":"Shared pack verified via links + local tokenizer").apply();
+   prefs.edit().putString("diagnostic",next.direct?"Shared pack verified via Android handles + model-directory tokenizer":"Shared pack verified via links + model-directory tokenizer").apply();
    report.show("Shared MOSS-S24 ready",1f);
   }catch(java.util.concurrent.CancellationException cancelled){
    throw cancelled;
@@ -270,7 +276,7 @@ final class LabShared {
   }
   cmd.addAll(pb.command());
   pb.command(cmd);
-  // Override the catalog link for shared MOSS only, including after a cold start.
+  // The model directory and engine environment now resolve to the same file.
   pb.environment().put("SD_QWEN35_TOKENIZER",s.tokenizer.getAbsolutePath());
   java.lang.Process process=pb.start();
   boolean ok=false;

@@ -84,9 +84,16 @@ static int prepare(int fd,const char *dir,int i,const char *number) {
         if(via.st_dev!=src.st_dev || via.st_ino!=src.st_ino || via.st_size!=src.st_size){
             errno=ESTALE;return reject("reopened identity");
         }
+        if(!strcmp(part,"tokenizer.json")){
+            // The host reads this by name, before the engine's handle adapter runs.
+            ssize_t got;
+            do { got=pread(f,&byte,1,0); } while(got<0 && errno==EINTR);
+            if(got!=1){if(!got)errno=EIO;return reject("read model-directory tokenizer");}
+        }
         close(f);
         unsetenv(key);
     } else {
+        if(!strcmp(part,"tokenizer.json"))return reject("open model-directory tokenizer");
         // No new permission or duplicate model. Use only this verified descriptor.
         if(setenv("PG_MOSS_FD_DIR",dir,1) || setenv(key,number,1))return reject("prepare file handle");
         direct=1;

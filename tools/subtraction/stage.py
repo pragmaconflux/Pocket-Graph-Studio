@@ -1,4 +1,4 @@
-"""Restore Studio 0.3.8 native and detector files offline from a trusted APK."""
+"""Restore Studio 0.3.9 native and detector files offline from a trusted APK."""
 from pathlib import Path
 import sys
 import zipfile
@@ -26,4 +26,4 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
         temp=dest.with_suffix(".install")
         temp.write_bytes(apk.read(path))
         temp.replace(dest)
-print("Staged verified Studio 0.3.8 components.")
+print("Staged verified Studio 0.3.9 components.")
