@@ -55,8 +55,8 @@ android {
         // a minor bump per push, which is what the rule exists to stop. The
         // minor moves only when a release is called a release. âš  versionCode
         // stays a plain incrementing integer; Android requires that.
-        versionCode = 760
-        versionName = "0.3.4"
+        versionCode = 761
+        versionName = "0.3.5"
         // ⭐ Which build the logs name ([com.abrah.nightmare.ErrorReport.storeName]). ⚠ The Play flavour sets its own over this one.
         buildConfigField("boolean", "PLAY", "false")
         ndk { abiFilters += "arm64-v8a" }
@@ -165,6 +165,7 @@ android {
             // packaging is right before the binary arrives.
             useLegacyPackaging = true
             keepDebugSymbols += "**/libstable_diffusion_core.so"
+            keepDebugSymbols += "**/liblab*.so"
             // ⭐ The music engine's Hexagon skels ship byte for byte (MusicEngine checks their exact sizes; a host strip
             // must never touch a DSP ELF). Its executables (libace_synth, libace_lm, libyue_synth) are stripped like any
             // lib: 28 MB to ~2.5 MB each, the same programs.

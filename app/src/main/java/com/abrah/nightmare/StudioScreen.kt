@@ -28,7 +28,7 @@ private val blue = Color(0xff9ac5ff)
 private val chrome = Color(0xff202126)
 
 @Composable
-internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
+internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: StudioActivity) {
     var canvas by remember { mutableStateOf<StudioCanvas?>(null) }
     var field by remember { mutableStateOf<StudioField?>(null) }
     var actions by remember { mutableIntStateOf(0) }
@@ -47,6 +47,49 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
     val pick = rememberLauncherForActivityResult(OpenDocument()) { if (it != null) vm.read(it) }
     val save = rememberLauncherForActivityResult(CreateDocument("application/json")) { if (it != null) vm.export(it,vm.graph.json()) }
     val logs = rememberLauncherForActivityResult(CreateDocument("text/plain")) { if (it != null) vm.exportDiagnostics(it) }
+    fun queuePrompt() {
+        if(vm.releasing || vm.importing) return
+        if(!setup.ready) setup.canvas=false
+        else {
+            val plan=runCatching { vm.graph.compile() }.getOrNull()
+            if(plan!=null && maxOf(plan.width,plan.height)>1024) warn=plan else vm.submit()
+        }
+    }
+    DisposableEffect(activity,vm) {
+        activity.graphKeys = keys@{ e ->
+            if (field!=null || library || selected!=0 || actions!=0 || warn!=null || vm.notice!=null) return@keys false
+            if (showImage) {
+                if(e.keyCode==android.view.KeyEvent.KEYCODE_ESCAPE && e.action==0){ showImage=false;return@keys true }
+                return@keys false
+            }
+            val action=StudioKeys.command(e.keyCode,e.isCtrlPressed||e.isMetaPressed,e.isShiftPressed,e.isAltPressed)
+                ?: return@keys false
+            if(action=="space") {
+                if(canvas?.hasFocus()!=true) return@keys false
+                canvas?.space(e.action==0)
+                return@keys true
+            }
+            if(e.action!=0)return@keys false
+            if(e.repeatCount>0 && !StudioKeys.repeatable(action))return@keys true
+            when(action) {
+                "queue" -> queuePrompt()
+                "stop" -> if(vm.busy)vm.stop()
+                "undo" -> vm.undo()
+                "redo" -> vm.redo()
+                "add" -> library=true
+                "open" -> pick.launch(arrayOf("*/*"))
+                "save" -> save.launch("PocketGraph-MOSS.json")
+                "tools" -> Lab.open(activity,vm)
+                "help" -> vm.notice=StudioKeys.guide
+                else -> {
+                    if(action in listOf("edit","left","right","up","down","delete") && canvas?.hasFocus()!=true) return@keys false
+                    return@keys canvas?.shortcut(action)==true
+                }
+            }
+            true
+        }
+        onDispose {activity.graphKeys=null}
+    }
     val graph = vm.graph
     val preview = vm.preview
     val busy = vm.busy
@@ -58,7 +101,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().zIndex(1f).background(chrome).heightIn(min=54.dp).padding(horizontal=6.dp),
                     verticalAlignment=Alignment.CenterVertically) {
-                    StudioMenu(vm,fit={canvas?.fit()},add={library=true},result={showImage=true},
+                    StudioMenu(vm,tools={Lab.open(activity,vm)},storage={if(!LabEdit.running)setup.canvas=false},fit={canvas?.fit()},add={library=true},result={showImage=true},
                         openJson={pick.launch(arrayOf("*/*"))}, exportJson={save.launch("PocketGraph-MOSS.json")},
                         logs={logs.launch("PocketGraph-Studio-"+System.currentTimeMillis()+".txt")})
                     Column(Modifier.weight(1f)) {
@@ -74,6 +117,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
                         v.vm=vm
                         v.edit={selected=it}
                         v.actions={actions=it}
+                        v.addMenu={library=true}
                         v.quickEdit={id,k,x,y -> field=StudioField(id,k,x,y)}
                         v.showImage={showImage=true}
                         v.tip={hint=it}
@@ -98,13 +142,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine) {
                     Spacer(Modifier.width(8.dp))
                     if (!busy) Text(vm.status, fontSize=12.sp, maxLines=2, color=Color(0xffc4ccd8))
                 }
-                Button(enabled=!vm.releasing && !vm.importing,onClick={
-                    if (!setup.ready) setup.canvas=false
-                    else {
-                        val plan=runCatching { vm.graph.compile() }.getOrNull()
-                        if(plan!=null && maxOf(plan.width,plan.height)>1024) warn=plan else vm.submit()
-                    }
-                },
+                Button(enabled=!vm.releasing && !vm.importing,onClick={queuePrompt()},
                     modifier=Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,bottom=10.dp).height(48.dp),
                     shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xff3475db),contentColor=Color.White)) {
                     Text(when { !setup.ready -> "Set up MOSS"; vm.importing -> "Importing…"; busy -> "+ Queue prompt  ·  ${vm.waiting} waiting"; else -> "▶   Queue Prompt" },
@@ -184,6 +222,13 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                     for ((k,v) in values) {
                         val choices = fieldOptions(k,vm)
                         when {
+                            k == "layout" -> {
+                                val size = runCatching { vm.graph.index[vm.graph.samplerNode().ins["latent_image"]] }.getOrNull()
+                                val w = size?.params?.get("width")?.toIntOrNull()?.coerceIn(512,2048) ?: 512
+                                val h = size?.params?.get("height")?.toIntOrNull()?.coerceIn(512,2048) ?: 512
+                                Text("Draw a box for each subject, then describe it. The positive prompt describes the whole scene.",fontSize=13.sp)
+                                com.abrah.nightmare.canvas.MossLayoutPanel(v,w,h) { values = values + (k to it) }
+                            }
                             choices.isNotEmpty() -> StudioChoice(k,v,choices){values=values+(k to it)}
                             k in listOf("model","encoder","vae") -> {
                                 Text(v,fontSize=18.sp)
@@ -201,6 +246,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                         }
                     }
                     when (node.kind) {
+                        StudioType.TEXT -> PromptPresets(values.getValue("text")) { values=values+("text" to it) }
                         StudioType.LORA -> {
                             OutlinedButton(enabled=!vm.importing,onClick={pick.launch(arrayOf("*/*"))}) {
                                 Text(if(vm.importing) "Importing…" else "Import .safetensors")

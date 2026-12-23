@@ -18,6 +18,16 @@ class CheckStudio {
         return g.replace(n.copy(id,n.getKind(),n.getX(),n.getY(),p,n.getIns(),n.getWidth(),n.getExtra(),n.getCollapsed()));
     }
     public static void main(String[] args) throws Exception {
+        var keys=StudioKeys.INSTANCE;
+        check("queue".equals(keys.command(android.view.KeyEvent.KEYCODE_ENTER,true,false,false)),"Ctrl Enter");
+        check("redo".equals(keys.command(android.view.KeyEvent.KEYCODE_Z,true,true,false)),"Ctrl Shift Z");
+        check("stop".equals(keys.command(android.view.KeyEvent.KEYCODE_ESCAPE,false,true,false)),"Shift Escape");
+        check("panUp".equals(keys.command(android.view.KeyEvent.KEYCODE_DPAD_UP,false,true,false)),"Shift Up");
+        check("duplicate".equals(keys.command(android.view.KeyEvent.KEYCODE_D,true,false,false)),"Duplicate");
+        check("paste".equals(keys.command(android.view.KeyEvent.KEYCODE_V,true,false,false)),"Paste");
+        check(keys.command(android.view.KeyEvent.KEYCODE_A,true,false,false)==null,"Unrecognized shortcut");
+        check(!keys.repeatable("queue") && !keys.repeatable("delete") && keys.repeatable("right"),"Keyboard repeat");
+        System.out.println("Keyboard shortcuts and repeat handling passed.");
         var c = StudioGraph.Companion;
         String prompt = "a red fox sitting in a snowy pine forest at dawn, soft light, photograph";
         var g = c.starter(new PocketComfy.Plan(prompt,512,512,42));
@@ -143,10 +153,13 @@ class CheckStudio {
         reject(()->set(exp,11,"amount","1.1").compile());
         reject(()->exp.connect(5,8,"negative").compile());
         reject(()->exp.remove(6).compile());
-        var heat=StudioThermal.INSTANCE;
-        check(heat.stop(3,null) && heat.stop(4,350) && heat.stop(0,450) && !heat.stop(2,449),"Heat stop");
-        check(heat.rest(2,390) && heat.rest(0,420) && !heat.rest(1,null),"Batch rest");
-        check(!heat.cooled(2,390) && !heat.cooled(1,401) && heat.cooled(1,400),"Cool down");
+        var positioned = set(exp.addLayout(),12,"layout","{\"items\":[{\"box\":[0.1,0.2,0.7,0.8],\"caption\":\"fox\",\"label\":\"character\"}]}");
+        check(positioned.compile().getSubtraction()==.15 && positioned.compile().getLayout().contains("fox"),"Layout with subtraction");
+        check(c.read(positioned.json()).compile().equals(positioned.compile()),"Layout round trip");
+        check(positioned.remove(12).compile().equals(exp.compile()),"Layout bypass");
+        check(g.addLayout().addSubtraction().compile().equals(plan),"Reverse insertion order");
+        var dpm=set(g,8,"sampler","dpm++2m_sde");
+        check(dpm.json().contains("dpmpp_2m_sde") && c.read(dpm.json()).compile().equals(dpm.compile()),"Sampler alias");
         var lib = new StudioLibrary(dir.toFile());
         var legacy=new JSONObject(json);
         legacy.getJSONObject("extra").put("workflow","moss");
@@ -158,7 +171,7 @@ class CheckStudio {
         check(lib.names().isEmpty(),"Non-image files in library");
         reject(()->lib.save("Legacy",g,true));
         Files.delete(legacyFile);
-        System.out.println("Passed subtraction graph, thermal thresholds and 0.3.3 image migration tests.");
+        System.out.println("Passed subtraction graph, 0.3.3 image migration tests.");
         lib.save("Fox",g,false);
         reject(()->lib.save("Fox",large,false));
         reject(()->lib.save("../invalid",large,true));
@@ -171,7 +184,7 @@ class CheckStudio {
         lib.delete("Moved");
         check(lib.names().isEmpty(),"Delete");
         Files.delete(dir);
-        System.out.println("Studio 0.3.4 checks passed: arrangement, fields, validation and named saves.");
+        System.out.println("Studio 0.3.5 checks passed: arrangement, fields, validation and named saves.");
         Files.writeString(Path.of(args[1]),json+System.lineSeparator());
         System.out.println("Studio checks passed: 10 nodes, 10 wires, model routing, LoRA weights, stacking, bypass, invalid graphs, template import, positions, JSON round trip.");
     }

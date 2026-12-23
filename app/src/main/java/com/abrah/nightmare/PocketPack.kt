@@ -27,9 +27,13 @@ internal object PocketPack {
     }
 
     private fun stamp(ctx: Context) = File(ctx.filesDir, "pocket-moss-ready")
-    fun ready(ctx: Context) = stamp(ctx).isFile && parts(ctx).all {
+    fun ready(ctx: Context) = when (LabShared.sharedReady(ctx)) {
+      1 -> true
+      0 -> false
+      else -> stamp(ctx).isFile && parts(ctx).all {
         File(spec.ownDir(ctx), it.name).length() == it.length
     } && spec.installed(ctx)
+    }
 
     /** Stage the matching Qualcomm trio and DSP kernel from the signed APK, including on cold starts. */
     fun ensureLibraries(ctx: Context, dir: File, arch: Int) {

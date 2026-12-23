@@ -909,7 +909,7 @@ object Ops {
                 // ⚠ Not while the nudity filter is on: frames still forming are never checked (guide, Content filter).
                 if (Prefs.ditLivePreview && !Prefs.contentFilter) {
                     put("show_diffusion_process", true)
-                    put("show_diffusion_stride", 1)
+                    LabMoss.previewSettings(this)
                     put("preview_format", "jpeg")
                 }
                 // ⭐ kohya-named LoRAs renamed for the RUNNING model, whoever sends them: the node, `dit_lora`, the API
@@ -921,7 +921,7 @@ object Ops {
                     }
                 }
                 // ⭐ The running model's own LoRA first, on every render ([BackendProcess.launchedOwnLora]).
-                val speed = StudioEngine.speed
+                val speed = LabRuntime.speed(StudioEngine.speed)
                 val sent = listOfNotNull(BackendProcess.launchedOwnLora()?.takeIf { speed != 0.0 }?.let { it to speed }) + loras
                 // ⭐ GitHub #104: on the HexAnima route `megarun` folds the DiT part of these ([HexAnima.writeLoras]).
                 if (BackendProcess.launchedHexAnima) HexAnima.writeLoras(sent.map { java.io.File(it.first) to it.second.toFloat() })
@@ -965,7 +965,7 @@ object Ops {
                     }.getOrNull()
                     // ⭐ GitHub #209: on MOSS's 8 Gen 1 route the estimate is a file the runner writes ([MossPreview]).
                         ?: if (mossPreview) runCatching { MossPreview.frame() }.getOrNull() else null
-                    if (bytes != null) { previewFrames++; previewBytes += bytes.size }
+                    if (bytes != null) { LabRuntime.preview(bytes); previewFrames++; previewBytes += bytes.size }
                     onProgress(
                         Progress(j.optInt("step"), j.optInt("total_steps"), ev.atMs, bytes, j.optString("format").ifEmpty { "jpeg".takeIf { bytes != null } })
                     )
@@ -989,6 +989,7 @@ object Ops {
         blankPicture(png)?.let { return Result.Err(200, it) }
         // ⭐ GitHub #154 on 1.6.369: the budget this ran at renders, and the doubt after a Cancel is over.
         BackendProcess.renderSucceeded()
+        LabMoss.timed(j.optLong("generation_time_ms"), r.millis)
         return Result.Ok(Decoded(png, "", j.optLong("generation_time_ms"), r.millis))
     }
 

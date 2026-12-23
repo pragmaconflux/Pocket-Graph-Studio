@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, result: () -> Unit,
-                        openJson: () -> Unit, exportJson: () -> Unit, logs: () -> Unit) {
+                        storage: () -> Unit, tools: () -> Unit, openJson: () -> Unit, exportJson: () -> Unit, logs: () -> Unit) {
     var section by remember { mutableStateOf("") }
     var popup by rememberSaveable { mutableStateOf("") }
     fun close() { section = "" }
@@ -49,6 +49,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                         DropdownMenuItem(text={Text(name)}, trailingIcon={Text("›",fontSize=20.sp)}, onClick={section=name})
                     }
                     HorizontalDivider()
+                    item("Studio tools…",action=tools)
                     item("Export logs…", action=logs)
                 }
                 "Workflow" -> {
@@ -73,7 +74,8 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                     item("Last result", vm.preview != null, result)
                 }
                 "Models" -> {
-                    val idle = !vm.busy && !vm.importing && !vm.releasing
+                    val idle = !LabEdit.running && !vm.busy && !vm.importing && !vm.releasing
+                    item(if (LabShared.active!=null) "Shared MOSS-S24 · read only…" else "MOSS storage…",idle,storage)
                     item("Unload model",idle) { vm.release(false) }
                     item("Unload & clear cache",idle) { vm.release(true) }
                     Text(if (idle) "Clears render memory only. Files stay on your phone. The next run reloads the model."
@@ -81,6 +83,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                         Modifier.width(244.dp).padding(16.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
                 }
                 "Help" -> {
+                    item("Keyboard and mouse") { vm.notice=StudioKeys.guide }
                     item("Canvas controls") {
                         vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nThe draft saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
                     }

@@ -1,0 +1,128 @@
+--- a/src/conditioning/conditioner.hpp
++++ b/src/conditioning/conditioner.hpp
+@@ -1,6 +1,7 @@
+ #ifndef __SD_CONDITIONING_CONDITIONER_HPP__
+ #define __SD_CONDITIONING_CONDITIONER_HPP__
+ 
++#include "moss_weights.hpp"
+ #include <cinttypes>
+ #include <cmath>
+ #include <iomanip>
+@@ -2106,7 +2107,9 @@
+                                                                                   bool spell_quotes         = false,
+                                                                                   const std::string& suffix = "") {
+         std::vector<std::pair<std::string, float>> parsed_attention;
+-        if (attn_range.first >= 0 && attn_range.second > 0) {
++        if (version == VERSION_MOSS_IMAGE) {
++            parsed_attention = pocket_moss::split(text, attn_range.first, attn_range.second);
++        } else if (attn_range.first >= 0 && attn_range.second > 0) {
+             if (attn_range.first > 0) {
+                 parsed_attention.emplace_back(text.substr(0, attn_range.first), 1.f);
+             }
+@@ -2232,7 +2235,13 @@
+                                           image_grids,
+                                           position_ids);
+         GGML_ASSERT(!hidden_states.empty());
+-        hidden_states = apply_token_weights(std::move(hidden_states), weights);
++        if (version == VERSION_MOSS_IMAGE) {
++            if (hidden_states.dim() >= 2 && static_cast<size_t>(hidden_states.shape()[1]) == weights.size()) {
++                pocket_moss::scale(hidden_states.data(), hidden_states.numel(), hidden_states.shape()[0], weights);
++            }
++        } else {
++            hidden_states = apply_token_weights(std::move(hidden_states), weights);
++        }
+         GGML_ASSERT(hidden_states.shape()[1] > prompt_template_encode_start_idx);
+ 
+         int64_t zero_pad_len = 0;
+@@ -2242,7 +2251,12 @@
+             }
+         }
+ 
+-        sd::Tensor<float> new_hidden_states = sd::ops::slice(hidden_states,
++        // The full MOSS sequence is already owned here. Avoid allocating
++        // and copying a second full tensor when no template is cropped.
++        sd::Tensor<float> new_hidden_states =
++            version == VERSION_MOSS_IMAGE && prompt_template_encode_start_idx == 0
++                ? std::move(hidden_states)
++                : sd::ops::slice(hidden_states,
+                                                              1,
+                                                              prompt_template_encode_start_idx,
+                                                              hidden_states.shape()[1]);
+@@ -2381,7 +2395,8 @@
+             prompt_template_encode_start_idx = 0;
+             max_length                       = 4096;
+             prompt                           = "<|im_start|>user\n" + conditioner_params.text + "<|im_end|>\n<|im_start|>assistant\n<think>\n";
+-            prompt_attn_range                = {0, 0};
++            constexpr int prefix = sizeof("<|im_start|>user\n") - 1;
++            prompt_attn_range = {prefix, prefix + static_cast<int>(conditioner_params.text.size())};
+         } else if (sd_version_is_minimax_h3(version)) {
+             prompt_template_encode_start_idx = 0;
+             if (!h3_clipproj) {
+--- /dev/null
++++ b/src/conditioning/moss_weights.hpp
+@@ -0,0 +1,65 @@
++#pragma once
++#include <cstddef>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace pocket_moss {
++using Spans = std::vector<std::pair<std::string, float>>;
++
++// Decimal notation only, so ordinary ratios like (1:1) remain text.
++// Parse in integer hundredths, independent of the phone's locale.
++inline int hundredths(const std::string& s, size_t begin, size_t end) {
++    if (end - begin < 3 || end - begin > 4 || s[begin] < '0' || s[begin] > '2' ||
++        s[begin + 1] != '.') return 0;
++    int value = 100 * (s[begin] - '0');
++    for (size_t i = begin + 2; i < end; ++i) {
++        if (s[i] < '0' || s[i] > '9') return 0;
++        value += (s[i] - '0') * (i == begin + 2 ? 10 : 1);
++    }
++    return value >= 10 && value <= 200 ? value : 0;
++}
++
++// Only interpret flat (phrase:1.20) spans within the user message. Merge
++// adjacent equal spans so unweighted prompts retain the original BPE input.
++inline Spans split(const std::string& text, size_t begin, size_t end) {
++    Spans out;
++    auto append = [&](size_t pos, size_t count, float w) {
++        if (!count) return;
++        if (!out.empty() && out.back().second == w) out.back().first.append(text, pos, count);
++        else out.emplace_back(text.substr(pos, count), w);
++    };
++    size_t literal = 0, open = 0, colon = 0, depth = 0;
++    bool nested = false;
++    if (end > text.size()) end = 0;
++    for (size_t i = begin; i < end; ++i) {
++        if (text[i] == '(') {
++            nested = depth++ != 0;
++            open = i;
++        } else if (depth == 1 && text[i] == ':') {
++            colon = i;
++        } else if (text[i] == ')' && depth && --depth == 0 && !nested && colon > open + 1) {
++            int w = hundredths(text, colon + 1, i);
++            if (!w) continue;
++            append(literal, open - literal, 1.f);
++            append(open + 1, colon - open - 1, w / 100.f);
++            literal = i + 1;
++        }
++    }
++    append(literal, text.size() - literal, 1.f);
++    if (out.empty()) out.emplace_back("", 1.f);
++    return out;
++}
++
++// sd::Tensor stores feature channels contiguously on axis 0, tokens
++// on axis 1. Leave every unselected token at its original magnitude.
++inline void scale(float* data, size_t count, size_t width, const std::vector<float>& weights) {
++    if (!width || weights.empty() || count % width || (count / width) % weights.size()) return;
++    for (size_t row = 0; row < count / width; ++row) {
++        const float w = weights[row % weights.size()];
++        if (w == 1.f) continue;
++        float* p = data + row * width;
++        for (size_t c = 0; c < width; ++c) p[c] *= w;
++    }
++}
++} // namespace pocket_moss

@@ -38,7 +38,9 @@ with zipfile.ZipFile(io.BytesIO(apk)) as z:
 dit = (kt / 'DitEngine.kt').read_text(encoding='utf8')
 url = re.search(r'NPU_URL\s*=\s*"([^"]+)"', dit)[1]
 sha = re.search(r'NPU_SHA256 = "(\w+)"', dit)[1]
-fetch(url, assets/'pocket-runtime/engine.zip', sha)
+engine = assets/'pocket-runtime/engine.zip'
+if not engine.exists() or hashlib.sha256(engine.read_bytes()).hexdigest()!=sha:
+    raise SystemExit("Stage the pinned Studio engine from a verified 0.3.5 APK first.")
 skels = fetch(url.rsplit('/', 1)[0]+'/ditlibs-185.zip', cache/'ditlibs-185.zip',
               '61a278d5c2faa13c8ba5e8c0c1f1a8521c09f0f65519b969c41423e08633584b')
 with zipfile.ZipFile(io.BytesIO(skels)) as z:

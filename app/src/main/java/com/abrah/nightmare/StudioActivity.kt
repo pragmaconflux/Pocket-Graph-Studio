@@ -19,6 +19,11 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 class StudioActivity : ComponentActivity() {
+    var graphKeys: ((android.view.KeyEvent) -> Boolean)? = null
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (hasWindowFocus() && currentFocus !is android.widget.EditText && graphKeys?.invoke(event)==true) return true
+        return super.dispatchKeyEvent(event)
+    }
     override fun onStart() { super.onStart(); BackendIdle.visible() }
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) BackendIdle.hidden() }
     override fun onDestroy() {
@@ -29,6 +34,8 @@ class StudioActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         CrashReport.installHandler(this)
+        Lab.attach(this)
+        DitRoute.load(this)
         SelectedModel.load(this)
         DeviceProbe.loadHmxVerdict(this)
         com.abrah.nightmare.canvas.RunProgress.load(this)
@@ -40,7 +47,7 @@ class StudioActivity : ComponentActivity() {
         setContent {
             val setup: PocketSetup = viewModel()
             if (!setup.canvas) PocketInstaller(setup)
-            else StudioScreen(setup, viewModel<StudioEngine>())
+            else StudioScreen(setup, viewModel<StudioEngine>(), this@StudioActivity)
         }
     }
 }
@@ -68,62 +75,11 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         runCatching { track("$tag "+StudioStats.read(app).line()) }
     }
     @Volatile private var stopped = false
-    @Volatile private var thermalStop: String? = null
-
-    private fun checkHeat(s: StudioStats) {
-        if (StudioThermal.stop(s.thermalLevel,s.batteryTenths)) {
-            prefs.edit().putBoolean("thermalHold",true).apply()
-            error("Thermal protection · ${s.thermal}, battery ${s.temperature}. Let the phone cool to Light or Normal and 40°C or lower before retrying.")
-        }
-        if (prefs.getBoolean("thermalHold",false)) {
-            check(StudioThermal.cooled(s.thermalLevel,s.batteryTenths)) {
-                "Cooling down · ${s.thermal}, battery ${s.temperature}. Retry at Light or Normal and 40°C or lower."
-            }
-            prefs.edit().remove("thermalHold").apply()
-        }
-    }
-
-    // Only rest between images. An in-flight MOSS render cannot be paused.
-    private suspend fun beforeImage(between: Boolean) {
-        var cooling = false
-        while (!stopped) {
-            val s = StudioStats.read(app)
-            checkHeat(s)
-            if (!between || (if (cooling) StudioThermal.cooled(s.thermalLevel,s.batteryTenths)
-                             else !StudioThermal.rest(s.thermalLevel,s.batteryTenths))) {
-                if (cooling) track("Cooldown complete "+s.line())
-                return
-            }
-            if (!cooling) {
-                track("Batch cooling "+s.line())
-                lit=emptySet()
-                startedAt=0L
-                etaMs=0L
-                fraction=0f
-                cooling=true
-            }
-            status="Cooling · ${s.thermal} · ${s.temperature}"
-            delay(2000)
-        }
-        error("cancelled")
-    }
-
     private fun monitor() = viewModelScope.launch(Dispatchers.IO) {
-        var samples=0
+        var samples = 0
         while (isActive) {
-            val s=runCatching { StudioStats.read(app) }.getOrNull()
-            if (s != null && samples++ % 5 == 0) track("During "+s.line())
-            if (!stopped && s != null && StudioThermal.stop(s.thermalLevel,s.batteryTenths)) {
-                prefs.edit().putBoolean("thermalHold",true).apply()
-                thermalStop="Stopped for heat · ${s.thermal}, battery ${s.temperature}. Queue cleared. Let the phone cool and retry."
-                stopped=true
-                track("Thermal stop stage=$status "+s.line())
-            }
-            // Repeat cancellation if it arrived during runtime preparation.
-            if (stopped) {
-                engine.cancel()
-                if (thermalStop != null && BackendProcess.isRunning) BackendProcess.stop()
-            }
+            if (samples++ % 5 == 0) stats("During")
+            if (stopped) engine.cancel()
             delay(1000)
         }
     }
@@ -162,7 +118,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     private val engine by lazy { ApiCore(app, ops, "studio") }
 
     fun release(clear: Boolean) {
-        if (busy || releasing || importing) return
+        if (busy || releasing || importing || LabEdit.running) return
         releasing = true
         status = "Unloading…"
         viewModelScope.launch {
@@ -197,6 +153,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { library.save(name,snapshot,overwrite) }
+                Lab.backup(name,snapshot)
                 if(graph==snapshot) saved()
                 notice = "Saved “$name” in Workflows on this phone."
             } catch (e: Exception) { notice = "Could not save workflow. " + e.message }
@@ -265,12 +222,12 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
             }
             if(graph.json()==text) saved()
-            notice = if ("NegativeEmbeddingSubtraction" in text) "Workflow saved. Negative Subtract is a Studio-only node."
+            notice = if ("NegativeEmbeddingSubtraction" in text || "StudioMossLayout" in text) "Workflow saved with Studio-specific nodes."
                 else "Workflow saved. Desktop ComfyUI needs the corresponding desktop weights."
         } catch (e: Exception) { notice = "Export failed. " + e.message }
     }
     fun importAdapter(uri: Uri, done: (String) -> Unit) = viewModelScope.launch {
-        if (importing || busy || releasing) { notice="Wait for the current job to finish."; return@launch }
+        if (importing || busy || releasing || LabEdit.running) { notice="Wait for the current job to finish."; return@launch }
         importing = true
         try {
             val name = withContext(Dispatchers.IO) {
@@ -318,6 +275,10 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     appendLine("Pocket Graph Studio " + BuildConfig.VERSION_NAME)
                     appendLine("Android API " + android.os.Build.VERSION.SDK_INT)
                     appendLine("Hexagon v" + DeviceProbe.caps().arch + "  |  S24+ MOSS profile")
+                    appendLine("Storage mode " + if(LabShared.active==null) "private / unlinked" else "shared")
+                    appendLine("Last setup " + LabShared.settings(app).getString("diagnostic","no attempt"))
+                    appendLine(LabMoss.summary)
+                    appendLine(LabMoss.timing)
                     appendLine("Pack present: " + PocketPack.ready(app))
                     appendLine("Time in UTC. Prompts, media, paths and identifiers omitted.")
                     synchronized(this@StudioEngine) {
@@ -338,11 +299,11 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         }
     }
     fun submit() {
-        if (releasing || importing) return
+        if (releasing || importing || !LabRuntime.allowStart()) return
         try {
             check(PocketPack.ready(app)) { "Choose the MOSS-S24 folder before running." }
             check(!busy || !stopped) { "Wait for the current render to stop." }
-            checkHeat(StudioStats.read(app))
+
             val p = graph.compile()
             require(p.adapters.all { it.first in adapters() }) { "Import the missing LoRA in its node." }
             require(p.scheduler in ModelCatalog.schedulersFor(Family.MOSS)) { "Unsupported scheduler." }
@@ -358,14 +319,11 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         }
         if (busy) return
         stopped = false
-        thermalStop = null
         busy = true
+        LabRuntime.busy(true)
         viewModelScope.launch {
             try {
-                var between = false
                 while (queue.isNotEmpty() && !stopped) {
-                    beforeImage(between)
-                    between = true
                     val snapshot = queue.removeFirst()
                     waiting = queue.size
                     fraction = 0f
@@ -394,13 +352,13 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     fraction = 1f
                 }
             } catch (e: Exception) {
-                status = if (thermalStop != null || prefs.getBoolean("thermalHold",false)) "Thermal stop" else "Stopped"
-                if (thermalStop != null) notice = thermalStop
-                else if (!stopped && e.message != "cancelled") notice = e.message ?: "Render failed."
+                status = "Stopped"
+                if (!stopped && e.message != "cancelled") notice = e.message ?: "Render failed."
                 track("Queue stopped · $status · remaining=${queue.size}")
             } finally {
                 lit=emptySet()
                 busy = false
+                LabRuntime.busy(false)
                 queue.clear()
                 waiting = 0
             }
@@ -443,6 +401,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 "prompt" -> mapOf("prompt" to p.positive, "negative" to p.negative)
                 "generate" -> mapOf("model" to PocketPack.MODEL, "width" to p.width.toString(), "height" to p.height.toString(),
                     "seed" to p.seed.toString(), "cfg" to p.cfg.toString(), "steps" to p.steps.toString(), "scheduler" to p.scheduler,
+                    MossLayout.PARAM to p.layout,
                     SdSampler.LORAS to LoraSpec.format(p.adapters.map { LoraSpec.Entry(it.first, it.second) }))
                 else -> emptyMap()
             }
@@ -527,6 +486,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             file.copyTo(last, overwrite = true)
             File(file.parentFile, "workflow.json").writeText(snapshot.json())
             ImageSaver.savePngFile(app, file, p.prefix,if(embed) PngInfo.Info("","",snapshot.json()) else null)
+            Lab.record(snapshot,bitmap,android.os.SystemClock.elapsedRealtime()-started)
             if(cached) status="Saved cached result"
             track("Saved PNG after ${android.os.SystemClock.elapsedRealtime()-started} ms")
             return bitmap

@@ -34,6 +34,109 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
     var tip: (String?) -> Unit = {}
     var zoomChanged: (Int) -> Unit = {}
     var actions: (Int) -> Unit = {}
+    var addMenu: () -> Unit = {}
+    private var panButton = false
+    private var contextButton = false
+    private var spacePan = false
+    private var previousClick = 0L
+    private var previousNode = 0
+    init { isFocusable = true; isFocusableInTouchMode = true }
+    fun space(down: Boolean) { spacePan = down }
+    override fun onWindowFocusChanged(hasWindowFocus:Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            spacePan=false
+            panButton=false
+            contextButton=false
+            removeCallbacks(hold)
+            draft=null
+        }
+    }
+    private fun select(id:Int) {
+        val node=vm.graph.index[id] ?: return
+        active=id
+        if (node.x*scale+dx<0 || (node.x+node.width)*scale+dx>width ||
+            node.y*scale+dy<0 || (node.y+node.height)*scale+dy>height) {
+            dx=width/2f-(node.x+node.width/2)*scale
+            dy=height/2f-(node.y+node.height/2)*scale
+        }
+        invalidate()
+    }
+    fun shortcut(command:String):Boolean {
+        if(draft!=null)return false
+        val n=vm.graph.index[active]
+        val g=vm.graph
+        try {
+            when(command) {
+                "fit" -> fit()
+                "zoomIn" -> zoom(1.18f)
+                "zoomOut" -> zoom(1/1.18f)
+                "clear" -> { clearCable(); active=0 }
+                "next","prev" -> if(g.nodes.isNotEmpty()) {
+                    val i=g.nodes.indexOfFirst { it.id==active }
+                    val index=if(command=="next") (i+1)%g.nodes.size else if(i<=0) g.nodes.lastIndex else i-1
+                    requestFocus()
+                    select(g.nodes[index].id)
+                }
+                "paste" -> {
+                    if(Lab.clip.isEmpty()) { vm.notice="Copy a node first."; return true }
+                    require(g.nodes.size+Lab.clip.size<=64) { "The canvas supports up to 64 nodes." }
+                    val pasted=StudioGraph(LabGraph.paste(g.nodes,Lab.clip))
+                    vm.change(pasted)
+                    select(pasted.nodes.last().id)
+                }
+                "panLeft" -> dx+=48*dpi
+                "panRight" -> dx-=48*dpi
+                "panUp" -> dy+=48*dpi
+                "panDown" -> dy-=48*dpi
+                else -> {
+                    if(n==null) return false
+                    when(command) {
+                        "edit" -> edit(active)
+                        "actions" -> actions(active)
+                        "fold" -> vm.change(g.replace(n.copy(collapsed=!n.collapsed)))
+                        "copy" -> { Lab.clip.clear(); Lab.clip.add(n); Lab.note("Node copied") }
+                        "delete" -> { vm.change(g.remove(active));active=0;clearCable() }
+                        "duplicate" -> { val next=g.duplicate(active); vm.change(next); select(next.nodes.last().id) }
+                        "left","right","up","down" -> {
+                            val mx=when(command){"left"->-10f;"right"->10f;else->0f}
+                            val my=when(command){"up"->-10f;"down"->10f;else->0f}
+                            vm.change(g.replace(n.copy(x=(n.x+mx).coerceIn(-49999f,49999f),y=(n.y+my).coerceIn(-49999f,49999f))))
+                            select(active)
+                        }
+                        else -> return false
+                    }
+                }
+            }
+        } catch(e:Exception) { vm.notice=e.message }
+        invalidate()
+        return true
+    }
+    override fun onGenericMotionEvent(event:MotionEvent):Boolean {
+        if(event.actionMasked==MotionEvent.ACTION_SCROLL) {
+            val v=event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            val h=event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+            if((event.metaState and android.view.KeyEvent.META_SHIFT_ON)!=0) dx+=(v+h)*48*dpi
+            else {
+                dx+=h*48*dpi
+                if(v!=0f) zoom(1.16f.pow(v.coerceIn(-8f,8f)),event.x,event.y)
+            }
+            invalidate()
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+    override fun onResolvePointerIcon(event:MotionEvent,pointerIndex:Int):android.view.PointerIcon {
+        val pos=world(event.x,event.y)
+        val n=hit(pos)
+        val icon=when {
+            n==null -> android.view.PointerIcon.TYPE_GRAB
+            !n.collapsed && pos.x>n.x+n.width-23 && pos.y>n.y+n.height-23 -> android.view.PointerIcon.TYPE_TOP_LEFT_DIAGONAL_DOUBLE_ARROW
+            n.fieldAt(pos.y-n.y)=="text" -> android.view.PointerIcon.TYPE_TEXT
+            else -> android.view.PointerIcon.TYPE_HAND
+        }
+        return android.view.PointerIcon.getSystemIcon(context,icon)
+    }
     private var resizing = false
     private val hold = Runnable {
         if (!drag && !pinch && active != 0 && cable == 0) {
@@ -91,10 +194,10 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         invalidate()
     }
     fun add(type: StudioType) {
-        val g = if (type == StudioType.SUBTRACT) vm.graph.addSubtraction() else vm.graph.add(type, (width / 2f - dx) / scale - W/2, (height / 2f - dy) / scale - 65f)
+        val g = if (type == StudioType.LAYOUT) vm.graph.addLayout() else if (type == StudioType.SUBTRACT) vm.graph.addSubtraction() else vm.graph.add(type, (width / 2f - dx) / scale - W/2, (height / 2f - dy) / scale - 65f)
         vm.change(g)
         active = g.nodes.last().id
-        if (type == StudioType.SUBTRACT) vm.reset++ else if (scale < dpi * .7f) zoom(dpi * .87f / scale)
+        if (type == StudioType.SUBTRACT || type == StudioType.LAYOUT) vm.reset++ else if (scale < dpi * .7f) zoom(dpi * .87f / scale)
         edit(active)
     }
     private fun world(x: Float, y: Float) = PointF((x-dx)/scale, (y-dy)/scale)
@@ -121,6 +224,28 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
     override fun performClick(): Boolean { super.performClick(); return true }
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked != MotionEvent.ACTION_MOVE) removeCallbacks(hold)
+        val mouse=e.isFromSource(android.view.InputDevice.SOURCE_MOUSE)
+        if(e.actionMasked==MotionEvent.ACTION_DOWN) {
+            requestFocus()
+            panButton=spacePan || e.isButtonPressed(MotionEvent.BUTTON_TERTIARY)
+            contextButton=e.isButtonPressed(MotionEvent.BUTTON_SECONDARY)
+            if(panButton || contextButton){ draft=null;clearCable() }
+            if(contextButton) {
+                val node=hit(world(e.x,e.y))
+                active=node?.id ?: 0
+                invalidate()
+                if(node==null)addMenu() else actions(node.id)
+            }
+        }
+        if(contextButton)return true
+        if(panButton) {
+            when(e.actionMasked) {
+                MotionEvent.ACTION_DOWN->{from=PointF(e.x,e.y);origin=PointF(dx,dy)}
+                MotionEvent.ACTION_MOVE->{dx=origin.x+e.x-from.x;dy=origin.y+e.y-from.y;invalidate()}
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->panButton=false
+            }
+            return true
+        }
         detector.onTouchEvent(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -133,7 +258,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 val n = hit(cursor)
                 active = n?.id ?: 0
                 resizing = n != null && !n.collapsed && cursor.x > n.x+n.width-23 && cursor.y > n.y+n.height-23
-                if (n != null) postDelayed(hold,ViewConfiguration.getLongPressTimeout().toLong())
+                if (n != null && !mouse) postDelayed(hold,ViewConfiguration.getLongPressTimeout().toLong())
                 if (n != null && !n.collapsed && n.kind.output.isNotEmpty() && abs(n.x+n.width-cursor.x)<30 && abs(n.y+SOCKET-cursor.y)<24) {
                     cable = n.id
                     tip("Connect " + n.kind.output + "  ·  tap a matching input")
@@ -166,10 +291,14 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                     !drag && n != null -> {
                         performClick()
                         val key = n.fieldAt(cursor.y-n.y)
-                        if (key != null && cursor.x-n.x in 8f..(n.width-8f)) {
+                        if (key != null && key != "layout" && cursor.x-n.x in 8f..(n.width-8f)) {
                             quickEdit(n.id, key, dx + (n.x+n.width/2)*scale, e.y)
                         } else if (n.kind == StudioType.SAVE && cursor.y > n.y + 110 && vm.preview != null) showImage()
-                        else edit(n.id)
+                        else if (mouse) {
+                            if(previousNode==n.id && e.eventTime-previousClick<=ViewConfiguration.getDoubleTapTimeout()) {
+                                previousNode=0; edit(n.id)
+                            } else {previousNode=n.id;previousClick=e.eventTime}
+                        } else edit(n.id)
                     }
                 }
                 draft = null
@@ -246,7 +375,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             c.save()
             c.translate(n.x,n.y)
             val out = n.kind.output
-            val positive = prompts?.ins?.get("positive") == n.id
+            val positive = n.kind == StudioType.TEXT && (map[prompts?.ins?.get("positive")]?.takeIf { it.kind == StudioType.LAYOUT } ?: prompts)?.ins?.get("positive") == n.id
             val negative = prompts?.ins?.get("negative") == n.id
             val accent = if (positive) 0xff8bd7a5.toInt() else if (negative) 0xfff29b99.toInt() else color(out)
             val title = when { positive -> "Text Encode · Positive"; negative -> "Text Encode · Negative"; else -> n.title }
@@ -298,7 +427,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 paint.color = 0xff191b1f.toInt()
                 c.drawRoundRect(10f,y,W-10,y+29,13f,13f,paint)
                 text(c,field.key,21f,y+20,0xffb8bcc4.toInt(),14f)
-                val value = field.value.removeSuffix(".safetensors").let { if (it.length > 19) it.take(17)+"…" else it }
+                val value = if(field.key=="layout") (if(field.value.isBlank()) "Draw boxes" else "Edit boxes") else field.value.removeSuffix(".safetensors").let { if (it.length > 19) it.take(17)+"…" else it }
                 text(c,value,W-21,y+20,Color.WHITE,14f,true,true)
             }
             if (n.kind == StudioType.SAVE) {

@@ -10,7 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.*
+import kotlin.math.pow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
@@ -20,6 +21,22 @@ internal fun ZoomResult(bitmap:Bitmap,modifier:Modifier) {
     var scale by remember(bitmap) { mutableFloatStateOf(1f) }
     var pan by remember(bitmap) { mutableStateOf(Offset.Zero) }
     Box(modifier.clipToBounds().pointerInput(bitmap) {
+        awaitPointerEventScope {
+            while(true) {
+                val event=awaitPointerEvent()
+                if(event.type!=PointerEventType.Scroll)continue
+                val change=event.changes.firstOrNull() ?: continue
+                val next=(scale*1.18f.pow(-change.scrollDelta.y)).coerceIn(1f,8f)
+                val focus=change.position-Offset(size.width/2f,size.height/2f)
+                val pos=focus+(pan-focus)*(next/scale)
+                val x=size.width*(next-1)/2
+                val y=size.height*(next-1)/2
+                pan=Offset(pos.x.coerceIn(-x,x),pos.y.coerceIn(-y,y))
+                scale=next
+                change.consume()
+            }
+        }
+    }.pointerInput(bitmap) {
         detectTapGestures(onDoubleTap={ scale=if(scale>1f) 1f else 2f; pan=Offset.Zero })
     }.pointerInput(bitmap) {
         detectTransformGestures { center, move, zoom, _ ->
@@ -69,6 +86,7 @@ internal fun NodeActions(vm:StudioEngine,n:StudioNode,close:()->Unit) {
                 try { vm.change(block()) } catch(e:Exception) {vm.notice=e.message}
                 close()
             }
+            TextButton(onClick={Lab.clip.clear();Lab.clip.add(n);close()}) {Text("Copy")}
             TextButton(onClick={change {vm.graph.replace(n.copy(collapsed=!n.collapsed))}}) { Text(if(n.collapsed) "Expand" else "Collapse") }
             TextButton(onClick={change {vm.graph.duplicate(n.id)}}) { Text("Duplicate") }
             TextButton(onClick={change {vm.graph.replace(n.copy(width=260f,extra=0f))}}) { Text("Reset size") }

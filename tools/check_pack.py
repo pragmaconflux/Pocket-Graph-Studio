@@ -34,14 +34,15 @@ with zipfile.ZipFile(apk) as z:
     require(z.read('assets/pocket-moss.json') == raw, 'APK and local model manifests differ')
     kt = src / 'java/com/abrah/nightmare'
     require("assets/pocket-wan.json" not in z.namelist(), "Unexpected video pack")
-    subtract = (kt / 'StudioSubtract.kt').read_text(encoding='utf8')
-    sha = re.search(r'SHA = "([0-9a-f]{64})"', subtract)[1]
-    with zipfile.ZipFile(io.BytesIO(z.read('assets/pocket-runtime/negative.zip'))) as exp:
-        require(exp.namelist() == ['libdit_engine.so'], 'Experimental engine payload')
-        lib = exp.read('libdit_engine.so')
-        require(hashlib.sha256(lib).hexdigest() == sha and b'PG_SUBTRACT_ACK' in lib,
-                'Negative Subtract native engine mismatch')
-    print('Verified subtraction engine and absence of video manifest')
+    require("assets/pocket-runtime/negative.zip" not in z.namelist(), "Unexpected old engine")
+    with zipfile.ZipFile(io.BytesIO(z.read("assets/pocket-runtime/engine.zip"))) as engine_zip:
+        require(engine_zip.namelist()==["libdit_engine.so"], "Invalid native archive")
+        lib=engine_zip.read("libdit_engine.so")
+        require(b"PG_SUBTRACT_ACK" in lib and b"NM_TE_CACHE" in lib, "Experimental engine missing")
+    for row in (root/"tools/studio-detectors.sha256").read_text().splitlines():
+        sha,filename=row.split()
+        require(hashlib.sha256(z.read("assets/lab/"+Path(filename).name)).hexdigest()==sha,filename)
+    print("Verified combined MOSS engine, detectors and image-only pack")
     engine = (kt / 'DitEngine.kt').read_text(encoding='utf8')
     qnn = (kt / 'QnnPack.kt').read_text(encoding='utf8')
     hashes = dict(re.findall(r'"(libQnn[^"]+\.so)" to \([\d_]+L to "([0-9a-f]{64})"', qnn))
@@ -56,7 +57,7 @@ with zipfile.ZipFile(apk) as z:
         require(hashlib.sha256(z.read(member)).hexdigest() == hashes[Path(member).name],
                 f'{member} does not match the native source pin')
     files += ['lib/arm64-v8a/' + n for n in (
-        'libstable_diffusion_core.so', 'libnmjs.so', 'libnmmp3.so', 'libnmqnn.so')]
+        'libstable_diffusion_core.so', 'libnmjs.so', 'libnmmp3.so', 'libnmqnn.so','liblabmoss.so','liblabblend.so')]
     for member in files:
         require(z.namelist().count(member) == 1, f'Missing or duplicate entry {member}')
         path = src / member.replace('lib/arm64-v8a/', 'jniLibs/arm64-v8a/')

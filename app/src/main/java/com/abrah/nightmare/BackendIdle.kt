@@ -87,7 +87,7 @@ object BackendIdle {
         hidden = true
         val now = exiting
         handler.removeCallbacks(task)
-        if (!now) handler.postDelayed(task, GRACE_MS)
+        if (!now) handler.postDelayed(task, LabRuntime.grace())
         Log.i(TAG, "hidden: release in ${GRACE_MS / 1000} s unless back or running")
     }
 
@@ -198,7 +198,7 @@ object BackendIdle {
             // ⚠ After [exited], the run that held the release off was the last
             // reason to keep the model: go now, not a grace period later.
             if (now) handler.post { releaseIfIdle("the app was closed during a run") }
-            else handler.postDelayed(task, GRACE_MS)
+            else handler.postDelayed(task, LabRuntime.grace())
         }
     }
 

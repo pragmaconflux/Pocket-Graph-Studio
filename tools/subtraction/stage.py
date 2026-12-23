@@ -1,43 +1,29 @@
-"""Stage the pinned optional engine from a local build or a previously verified Studio APK."""
-import hashlib
-import io
+"""Restore Studio 0.3.5 native and detector files offline from a trusted APK."""
 from pathlib import Path
-import re
 import sys
 import zipfile
+import hashlib
+import re
 
 root = Path(__file__).resolve().parents[2]
-assets = root / "app/src/main/assets/pocket-runtime"
-source = root / "app/src/main/java/com/abrah/nightmare/StudioSubtract.kt"
-name = "libdit_engine.so"
-pin = re.search(r'SHA = "([0-9a-f]{64})"', source.read_text(encoding="utf8"))[1]
-
-
-def stage(path):
-    if path.suffix == ".apk":
-        with zipfile.ZipFile(path) as apk:
-            payload = apk.read("assets/pocket-runtime/negative.zip")
-        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-            if archive.namelist() != [name]:
-                raise ValueError("Unexpected library entries")
-            binary = archive.read(name)
-    else:
-        binary = path.read_bytes()
-        data = io.BytesIO()
-        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-            archive.writestr(name, binary)
-        payload = data.getvalue()
-    digest = hashlib.sha256(binary).hexdigest()
-    if digest != pin or b"PG_SUBTRACT_ACK" not in binary:
-        raise ValueError(f"Unexpected engine SHA-256 {digest}. Review the build before updating the pin.")
-    assets.mkdir(parents=True, exist_ok=True)
-    target = assets / "negative.zip"
-    if not target.exists() or target.read_bytes() != payload:
-        temp = target.with_suffix(".install")
-        temp.write_bytes(payload)
-        temp.replace(target)
-    print("Verified and staged", digest)
-
-
-if __name__ == "__main__":
-    stage(Path(sys.argv[1]))
+src = root / "app/src/main"
+engine = (src / "java/com/abrah/nightmare/DitEngine.kt").read_text(encoding="utf8")
+pins = {"assets/pocket-runtime/engine.zip": re.search(r'NPU_SHA256 = "([0-9a-f]{64})"', engine)[1]}
+for row in (root / "tools/studio-detectors.sha256").read_text().splitlines():
+    sha,filename = row.split()
+    pins["assets/lab/" + Path(filename).name] = sha
+for row in (root / "tools/studio-native.sha256").read_text().splitlines():
+    sha,filename = row.split()
+    pins["lib/arm64-v8a/" + filename] = sha
+with zipfile.ZipFile(sys.argv[1]) as apk:
+    for path, expected in pins.items():
+        data=apk.read(path)
+        if hashlib.sha256(data).hexdigest()!=expected:
+            raise ValueError("Unexpected Studio payload " + path)
+    for path in pins:
+        dest=src / path.replace("lib/arm64-v8a/","jniLibs/arm64-v8a/")
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        temp=dest.with_suffix(".install")
+        temp.write_bytes(apk.read(path))
+        temp.replace(dest)
+print("Staged verified Studio 0.3.5 components.")

@@ -1016,6 +1016,7 @@ data class ModelSpec(
      * Local Dream copy stays ours, so Repair and Delete still act on our folder.
      */
     fun dir(context: Context): File {
+        if (id == PocketPack.MODEL) LabShared.directory(id)?.let { return it }
         home?.let { return File(it) }
         val own = ownDir(context)
         if (missingIn(own, active).isEmpty()) return own

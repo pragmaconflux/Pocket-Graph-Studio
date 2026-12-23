@@ -38,31 +38,49 @@ internal class PocketSetup(app: Application) : AndroidViewModel(app) {
 
     init { checkPack() }
 
-    fun checkPack(tree: Uri? = null) {
+    fun checkPack(tree: Uri? = null, shared: Boolean = false, privateOnly: Boolean = false) {
         if (job?.isActive == true) return
         val ctx = getApplication<Application>()
+        ready = false
         busy = true
+        status = if (tree != null) "Opening MOSS-S24…" else "Preparing the on-device engine…"
         progress = 0f
         job = viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     runtimeArch = PocketPack.runtime(ctx)
-                    if (tree != null) {
-                        PocketPack.install(ctx, tree) { label, fraction ->
-                            status = label
-                            progress = fraction
+                    val job = currentCoroutineContext().job
+                    val report = LabShared.Report { label, fraction ->
+                        job.ensureActive()
+                        status = label
+                        progress = fraction
+                    }
+                    if (privateOnly || tree != null) {
+                        BackendProcess.stop()
+                        LabShared.disconnect(ctx,privateOnly)
+                    }
+                    when {
+                        tree != null && shared -> LabShared.bind(ctx,tree,false,report,null)
+                        tree != null -> {
+                            PocketPack.install(ctx,tree) { label,fraction -> report.show(label,fraction) }
+                            LabShared.forget(ctx)
+                            fresh=true
                         }
-                        fresh = true
+                        !privateOnly -> LabShared.reopen(ctx,null,null,report)
                     }
                     ready = PocketPack.ready(ctx)
                 }
-                status = if (ready) "All five files installed" else "Choose the folder containing all five files."
+                status = if (ready && LabShared.active != null) "Shared MOSS-S24 · read only" else if (ready) "All five files installed" else "Choose the folder containing all five files."
                 canvas = ready
             } catch (e: CancellationException) {
-                status = "Import stopped. Verified files will be reused."
+                status = "Setup stopped. Your model files are unchanged."
                 throw e
             } catch (e: Exception) {
                 status = e.message ?: "Could not open the pack."
+            } catch (e: LinkageError) {
+                status = "Folder access is unsupported on this device. Try a private import."
+            } catch (e: OutOfMemoryError) {
+                status = "Not enough available memory. Close other apps and retry."
             } finally { busy = false }
         }
     }
@@ -74,6 +92,7 @@ private val Mint = Color(0xff99c4ff)
 
 @Composable
 internal fun PocketInstaller(setup: PocketSetup) {
+    val inPlace = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if(it != null) setup.checkPack(it,shared=true) }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         if (it != null) setup.checkPack(it)
     }
@@ -92,7 +111,7 @@ internal fun PocketInstaller(setup: PocketSetup) {
                     fontWeight = FontWeight.Bold)
                 if (setup.supported) Text("Hexagon v${setup.runtimeArch}  ·  S24+ memory profile", color = Mint)
                 Text("Set up MOSS-Image", fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold)
-                Text("Choose the existing MOSS-S24 folder in Downloads. Studio verifies each file and keeps its own copy.",
+                Text("Choose MOSS-S24 itself on internal storage. Studio verifies all five files. Keep the folder in place for shared access.",
                     color = Color(0xffc4c9d1), lineHeight = 23.sp)
                 Column(Modifier.fillMaxWidth().background(Color(0xff1d2127), RoundedCornerShape(16.dp)).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -106,7 +125,7 @@ internal fun PocketInstaller(setup: PocketSetup) {
                     HorizontalDivider(color = Color(0xff363c44))
                     Text("10.06 GB  ·  5 files including tokenizer", color = Mint, fontSize = 14.sp)
                 }
-                Text("Allow 11 GB free after copying the folder. The app keeps a private copy.", fontSize = 14.sp)
+                Text("Shared access is read-only and uses no second model copy. A private import needs about 11 GB free. Switching never deletes the other copy.", fontSize = 14.sp)
                 if (setup.busy) {
                     if (setup.progress == 0f) LinearProgressIndicator(Modifier.fillMaxWidth())
                     else LinearProgressIndicator(progress = { setup.progress }, modifier = Modifier.fillMaxWidth())
@@ -115,8 +134,11 @@ internal fun PocketInstaller(setup: PocketSetup) {
                 if (setup.busy) {
                     if (setup.supported) TextButton(onClick = setup::cancel) { Text("Cancel import") }
                 } else {
-                    if (setup.supported) Button(onClick = { folder.launch(null) },
-                        modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Choose MOSS-S24 folder") }
+                    if (setup.supported) {
+                        Button(onClick = { inPlace.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("Use MOSS-S24 in place") }
+                        OutlinedButton(onClick = { folder.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("Import a private copy") }
+                        TextButton(onClick = { setup.checkPack(privateOnly=true) }) { Text("Use existing private copy / forget shared folder") }
+                    }
                     OutlinedButton(onClick = { setup.canvas = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (setup.ready) "Back to canvas" else "Explore the canvas without a model")
                     }

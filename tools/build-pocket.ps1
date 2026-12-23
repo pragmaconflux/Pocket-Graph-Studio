@@ -12,7 +12,7 @@ try {
         python tools/pocket_runtime.py
         if ($LASTEXITCODE) { throw 'Runtime staging failed' }
     }
-    $required = @('assets/pocket-runtime/negative.zip', 'assets/pocket-runtime/engine.zip', 'assets/pocket-runtime/libQnnHtp.so', 'assets/pocket-runtime/libQnnSystem.so')
+    $required = @('jniLibs/arm64-v8a/liblabmoss.so', 'jniLibs/arm64-v8a/liblabblend.so', 'assets/lab/face_yolov8n.onnx', 'assets/lab/hand_yolov8n.onnx', 'assets/pocket-runtime/engine.zip', 'assets/pocket-runtime/libQnnHtp.so', 'assets/pocket-runtime/libQnnSystem.so')
     foreach ($abi in @(75,81)) {
         $required += "assets/ditlibs/libggml-htp-v$abi.so"
         foreach ($suffix in @('', 'Stub', 'Skel')) {

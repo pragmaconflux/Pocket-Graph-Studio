@@ -1172,7 +1172,7 @@ object BackendProcess {
                     // DiT process rather than falling back to the bare soname
                     // (`backend-patches/008`) — the fallback stays as a
                     // backstop, but nothing routine depends on it any more.
-                    add("--lib_dir"); add((subtract?.dir ?: runtime).absolutePath)
+                    add("--lib_dir"); add(runtime.absolutePath)
                     add("--port"); add(port.toString())
                     // ⭐ backend-patches 059: the app reaches its backend over a Unix socket, which a per-app
                     // network block cannot drop as it drops loopback TCP ([UnixHttpConnection]).
@@ -1397,6 +1397,7 @@ object BackendProcess {
                         val value = SpillFill.envValue(context, modelId)
                         if (sfVar != null && value != null) put(sfVar, value)
                     }
+                    LabMoss.configure(this,modelId)
                     readSpillFillOverride(context)?.let {
                         put("LOCALDREAM_ANIMA_SPILL_FILL_BYTES", it)
                     }
@@ -1430,7 +1431,7 @@ object BackendProcess {
                     redirectErrorStream(true)
                     environment().putAll(env)
                     environment()[TOKEN_ENV] = launchToken
-                }.start()
+                }.let { LabShared.startShared(it,modelId) }
                 process = p
                 // ⚠ Recorded from the values actually placed on the command
                 // line, not from `SelectedModel` -- the caller may have passed

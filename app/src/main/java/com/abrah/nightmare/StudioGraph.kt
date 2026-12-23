@@ -15,6 +15,8 @@ internal enum class StudioType(
     LORA("LoraLoaderModelOnly", "Load LoRA", "MODEL", listOf("model" to "MODEL"),
         mapOf("lora" to PocketComfy.SPEED, "strength" to "1.0")),
     TEXT("CLIPTextEncode", "CLIP Text Encode", "CONDITIONING", listOf("clip" to "CLIP"), mapOf("text" to "")),
+    LAYOUT("StudioMossLayout", "MOSS Layout Prompt", "CONDITIONING",
+        listOf("positive" to "CONDITIONING"), mapOf("layout" to "")),
     SUBTRACT("NegativeEmbeddingSubtraction", "Negative Subtract", "CONDITIONING",
         listOf("positive" to "CONDITIONING", "negative" to "CONDITIONING"), mapOf("amount" to "0.15")),
     LATENT("EmptyFlux2LatentImage", "Empty Latent Image", "LATENT",
@@ -52,7 +54,7 @@ internal data class StudioNode(
 internal data class StudioPlan(
     val positive: String, val negative: String, val width: Int, val height: Int, val seed: Int,
     val steps: Int, val cfg: Double, val scheduler: String, val speed: Double,
-    val adapters: List<Pair<String, Double>>, val prefix: String, val subtraction: Double = 0.0
+    val adapters: List<Pair<String, Double>>, val prefix: String, val subtraction: Double = 0.0, val layout: String = ""
 )
 
 internal data class StudioGraph(val nodes: List<StudioNode>) {
@@ -60,7 +62,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
     fun replace(node: StudioNode) = copy(nodes = nodes.map { if (it.id == node.id) node else it })
     fun arrange(): StudioGraph {
         val left = listOf(StudioType.CLIP, StudioType.MODEL, StudioType.LORA, StudioType.LATENT, StudioType.VAE)
-        val right = listOf(StudioType.TEXT, StudioType.SUBTRACT, StudioType.SAMPLE, StudioType.DECODE, StudioType.SAVE)
+        val right = listOf(StudioType.TEXT, StudioType.LAYOUT, StudioType.SUBTRACT, StudioType.SAMPLE, StudioType.DECODE, StudioType.SAVE)
         val positions = mutableMapOf<Int, StudioNode>()
         fun stack(kinds: List<StudioType>, x: Float) {
             var y = 0f
@@ -119,17 +121,30 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         return jobs to replace(n.copy(params=n.params+("seed" to "$seed")))
     }
     fun remove(id: Int) = copy(nodes = nodes.filterNot { it.id == id }.map { n ->
-        val bypass = index[id]?.takeIf { it.kind == StudioType.SUBTRACT }?.ins?.get("positive")
-        if (bypass != null && n.kind == StudioType.SAMPLE && n.ins["positive"] == id)
+        val bypass = index[id]?.takeIf { it.kind == StudioType.SUBTRACT || it.kind == StudioType.LAYOUT }?.ins?.get("positive")
+        if (bypass != null && (n.kind == StudioType.SAMPLE || n.kind == StudioType.SUBTRACT) && n.ins["positive"] == id)
             n.copy(ins = n.ins.filterValues { it != id } + ("positive" to bypass))
         else n.copy(ins = n.ins.filterValues { it != id })
     })
 
     // Insert into an existing image graph without resetting a hand-placed layout.
+    fun addLayout(): StudioGraph {
+        val sampler = runCatching { samplerNode() }.getOrNull() ?: error("Connect KSampler to Save Image first.")
+        val target = index[sampler.ins["positive"]]?.takeIf { it.kind == StudioType.SUBTRACT } ?: sampler
+        val source = target.ins["positive"]?.takeIf { index[it]?.kind == StudioType.TEXT }
+            ?: error("Connect one positive Text Encode before adding a layout.")
+        val shifted = copy(nodes=nodes.map { n ->
+            if(n.x+n.width>target.x && n.x<target.x+260 && n.y>=target.y) n.copy(y=n.y+166f) else n
+        })
+        val g = shifted.add(StudioType.LAYOUT,target.x,target.y)
+        val id = g.nodes.last().id
+        return g.connect(source,id,"positive").connect(id,target.id,"positive")
+    }
+
     fun addSubtraction(): StudioGraph {
         val sampler = runCatching { samplerNode() }.getOrNull()?.takeIf { it.kind == StudioType.SAMPLE }
             ?: error("Connect KSampler, VAE Decode and Save Image first.")
-        fun textId(key: String) = sampler.ins[key]?.takeIf { index[it]?.kind == StudioType.TEXT }
+        fun textId(key: String) = sampler.ins[key]?.takeIf { index[it]?.kind == StudioType.TEXT || (key=="positive" && index[it]?.kind==StudioType.LAYOUT) }
             ?: error("Connect a Text Encode node directly to KSampler’s $key input first.")
         val pos = textId("positive")
         val neg = textId("negative")
@@ -173,13 +188,16 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         parent(decoder, "vae", StudioType.VAE)
         val sampler = parent(decoder, "samples", StudioType.SAMPLE)
         val size = parent(sampler, "latent_image", StudioType.LATENT)
-        val mix = parent(sampler,"positive",StudioType.TEXT,StudioType.SUBTRACT)
+        val mix = parent(sampler,"positive",StudioType.TEXT,StudioType.SUBTRACT,StudioType.LAYOUT)
             .takeIf { it.kind == StudioType.SUBTRACT }
         if (mix != null) require(mix.ins["negative"] == sampler.ins["negative"]) {
             "Connect the same negative Text Encode to Negative Subtract and KSampler."
         }
+        val layoutNode=parent(mix ?: sampler,"positive",StudioType.TEXT,StudioType.LAYOUT)
+            .takeIf { it.kind==StudioType.LAYOUT }
         fun prompt(key: String): String {
-            val node = parent(mix ?: sampler, key, StudioType.TEXT)
+            val owner = if (key=="positive") layoutNode ?: mix ?: sampler else mix ?: sampler
+            val node = parent(owner, key, StudioType.TEXT)
             parent(node, "clip", StudioType.CLIP)
             return node.value("text")
         }
@@ -217,8 +235,13 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             if (neg.isBlank()) 0.0 else value.toDouble()
         } ?: 0.0
         require(amount == 0.0 || cfg == 1.0) { "Negative Subtract requires CFG 1. Set amount to 0 for standard CFG." }
+        val layout=layoutNode?.value("layout").orEmpty()
+        if (layout.isNotBlank()) {
+            val parsed=MossLayout.read(layout)
+            require(parsed.boxes.size<=64 && MossLayout.compile(parsed,pos,edge("width"),edge("height"))!=null) { "Draw 1–64 boxes or clear the layout." }
+        }
         return StudioPlan(pos, neg, edge("width"), edge("height"), seed, steps, cfg,
-            algo + if (schedule == "normal") "" else "_$schedule", speed, adapters.reversed(), prefix, amount)
+            algo + if (schedule == "normal") "" else "_$schedule", speed, adapters.reversed(), prefix, amount, layout)
     }
 
     fun json(): String {
@@ -233,12 +256,13 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 StudioType.CLIP -> array(PocketComfy.CLIP, "moss_image", "default")
                 StudioType.VAE -> array(PocketComfy.VAE)
                 StudioType.LORA -> array(n.value("lora"), n.value("strength").toDoubleOrNull()?.takeIf { it.isFinite() } ?: 1.0)
+                StudioType.LAYOUT -> array(n.value("layout"))
                 StudioType.SUBTRACT -> array(n.value("amount"))
                 StudioType.TEXT -> array(n.value("text"))
                 StudioType.LATENT -> array(p["width"]?.toIntOrNull() ?: 512, p["height"]?.toIntOrNull() ?: 512, 1)
                 StudioType.SAMPLE -> array(p["seed"]?.toIntOrNull() ?: 0, p["after"] ?: "fixed",
                     p["steps"]?.toIntOrNull() ?: 8, p["cfg"]?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 1.0,
-                    if (p["sampler"] == "euler_a") "euler_ancestral" else n.value("sampler"), n.value("scheduler"), 1.0)
+                    if (p["sampler"] == "euler_a") "euler_ancestral" else LabGraph.desktop(n.value("sampler")), n.value("scheduler"), 1.0)
                 StudioType.DECODE -> array()
                 StudioType.SAVE -> array(n.value("prefix"))
             }
@@ -271,8 +295,8 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
 
     companion object {
         val modes = listOf("fixed","increment","decrement","randomize")
-        val samplers = listOf("euler", "euler_a", "heun")
-        val schedules = listOf("normal", "simple", "karras", "exponential")
+        val samplers = LabGraph.samplers(listOf("euler", "euler_a", "heun"))
+        val schedules = LabGraph.schedules(listOf("normal", "simple", "karras", "exponential"))
         fun validAdapter(name: String) = name.length in 1..190 && name.endsWith(".safetensors", true) &&
             name.none { it in "/\\,@:" || it.isISOControl() }
 
@@ -317,12 +341,13 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 val a = o.getJSONArray("widgets_values")
                 val p = when (type) {
                     StudioType.LORA -> mapOf("lora" to a.getString(0), "strength" to a.getDouble(1).toString())
+                    StudioType.LAYOUT -> mapOf("layout" to a.getString(0))
                     StudioType.SUBTRACT -> mapOf("amount" to a.getString(0))
                     StudioType.TEXT -> mapOf("text" to a.getString(0))
                     StudioType.SAVE -> mapOf("prefix" to a.getString(0))
                     StudioType.LATENT -> mapOf("width" to a.getInt(0).toString(), "height" to a.getInt(1).toString())
                     StudioType.SAMPLE -> mapOf("seed" to a.getInt(0).toString(), "steps" to a.getInt(2).toString(),
-                        "cfg" to a.getDouble(3).toString(), "sampler" to a.getString(4).replace("euler_ancestral", "euler_a"),
+                        "cfg" to a.getDouble(3).toString(), "sampler" to LabGraph.local(a.getString(4)).replace("euler_ancestral", "euler_a"),
                         "scheduler" to a.getString(5), "after" to a.optString(1,"fixed").takeIf { it in modes }.orEmpty().ifEmpty { "fixed" },
                         "batch" to o.optString("studioBatch","1").also { require(it.toIntOrNull() in 1..5) })
                     else -> type.defaults

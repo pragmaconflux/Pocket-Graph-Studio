@@ -37,6 +37,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".StudioVerifier" android:process=":verify" android:exported="false" />
         <service
             android:name=".BackendKeepAliveService"
             android:exported="false"
