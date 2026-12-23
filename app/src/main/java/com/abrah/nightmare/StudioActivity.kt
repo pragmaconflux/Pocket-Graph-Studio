@@ -275,7 +275,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     appendLine("Pocket Graph Studio " + BuildConfig.VERSION_NAME)
                     appendLine("Android API " + android.os.Build.VERSION.SDK_INT)
                     appendLine("Hexagon v" + DeviceProbe.caps().arch + "  |  S24+ MOSS profile")
-                    appendLine("Storage mode " + if(LabShared.active==null) "private / unlinked" else "shared")
+                    appendLine("Storage mode " + if(LabShared.active==null) "private / unlinked" else if(LabShared.active?.direct==true) "shared / handles" else "shared / links")
                     appendLine("Last setup " + LabShared.settings(app).getString("diagnostic","no attempt"))
                     appendLine(LabMoss.summary)
                     appendLine(LabMoss.timing)

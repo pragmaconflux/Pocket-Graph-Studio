@@ -19,42 +19,79 @@
 
 enum { N = 5 };
 static const char *names[N]={"dit.gguf","llm.gguf","vae.safetensors","tokenizer.json","lora_latest.safetensors"};
+static int channel=-1;
+static const char *part="bridge";
 static int reject(const char *msg) {
-    fprintf(stderr,"Shared MOSS: %s (%d)\n",msg,errno);
+    int reason=errno;
+    char text[144];
+    snprintf(text,sizeof(text),"E%s: %s (errno %d)\n",part,msg,reason);
+    if(channel>=0) send(channel,text,strlen(text),MSG_NOSIGNAL);
+    fprintf(stderr,"Shared MOSS: %s",text+1);
     return 125;
 }
 static int receive_files(int peer, int *fds) {
-    union {struct cmsghdr align; char data[CMSG_SPACE(N*sizeof(int))];} control = {0};
+    union {struct cmsghdr align; char data[CMSG_SPACE(N*sizeof(int))+CMSG_SPACE(sizeof(struct ucred))];} control = {0};
     char b=0;
     struct iovec v={&b,1};
     struct msghdr m={0};
     m.msg_iov=&v; m.msg_iovlen=1;
     m.msg_control=control.data; m.msg_controllen=sizeof(control.data);
-    if (recvmsg(peer,&m,MSG_CMSG_CLOEXEC)!=1 || b!='M' || (m.msg_flags & (MSG_CTRUNC|MSG_TRUNC))) return 0;
+    ssize_t count;
+    do { count=recvmsg(peer,&m,MSG_CMSG_CLOEXEC); } while(count<0 && errno==EINTR);
+    if (count<0) return 0;
+    errno=EPROTO;
+    if (count!=1 || b!='M' || (m.msg_flags & (MSG_CTRUNC|MSG_TRUNC))) return 0;
     struct cmsghdr *h=CMSG_FIRSTHDR(&m);
+    while(h && (h->cmsg_level!=SOL_SOCKET || h->cmsg_type!=SCM_RIGHTS)) h=CMSG_NXTHDR(&m,h);
     if(!h || h->cmsg_level!=SOL_SOCKET || h->cmsg_type!=SCM_RIGHTS ||
        h->cmsg_len!=CMSG_LEN(N*sizeof(int))) return 0;
     memcpy(fds,CMSG_DATA(h),N*sizeof(int));
     return 1;
 }
-static int readable(int fd,const char *dir,const char *name) {
+// Different providers allow different operations on the same document grant.
+// Validate the actual handle before deciding if normal path reads also work.
+static int direct=0;
+static int prepare(int fd,const char *dir,int i,const char *number) {
     char path[PATH_MAX];
-    int n=snprintf(path,sizeof(path),"%s/%s",dir,name);
-    if(n<=0 || n>=(int)sizeof(path))return 0;
+    part=names[i];
+    int n=snprintf(path,sizeof(path),"%s/%s",dir,part);
+    if(n<=0 || n>=(int)sizeof(path)){errno=ENAMETOOLONG;return reject("link path");}
     int flags=fcntl(fd,F_GETFL);
-    struct stat src, via;
-    if(flags<0 || (flags&O_ACCMODE)!=O_RDONLY || fstat(fd,&src) || !S_ISREG(src.st_mode) || src.st_size<1)return 0;
-    int f=open(path,O_RDONLY|O_CLOEXEC);
-    if(f<0 || fstat(f,&via) || via.st_dev!=src.st_dev || via.st_ino!=src.st_ino || via.st_size!=src.st_size)return 0;
+    if(flags<0)return reject("get flags");
+    if((flags&O_ACCMODE)!=O_RDONLY){errno=EACCES;return reject("expected read-only handle");}
+    struct stat src,via;
+    if(fstat(fd,&src))return reject("stat handle");
+    if(!S_ISREG(src.st_mode)||src.st_size<1){errno=EINVAL;return reject("not a regular file");}
+    if(stat(path,&via))return reject("stat link");
+    if(via.st_dev!=src.st_dev || via.st_ino!=src.st_ino || via.st_size!=src.st_size){
+        errno=ESTALE;return reject("link identity");
+    }
     unsigned char byte;
-    if(pread(f,&byte,1,src.st_size-1)!=1)return 0;
-    void *map=mmap(NULL,1,PROT_READ,MAP_PRIVATE,f,0);
-    if(map==MAP_FAILED)return 0;
+    ssize_t got;
+    do { got=pread(fd,&byte,1,src.st_size-1); } while(got<0 && errno==EINTR);
+    if(got!=1){if(!got)errno=EIO;return reject("read last byte");}
+    void *map=mmap(NULL,1,PROT_READ,MAP_PRIVATE,fd,0);
+    if(map==MAP_FAILED)return reject("map model");
     volatile unsigned char probe=*(unsigned char*)map;
     (void)probe;
     munmap(map,1);
-    close(f);
-    return 1;
+
+    char key[]="PG_MOSS_FD_0";
+    key[sizeof(key)-2]+=(char)i;
+    int f=open(path,O_RDONLY|O_CLOEXEC);
+    if(f>=0) {
+        if(fstat(f,&via))return reject("stat reopened file");
+        if(via.st_dev!=src.st_dev || via.st_ino!=src.st_ino || via.st_size!=src.st_size){
+            errno=ESTALE;return reject("reopened identity");
+        }
+        close(f);
+        unsetenv(key);
+    } else {
+        // No new permission or duplicate model. Use only this verified descriptor.
+        if(setenv("PG_MOSS_FD_DIR",dir,1) || setenv(key,number,1))return reject("prepare file handle");
+        direct=1;
+    }
+    return 0;
 }
 int main(int argc,char **argv) {
     // bridge, socket, model directory, five destination fds, original absolute executable + args
@@ -85,22 +122,31 @@ int main(int argc,char **argv) {
     socklen_t size=sizeof(cred);
     if(peer<0 || getsockopt(peer,SOL_SOCKET,SO_PEERCRED,&cred,&size) ||
        cred.uid!=getuid() || cred.pid!=getppid()) return reject("unexpected peer");
+    channel=peer;
     int fds[N], safe[N];
     if(!receive_files(peer,fds))return reject("invalid handles");
     // Stage outside the target range so even permuted low FD numbers work.
     int reply=fcntl(peer,F_DUPFD_CLOEXEC,high+1);
-    close(peer);
     if(reply<0)return reject("reply descriptor");
+    channel=reply;
+    close(peer);
     for(int i=0;i<N;i++){
         safe[i]=fcntl(fds[i],F_DUPFD_CLOEXEC,high+1);
         if(safe[i]<0)return reject("descriptor limit");
         close(fds[i]);
     }
     for(int i=0;i<N;i++){
-        if(dup2(safe[i],target[i])<0 || !readable(target[i],argv[2],names[i]))return reject(names[i]);
+        part=names[i];
+        if(dup2(safe[i],target[i])<0)return reject("assign descriptor");
         close(safe[i]);
     }
-    if(send(reply,"Y",1,MSG_NOSIGNAL)!=1)return reject("no acknowledgement");
+    for(int i=0;i<N;i++) {
+        int rc=prepare(target[i],argv[2],i,argv[3+i]);
+        if(rc)return rc;
+    }
+    part="bridge";
+    if(send(reply,direct?"D":"Y",1,MSG_NOSIGNAL)!=1)return reject("no acknowledgement");
+    channel=-1;
     close(reply);
     alarm(0);
     if(!strcmp(argv[8],"--check"))return 0;

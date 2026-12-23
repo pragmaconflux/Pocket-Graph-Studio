@@ -42,7 +42,13 @@ with zipfile.ZipFile(apk) as z:
     for row in (root/"tools/studio-detectors.sha256").read_text().splitlines():
         sha,filename=row.split()
         require(hashlib.sha256(z.read("assets/lab/"+Path(filename).name)).hexdigest()==sha,filename)
-    print("Verified combined MOSS engine, detectors and image-only pack")
+    for row in (root/"tools/studio-native.sha256").read_text().splitlines():
+        sha,filename=row.split()
+        require(hashlib.sha256(z.read("lib/arm64-v8a/"+filename)).hexdigest()==sha,filename)
+    bridge=z.read("lib/arm64-v8a/liblabmoss.so")
+    require(all(b"PG_MOSS_FD_DIR" in payload for payload in (bridge,lib)) and b"funopen" in lib,
+            "Shared model reader and engine must support descriptor handoff")
+    print("Verified combined MOSS engine, shared reader, detectors and image-only pack")
     engine = (kt / 'DitEngine.kt').read_text(encoding='utf8')
     qnn = (kt / 'QnnPack.kt').read_text(encoding='utf8')
     hashes = dict(re.findall(r'"(libQnn[^"]+\.so)" to \([\d_]+L to "([0-9a-f]{64})"', qnn))

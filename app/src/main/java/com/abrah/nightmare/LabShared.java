@@ -45,6 +45,7 @@ final class LabShared {
  static final class Session implements Closeable {
   final File dir;
   final String bridge;
+  volatile boolean direct;
   final ParcelFileDescriptor[] files=new ParcelFileDescriptor[NAMES.length];
   final String[] stamps=new String[NAMES.length];
   Session(Context c) throws IOException {
@@ -189,12 +190,13 @@ final class LabShared {
    if(!tree.toString().equals(prior))releaseRead(c,prior,owned);
    SelectedModel.INSTANCE.set(c,ID);
    ModelCatalog.INSTANCE.refreshInstalled(c);
-   prefs.edit().putString("diagnostic","Shared pack verified").apply();
+   prefs.edit().putString("diagnostic",next.direct?"Shared pack verified via Android handles":"Shared pack verified via links").apply();
    report.show("Shared MOSS-S24 ready",1f);
   }catch(java.util.concurrent.CancellationException cancelled){
    throw cancelled;
   }catch(Exception|LinkageError|OutOfMemoryError problem){
-   prefs.edit().putString("diagnostic","Stopped at "+stage+" "+problem.getClass().getSimpleName()).apply();
+   String detail=problem instanceof BridgeFailure ? " "+problem.getMessage() : "";
+   prefs.edit().putString("diagnostic","Stopped at "+stage+" "+problem.getClass().getSimpleName()+detail).apply();
    throw new IOException("Stopped at "+stage+" ("+problem.getClass().getSimpleName()+"). "+problem.getMessage(),problem);
   }finally{
    prefs.edit().remove("inProgress").commit();
@@ -229,6 +231,21 @@ final class LabShared {
   s.check();
   return launch(pb,s);
  }
+ static final class BridgeFailure extends IOException {
+  BridgeFailure(String detail){super(detail);}
+ }
+ // The bridge never includes paths or document IDs. Report the failed operation
+ // instead of guessing that users chose the wrong folder.
+ private static String stopped(java.lang.Process p) {
+  try {
+   if(p.waitFor(500,TimeUnit.MILLISECONDS)){
+    String line=new BufferedReader(new InputStreamReader(p.getInputStream())).readLine();
+    if(line!=null && line.startsWith("Shared MOSS: E"))return line.substring(14);
+    return "Native reader exited ("+p.exitValue()+").";
+   }
+  }catch(Exception ignored){}
+  return "Native reader did not reply.";
+ }
  static java.lang.Process launch(ProcessBuilder pb,Session s)throws Exception{
   String socket="pgl-moss-"+UUID.randomUUID().toString();
   List<String> cmd=new ArrayList<>();
@@ -251,12 +268,28 @@ final class LabShared {
      if(client.getPeerCredentials().getUid()!=android.os.Process.myUid())throw new IOException("Invalid model reader.");
      client.setFileDescriptorsForSend(handles);
      client.getOutputStream().write(new byte[]{'M'});
-     if(client.getInputStream().read()!='Y')throw new IOException("The engine cannot read these files in place. Use local internal storage.");
+     int result;
+     try {
+      InputStream reply=client.getInputStream();
+      result=reply.read();
+      if(result=='E'){
+       StringBuilder reason=new StringBuilder();
+       for(int j=0;j<144;j++){
+        int ch=reply.read();
+        if(ch<32 || ch>126)break;
+        reason.append((char)ch);
+       }
+       throw new BridgeFailure(reason.toString());
+      }
+     }catch(BridgeFailure reason){throw reason;}
+     catch(IOException io){throw new BridgeFailure("Model handoff: "+io.getClass().getSimpleName()+". "+stopped(process));}
+     if(result!='Y' && result!='D')throw new BridgeFailure(stopped(process));
+     s.direct=result=='D';
      ok=true;
      return process;
     }
    }
-   throw new IOException("The shared model reader could not start. No model files copied.");
+   throw new BridgeFailure(stopped(process));
   }finally{if(!ok)process.destroy();}
  }
  static void disconnect(Context c,boolean forgetLink){

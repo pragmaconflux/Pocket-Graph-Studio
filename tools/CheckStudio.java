@@ -184,7 +184,7 @@ class CheckStudio {
         lib.delete("Moved");
         check(lib.names().isEmpty(),"Delete");
         Files.delete(dir);
-        System.out.println("Studio 0.3.5 checks passed: arrangement, fields, validation and named saves.");
+        System.out.println("Studio 0.3.6 checks passed: arrangement, fields, validation and named saves.");
         Files.writeString(Path.of(args[1]),json+System.lineSeparator());
         System.out.println("Studio checks passed: 10 nodes, 10 wires, model routing, LoRA weights, stacking, bypass, invalid graphs, template import, positions, JSON round trip.");
     }

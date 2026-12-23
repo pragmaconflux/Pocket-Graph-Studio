@@ -33,6 +33,7 @@ internal class PocketSetup(app: Application) : AndroidViewModel(app) {
     val supported get() = runtimeArch != 0
     var ready by mutableStateOf(false)
     var canvas by mutableStateOf(false)
+    var sharedFailure by mutableStateOf(false)
     var fresh by mutableStateOf(false)
     private var job: Job? = null
 
@@ -42,6 +43,7 @@ internal class PocketSetup(app: Application) : AndroidViewModel(app) {
         if (job?.isActive == true) return
         val ctx = getApplication<Application>()
         ready = false
+        sharedFailure = false
         busy = true
         status = if (tree != null) "Opening MOSS-S24…" else "Preparing the on-device engine…"
         progress = 0f
@@ -76,6 +78,7 @@ internal class PocketSetup(app: Application) : AndroidViewModel(app) {
                 status = "Setup stopped. Your model files are unchanged."
                 throw e
             } catch (e: Exception) {
+                sharedFailure = shared || LabShared.settings(ctx).contains(LabShared.TREE)
                 status = e.message ?: "Could not open the pack."
             } catch (e: LinkageError) {
                 status = "Folder access is unsupported on this device. Try a private import."
@@ -131,6 +134,9 @@ internal fun PocketInstaller(setup: PocketSetup) {
                     else LinearProgressIndicator(progress = { setup.progress }, modifier = Modifier.fillMaxWidth())
                 }
                 Text(setup.status, color = Mint, fontSize = 14.sp)
+                if (setup.sharedFailure) {
+                    Text("Your model files are unchanged. If you imported them before, use the existing private copy below. Otherwise, import a private copy or open the canvas and choose Menu → Export logs.", fontSize = 14.sp)
+                }
                 if (setup.busy) {
                     if (setup.supported) TextButton(onClick = setup::cancel) { Text("Cancel import") }
                 } else {
