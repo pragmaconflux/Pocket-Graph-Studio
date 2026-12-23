@@ -83,7 +83,10 @@ static off_t seek_to(void *p,off_t offset,int origin) {
 }
 static int release(void *p) { free(p); return 0; }
 FILE *__wrap_fopen(const char *path,const char *mode) {
-    if (strcmp(mode,"rb") && strcmp(mode,"r")) return __real_fopen(path,mode);
+    // Bionic libc++ adds the close-on-exec suffix to ifstream modes.
+    // funopen owns only its cursor. The borrowed grant stays in the renderer.
+    if (strcmp(mode,"rb") && strcmp(mode,"r") && strcmp(mode,"re") &&
+        strcmp(mode,"rbe") && strcmp(mode,"reb")) return __real_fopen(path,mode);
     int fd=model_fd(path);
     if (fd<0) return __real_fopen(path,mode);
     struct stat st;

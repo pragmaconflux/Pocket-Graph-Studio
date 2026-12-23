@@ -92,12 +92,19 @@ int run(void){
     REQUIRE(__wrap___open_2(path,O_RDONLY|O_CLOEXEC)==908);
     REQUIRE(__wrap_open(path,O_RDWR)==-1);
     REQUIRE(__wrap_fopen(path,"wb")==NULL);
+    REQUIRE(__wrap_fopen(path,"r+")==NULL);
+    REQUIRE(__wrap_fopen(path,"rbe+")==NULL);
+    REQUIRE(__wrap_fopen(path,"rbe")!=NULL);
+    REQUIRE(__wrap_fopen(path,"re")!=NULL);
+    REQUIRE(__wrap_fopen(path,"reb")!=NULL);
     REQUIRE(__wrap_fopen("/else/llm.gguf","rb")==NULL);
     REQUIRE(__wrap_fopen("/studio/dit.gguf","rb")==NULL);
     struct cursor *a=(struct cursor*)__wrap_fopen(path,"rb");
     struct cursor *b=(struct cursor*)__wrap_fopen(path,"r");
     REQUIRE(a && b && a!=b);
     REQUIRE(seek_to(a,-1,SEEK_END)==length-1);
+    struct cursor *cpp=(struct cursor*)__wrap_fopen(path,"rbe");
+    REQUIRE(cpp && seek_to(cpp,0,SEEK_END)==length && seek_to(cpp,0,SEEK_SET)==0);
     char data[2];
     REQUIRE(read_at(a,data,2)==1 && (unsigned char)data[0]==(unsigned char)(length-1));
     REQUIRE(read_at(a,data,2)==0);
@@ -106,6 +113,7 @@ int run(void){
     REQUIRE(seek_to(a,INT64_MAX,SEEK_CUR)==-1 && a->pos==length);
     mismatch=1;
     REQUIRE(__wrap_fopen(path,"rb")==NULL);
+    REQUIRE(__wrap_fopen(path,"rbe")==NULL);
     REQUIRE(prepare(123,"/studio",1,"123")==125);
     mismatch=0;writable=1;
     REQUIRE(prepare(123,"/studio",1,"123")==125);

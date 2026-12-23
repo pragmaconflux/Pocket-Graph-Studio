@@ -110,9 +110,9 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var importing by mutableStateOf(false)
     var canUndo by mutableStateOf(false)
     var reset by mutableIntStateOf(0)
-    private var lastIssue = ""
+    @Volatile private var lastIssue = ""
     private val opsHolder = lazy { HarnessOps(app, object: HarnessOps.Sink {
-        override fun say(text: String, bad: Boolean) { if (bad) lastIssue = text }
+        override fun say(text: String, bad: Boolean) { if (bad) lastIssue = StudioStartup.record(lastIssue,text) }
     }) }
     private val ops by opsHolder
     private val engine by lazy { ApiCore(app, ops, "studio") }
@@ -476,7 +476,20 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 }
             }.answer
             check(!stopped) { "cancelled" }
-            if (answer.has("error")) error(answer.getString("error") + if (lastIssue.isBlank()) "" else "\n$lastIssue")
+            if (answer.has("error")) {
+                val problem=answer.getString("error")
+                if(problem=="the backend did not start for this flow") {
+                    val issue=lastIssue
+                    val launched=StudioStartup.hasProcess(issue)
+                    val (detail,summary)=StudioStartup.describe(issue,
+                        if(launched)BackendProcess.failureReason() else null,
+                        if(launched)BackendProcess.newestLaunch() else emptyList())
+                    val mode=when(LabShared.active?.direct){true->"handles";false->"links";null->"private"}
+                    track("Backend startup · "+mode+" · "+summary)
+                    error("Backend could not start ("+mode+").\n"+detail+"\n\nMenu → Export logs saves the startup diagnosis.")
+                }
+                error(problem + if (lastIssue.isBlank()) "" else "\n$lastIssue")
+            }
             if (session != null) track("Negative Subtract ${session.confirmation()} amount=${session.amount}")
             val output = answer.getJSONArray("results").optJSONObject(0) ?: error(lastIssue.ifBlank { "No image returned." })
             val file = engine.resultFileOf(output.getString("url"))

@@ -18,6 +18,21 @@ class CheckStudio {
         return g.replace(n.copy(id,n.getKind(),n.getX(),n.getY(),p,n.getIns(),n.getWidth(),n.getExtra(),n.getCollapsed()));
     }
     public static void main(String[] args) throws Exception {
+        var startup=StudioStartup.INSTANCE;
+        String stopped="the backend exited before serving. Its output follows";
+        var logs=List.of("running: NPU", "cannot open /data/user/0/example/tokenizer.json (errno 13)", "[exited 1]");
+        String issue=stopped;
+        for(var line:List.of("  | [exited 1]","  | exec: /private/file","  | route: NPU, INT8 HMX (Auto)"))
+            issue=startup.record(issue,line);
+        check(stopped.equals(issue),"drained log overwrote primary cause");
+        var failure=startup.describe(issue,null,logs);
+        check(failure.getFirst().contains("cannot open") && failure.getFirst().contains("exit 1") &&
+            !failure.getFirst().contains("/data/"),"native error");
+        check(failure.getSecond().contains("tokenizer.json") && failure.getSecond().contains("code=13") &&
+            !failure.getSecond().contains("example"),"redacted diagnostic");
+        var preflight=startup.describe("start failed. bad pack","old message",logs);
+        check(preflight.getFirst().equals("bad pack") && !preflight.getSecond().contains("exit="),"stale launch");
+        System.out.println("Studio launch diagnostics and redaction passed.");
         var keys=StudioKeys.INSTANCE;
         check("queue".equals(keys.command(android.view.KeyEvent.KEYCODE_ENTER,true,false,false)),"Ctrl Enter");
         check("redo".equals(keys.command(android.view.KeyEvent.KEYCODE_Z,true,true,false)),"Ctrl Shift Z");
@@ -184,7 +199,7 @@ class CheckStudio {
         lib.delete("Moved");
         check(lib.names().isEmpty(),"Delete");
         Files.delete(dir);
-        System.out.println("Studio 0.3.6 checks passed: arrangement, fields, validation and named saves.");
+        System.out.println("Studio 0.3.7 checks passed: arrangement, fields, validation and named saves.");
         Files.writeString(Path.of(args[1]),json+System.lineSeparator());
         System.out.println("Studio checks passed: 10 nodes, 10 wires, model routing, LoRA weights, stacking, bypass, invalid graphs, template import, positions, JSON round trip.");
     }

@@ -19,4 +19,4 @@ with open(sys.argv[1], 'rb') as binary:
     result=cpu.reg_read(UC_ARM64_REG_X0)
     if result:
         raise AssertionError(f'Failed at check_fd.c line {result}')
-    print("PASS ARM64 simulated path denial, normal reopen, independent cursors beyond 4 GiB, wrong file, writes, truncation and map failure")
+    print("PASS ARM64 C and Android C++ read modes, simulated path denial, normal reopen, independent cursors beyond 4 GiB, wrong file, writes, truncation and map failure")
