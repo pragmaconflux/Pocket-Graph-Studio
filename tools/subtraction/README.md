@@ -1,10 +1,10 @@
-# Studio 0.3.7 offline build
+# Studio 0.3.8 offline build
 
-The Studio application ID stays app.pocketgraph.studio. Install this update over Studio 0.3.4, 0.3.5 or 0.3.6, separately from the Lab app. No phone or ADB connection is needed to build.
+The Studio application ID stays app.pocketgraph.studio. Install this update over Studio 0.3.4 through 0.3.7, separately from the Lab app. No phone or ADB connection is needed to build.
 
-From the Studio checkout, using a trusted signed copy of the 0.3.7 APK, run these commands in PowerShell if the ignored binaries need restoring.
+From the Studio checkout, using a trusted signed copy of the 0.3.8 APK, run these commands in PowerShell if the ignored binaries need restoring.
 
-    python tools/subtraction/stage.py ../Pocket-Graph-Studio-0.3.7.apk
+    python tools/subtraction/stage.py ../Pocket-Graph-Studio-0.3.8.apk
     ./tools/build-pocket.ps1 -Offline
     python tools/check_pack.py app/build/outputs/apk/debug/app-debug.apk ../MOSS-S24
 
@@ -21,9 +21,9 @@ moss_bridge.c builds as a PIE executable named liblabmoss.so. labblend.c builds 
 3. Complete verification, render, close and reopen Studio, and render again. Remove folder access and check that Studio offers recovery or private import. Export logs if an error occurs.
 4. Check image refinement, history, layout, weighted prompts and subtraction independently. Android thermal status is informational. Studio no longer pauses or stops on temperature.
 
-## 0.3.7 shared reader
+## 0.3.8 shared reader
 
-After applying the 0.3.5 engine changes, include tools/shared/model_fd.cmake by absolute path at the end of the native dit/CMakeLists.txt and rebuild dit_engine. The read adapter is compiled only into that library. Rebuild moss_bridge.c with the matching protocol. The bridge checks the app's five read-only file handles and identities and tests read and mapping before handing them to the renderer. D means buffered streams or mapped weights need the authorized handles. Y means ordinary paths reopened. E is followed by a bounded operation and errno for diagnostics. For a failed test, export logs from the canvas before retrying setup.
+After applying the 0.3.5 engine changes, run python tools/shared/apply_inputs.py <native-cpp-root> to stage the descriptor-backed metadata readers. Then include tools/shared/model_fd.cmake by absolute path at the end of the native dit/CMakeLists.txt and rebuild dit_engine. The read adapter is compiled only into that library. Rebuild moss_bridge.c with the matching protocol. The bridge checks the app's five read-only file handles and identities and tests read and mapping before handing them to the renderer. D means buffered streams or mapped weights need the authorized handles. Y means ordinary paths reopened. E is followed by a bounded operation and errno for diagnostics. For a failed test, export logs from the canvas before retrying setup.
 
 For a reproducible ARM64 unit check, run from the project root with the NDK's clang on PATH and pyelftools and unicorn available in Python.
 
@@ -31,3 +31,5 @@ For a reproducible ARM64 unit check, run from the project root with the NDK's cl
     python tools/shared/run_fd_check.py arm_check
 
 The test simulates Android calls. It does not verify socket transport, the phone's document provider or real inference.
+
+The shared folder stays read-only. Studio 0.3.8 keeps only the SHA-256-verified tokenizer in its no-backup directory. The backend receives that file through SD_QWEN35_TOKENIZER. The two GGUFs, VAE and speed LoRA use the original model handles. This also applies to persisted grants from 0.3.6 and 0.3.7.

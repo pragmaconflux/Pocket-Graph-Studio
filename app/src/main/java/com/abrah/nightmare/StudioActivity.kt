@@ -313,7 +313,17 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             change(next)
             waiting = queue.size
         } catch (e: Exception) {
-            track("Queue rejected before render: ${failureKind(e)} ${e.javaClass.simpleName}, nodes=${graph.nodes.size}, waiting=$waiting")
+            val reason=when {
+                e.message=="Unsupported scheduler." || e.message=="Unsupported sampling settings." -> "sampler or schedule"
+                e.message.orEmpty().contains("LoRA") -> "adapter selection"
+                e.message.orEmpty().contains("CFG") -> "guidance"
+                e.message.orEmpty().contains("positive prompt") -> "empty prompt"
+                e.message.orEmpty().contains("queue slots") -> "queue full"
+                e.message.orEmpty().contains("filename") -> "output prefix"
+                e.message.orEmpty().contains("MOSS-S24") -> "pack unavailable"
+                else -> "workflow validation"
+            }
+            track("Queue rejected before render ($reason): ${failureKind(e)} ${e.javaClass.simpleName}, nodes=${graph.nodes.size}, waiting=$waiting")
             notice = e.message
             return
         }

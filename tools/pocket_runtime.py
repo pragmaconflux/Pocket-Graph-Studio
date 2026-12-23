@@ -40,7 +40,7 @@ url = re.search(r'NPU_URL\s*=\s*"([^"]+)"', dit)[1]
 sha = re.search(r'NPU_SHA256 = "(\w+)"', dit)[1]
 engine = assets/'pocket-runtime/engine.zip'
 if not engine.exists() or hashlib.sha256(engine.read_bytes()).hexdigest()!=sha:
-    raise SystemExit("Stage the pinned Studio engine from a verified 0.3.7 APK first.")
+    raise SystemExit("Stage the pinned Studio engine from a verified 0.3.8 APK first.")
 skels = fetch(url.rsplit('/', 1)[0]+'/ditlibs-185.zip', cache/'ditlibs-185.zip',
               '61a278d5c2faa13c8ba5e8c0c1f1a8521c09f0f65519b969c41423e08633584b')
 with zipfile.ZipFile(io.BytesIO(skels)) as z:

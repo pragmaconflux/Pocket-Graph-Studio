@@ -128,7 +128,7 @@ internal fun PocketInstaller(setup: PocketSetup) {
                     HorizontalDivider(color = Color(0xff363c44))
                     Text("10.06 GB  ·  5 files including tokenizer", color = Mint, fontSize = 14.sp)
                 }
-                Text("Shared access is read-only and uses no second model copy. A private import needs about 11 GB free. Switching never deletes the other copy.", fontSize = 14.sp)
+                Text("Shared access reads the weights in place and keeps a verified 20 MB tokenizer in Studio. A private import needs about 11 GB free. Switching never deletes the other copy.", fontSize = 14.sp)
                 if (setup.busy) {
                     if (setup.progress == 0f) LinearProgressIndicator(Modifier.fillMaxWidth())
                     else LinearProgressIndicator(progress = { setup.progress }, modifier = Modifier.fillMaxWidth())

@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static int model_fd(const char *path) {
+int pg_verified_model_fd(const char *path) {
     const char *dir = getenv("PG_MOSS_FD_DIR");
     if (!dir || !*dir || !path) return -1;
     size_t n = strlen(dir);
@@ -41,7 +41,7 @@ extern int __real___open_2(const char *,int);
 extern FILE *__real_fopen(const char *,const char *);
 static int borrowed(const char *path,int flags) {
     if ((flags & ~O_CLOEXEC)!=O_RDONLY) return -1;
-    int fd=model_fd(path);
+    int fd=pg_verified_model_fd(path);
     return fd<0 ? -1 : fcntl(fd,F_DUPFD_CLOEXEC,3);
 }
 int __wrap_open(const char *path,int flags,...) {
@@ -87,7 +87,7 @@ FILE *__wrap_fopen(const char *path,const char *mode) {
     // funopen owns only its cursor. The borrowed grant stays in the renderer.
     if (strcmp(mode,"rb") && strcmp(mode,"r") && strcmp(mode,"re") &&
         strcmp(mode,"rbe") && strcmp(mode,"reb")) return __real_fopen(path,mode);
-    int fd=model_fd(path);
+    int fd=pg_verified_model_fd(path);
     if (fd<0) return __real_fopen(path,mode);
     struct stat st;
     if (fstat(fd,&st)) return NULL;

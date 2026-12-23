@@ -45,12 +45,15 @@ final class LabShared {
  static final class Session implements Closeable {
   final File dir;
   final String bridge;
+  final File tokenizer;
+  long tokenizerBytes;
   volatile boolean direct;
   final ParcelFileDescriptor[] files=new ParcelFileDescriptor[NAMES.length];
   final String[] stamps=new String[NAMES.length];
   Session(Context c) throws IOException {
    dir=new File(c.getNoBackupFilesDir(),"studio-shared/moss_image");
    if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot prepare shared model links.");
+   tokenizer=new File(dir.getParentFile(),"tokenizer.json");
    bridge=new File(c.getApplicationInfo().nativeLibraryDir,"liblabmoss.so").getAbsolutePath();
   }
   File file(int i){return new File(dir,NAMES[i]);}
@@ -60,6 +63,9 @@ final class LabShared {
    return st.st_dev+":"+st.st_ino+":"+st.st_size+":"+st.st_mtime+":"+st.st_ctime;
   }
   void check() throws Exception {
+   if(tokenizerBytes<=0 || !tokenizer.isFile() || !tokenizer.canRead() || tokenizer.length()!=tokenizerBytes ||
+      java.nio.file.Files.isSymbolicLink(tokenizer.toPath()))
+    throw new IOException("Local tokenizer is unavailable. Reopen Studio to prepare it again.");
    for(int i=0;i<NAMES.length;i++){
     if(!stamps[i].equals(info(i))||!file(i).isFile()||
        !Os.readlink(file(i).getPath()).equals("/proc/self/fd/"+files[i].getFd()))
@@ -160,6 +166,14 @@ final class LabShared {
      for(byte value:digest)hex.append(String.format(Locale.ROOT,"%02x",value&255));
      if(!hex.toString().equalsIgnoreCase(spec.getString("sha256")))throw new IOException("Verification failed for "+name+". Original files unchanged.");
     }
+    if(name.equals("tokenizer.json")){
+     report.show("Preparing local tokenizer…",(float)(done+length)/total);
+     StudioTokenizer.ensure(next.tokenizer,length,spec.getString("sha256"),
+         () -> new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(fd.getFileDescriptor())),
+         offset -> checkCancel(job));
+     Os.lseek(fd.getFileDescriptor(),0,OsConstants.SEEK_SET);
+     next.tokenizerBytes=length;
+    }
     String path=next.file(i).getAbsolutePath();
     try{
      if(!OsConstants.S_ISLNK(Os.lstat(path).st_mode))throw new IOException("Unexpected internal link conflict.");
@@ -190,7 +204,7 @@ final class LabShared {
    if(!tree.toString().equals(prior))releaseRead(c,prior,owned);
    SelectedModel.INSTANCE.set(c,ID);
    ModelCatalog.INSTANCE.refreshInstalled(c);
-   prefs.edit().putString("diagnostic",next.direct?"Shared pack verified via Android handles":"Shared pack verified via links").apply();
+   prefs.edit().putString("diagnostic",next.direct?"Shared pack verified via Android handles + local tokenizer":"Shared pack verified via links + local tokenizer").apply();
    report.show("Shared MOSS-S24 ready",1f);
   }catch(java.util.concurrent.CancellationException cancelled){
    throw cancelled;
@@ -256,6 +270,8 @@ final class LabShared {
   }
   cmd.addAll(pb.command());
   pb.command(cmd);
+  // Override the catalog link for shared MOSS only, including after a cold start.
+  pb.environment().put("SD_QWEN35_TOKENIZER",s.tokenizer.getAbsolutePath());
   java.lang.Process process=pb.start();
   boolean ok=false;
   try{

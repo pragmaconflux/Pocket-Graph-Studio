@@ -19,6 +19,34 @@ public class CheckShared {
                 });
                 if(last[0]!=length||!HexFormat.of().formatHex(hash).equals(f.getString("sha256")))throw new AssertionError(file);
             }
+            if(file.getFileName().toString().equals("tokenizer.json")){
+                var tmp=Files.createTempDirectory("studio-cache-test");
+                try {
+                    var dest=tmp.resolve("tokenizer.json").toFile();
+                    String hash=f.getString("sha256");
+                    StudioTokenizer.Source read=()->Files.newInputStream(file);
+                    StudioTokenizer.ensure(dest,length,hash,read,off->{});
+                    if(Files.mismatch(file,dest.toPath())!=-1)throw new AssertionError("Staging");
+                    StudioTokenizer.ensure(dest,length,hash,()->{throw new AssertionError("Unnecessary copy");},off->{});
+                    try(var bad=new RandomAccessFile(dest,"rw")){bad.write(0);}
+                    try{
+                        StudioTokenizer.ensure(dest,length,hash,()->new ByteArrayInputStream(new byte[3]),off->{});
+                        throw new AssertionError("Short data");
+                    }catch(EOFException expected){}
+                    try{
+                        StudioTokenizer.ensure(dest,length,hash,()->new FileInputStream(dest),off->{});
+                        throw new AssertionError("Corrupt source");
+                    }catch(IOException expected){}
+                    if(tmp.resolve("tokenizer.json.install").toFile().exists())throw new AssertionError("Partial file");
+                    StudioTokenizer.ensure(dest,length,hash,read,off->{});
+                    if(Files.mismatch(file,dest.toPath())!=-1)throw new AssertionError("Repair");
+                    System.out.println("Tokenizer staging, offline reuse, damaged copy repair and digest rejection passed");
+                }finally{
+                    Files.deleteIfExists(tmp.resolve("tokenizer.json.install"));
+                    Files.deleteIfExists(tmp.resolve("tokenizer.json"));
+                    Files.deleteIfExists(tmp);
+                }
+            }
             total+=length;
             System.out.println("Verified "+file.getFileName()+" cumulative bytes "+total);
         }
