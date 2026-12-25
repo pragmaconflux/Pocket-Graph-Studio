@@ -43,7 +43,7 @@ Start from 1024 × 1024 and turn on one node at a time: Refine only, Upscale onl
 
 ### Galaxy S26 Ultra, 25 December 2026
 
-App 0.8.9, Snapdragon 8 Elite Gen 5, 4 steps with the four-step LoRA, CFG 1.25, Euler, Qwen encoder. One prompt, one seed (170593567), except 2048, which used a different seed. **One run per size**, so treat these as a guide.
+**Everything in this data set was made on a Galaxy S26 Ultra**: the times, heat, memory and pictures. App 0.8.9, Snapdragon 8 Elite Gen 5, 4 steps with the four-step LoRA, CFG 1.25, Euler, Qwen encoder. One prompt, one seed (170593567), except 2048, which used a different seed. **One run per size**, so treat these as a guide.
 
 | Size | Diffusion | Whole picture | Battery, start to peak | Heat level, start to peak | Lowest free memory |
 | --- | --- | --- | --- | --- | --- |
@@ -59,7 +59,7 @@ App 0.8.9, Snapdragon 8 Elite Gen 5, 4 steps with the four-step LoRA, CFG 1.25, 
 - **Starting heat differed.** 1280 to 1792 ran back to back, so the later sizes started hotter. The times do not compare sizes on equal terms.
 - **1024, 1152 and 2048 come from runs that had Refine and Upscale on.** The times and memory above cover only the first picture. The app closed later in the 2048 run, during Refine, for an unknown reason.
 
-**The pictures.** One prompt, a cat running down an alley, and seed 170593567 for all six. Tap one for full size. These are JPEG copies of the saved pictures. There is no 2048 picture here.
+**The pictures, all generated on the Galaxy S26 Ultra.** One prompt, a cat running down an alley, and seed 170593567 for all six. Tap one for full size. These are JPEG copies of the saved pictures. There is no 2048 picture here.
 
 | <a href="images/size-test/cat-1024.jpg"><img src="images/size-test/cat-1024.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> | <a href="images/size-test/cat-1152.jpg"><img src="images/size-test/cat-1152.jpg" width="260" alt="Orange tabby cat running down a wet brick alley, with two tails"></a> | <a href="images/size-test/cat-1280.jpg"><img src="images/size-test/cat-1280.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> |
 | --- | --- | --- |
@@ -69,7 +69,7 @@ App 0.8.9, Snapdragon 8 Elite Gen 5, 4 steps with the four-step LoRA, CFG 1.25, 
 
 1152 failed where 1280 and 1408 did not, so one seed cannot show a size limit. On this evidence, 1280 suits everyday use and 1408 suits more detail.
 
-### Prompt and workflow
+### Prompt and workflow used on the S26 Ultra
 
 Workflow: [`size-test-cat-1024.json`](../workflows/size-test-cat-1024.json), taken unchanged from the saved 1024 picture. The six size test pictures have the same workflow except for width and height. To repeat a size, import the file and change those two numbers.
 
@@ -97,6 +97,6 @@ Refine, Upscale and Face / Hand / Foot Detail are bypassed in this file.
 person, human, human face, human hands, clothes, collar, leash, kitten, second cat, multiple animals, extra legs, missing legs, extra paws, extra tail, two tails, fused legs, deformed paws, twisted body, bad anatomy, deformed face, crossed eyes, uneven eyes, sitting, standing still, lying down, gray fur, black fur, cartoon, anime, painting, illustration, 3d render, plastic fur, smooth fur, blurry cat, out of focus face, low quality, noise, jpeg artifacts, oversaturated, text, watermark, logo, border
 ```
 
-### Refine and Upscale limit
+### Refine and Upscale limit, also on the S26 Ultra
 
 A 1152 × 1152 start with Refine 1.5× and Upscale 2× stopped at Upscale, after 272 s in Refine. The result would have been 3456 × 3456, which is over the app's 9.4 megapixel limit.
