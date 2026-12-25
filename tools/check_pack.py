@@ -1,5 +1,6 @@
 """Verify a transfer set offline. Supply an APK and a MOSS-S24 folder."""
 import hashlib
+import struct
 import io
 import json
 from pathlib import Path
@@ -38,7 +39,11 @@ with zipfile.ZipFile(apk) as z:
     with zipfile.ZipFile(io.BytesIO(z.read("assets/pocket-runtime/engine.zip"))) as engine_zip:
         require(engine_zip.namelist()==["libdit_engine.so"], "Invalid native archive")
         lib=engine_zip.read("libdit_engine.so")
+        require(b"PG_MOSS_CONTEXT_8192" in lib,"Missing extended MOSS prompt support")
         require(b"PG_SUBTRACT_ACK" in lib and b"NM_TE_CACHE" in lib, "Experimental engine missing")
+        speed = b"moss_sft_4step_rank_64_lora.safetensors"
+        require(speed in raw and speed in lib and b"PG_SFT4" in lib
+                and struct.pack('<5f',1,.91,.717,.024,0) in lib, 'Missing four-step schedule')
     for row in (root/"tools/studio-detectors.sha256").read_text().splitlines():
         sha,filename=row.split()
         require(hashlib.sha256(z.read("assets/lab/"+Path(filename).name)).hexdigest()==sha,filename)
@@ -46,6 +51,19 @@ with zipfile.ZipFile(apk) as z:
         sha,filename=row.split()
         require(hashlib.sha256(z.read("lib/arm64-v8a/"+filename)).hexdigest()==sha,filename)
     bridge=z.read("lib/arm64-v8a/liblabmoss.so")
+    for row in (root/'tools/studio70.sha256').read_text().splitlines():
+        sha,name=row.split(maxsplit=1)
+        require(hashlib.sha256(z.read("assets/studio70/"+name)).hexdigest()==sha,"Studio 070 asset "+name)
+    for row in (root/'tools/studio60.sha256').read_text().splitlines():
+        sha,name=row.split(maxsplit=1)
+        require(hashlib.sha256(z.read("assets/studio60/"+name)).hexdigest()==sha,"Studio 060 asset "+name)
+    require(all(key in lib for key in (b'PG_REFERENCE',b'PG_COMPACT')), "Missing Studio 060 native features")
+    for pinned in (root/'tools/studio54.sha256').read_text().splitlines():
+        sha,name=pinned.split()
+        require(hashlib.sha256(z.read("assets/studio54/"+name)).hexdigest()==sha, "Studio 054 asset "+name)
+    require(all(key in lib for key in (b'PG_RESCALE',b'PG_LATENT',b'pg_studio_tool',b'PG_COUNT',b'PG_STUDIO_DIR',b'PG_K_CPU')) and b'--studio-tool' in bridge,"Missing Studio 054 native features")
+    print("Verified 054 native hooks and offline neural assets")
+    require(speed in bridge, "Missing four-step shared path")
     require(all(b"PG_MOSS_FD_DIR" in payload for payload in (bridge,lib)) and b"funopen" in lib,
             "Shared model reader and engine must support descriptor handoff")
     require(b"open model-directory tokenizer" in bridge and b"read model-directory tokenizer" in bridge,

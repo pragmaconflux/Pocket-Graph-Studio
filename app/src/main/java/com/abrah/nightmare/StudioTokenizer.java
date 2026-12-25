@@ -36,6 +36,12 @@ final class StudioTokenizer {
         if(Files.isSymbolicLink(dest.toPath()) || !dest.isFile() || !dest.canRead() || dest.length()!=size)
             throw new IOException("Cannot open tokenizer.json in the local model directory");
     }
+    static void stageSelection(File original,File dest,long size,String sha) throws Exception {
+        // The caller removes the previous selection first, including any legacy hard link.
+        if(Files.exists(dest.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Cannot replace the previous tokenizer selection.");
+        ensure(dest,size,sha,()->new FileInputStream(original),off->{});
+    }
     static void ensure(File dest,long size,String sha,Source source,LabRead.Progress progress) throws Exception {
         if(!dest.getName().equals("tokenizer.json") || size<1 || size>32L*1024*1024)
             throw new IOException("Invalid tokenizer manifest");

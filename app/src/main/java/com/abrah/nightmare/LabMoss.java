@@ -12,7 +12,9 @@ final class LabMoss {
   if(app==null||!"moss_image".equals(model))return;
   ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
   app.getSystemService(ActivityManager.class).getMemoryInfo(info);
-  int cap=LabPolicy.apply(env,model,Build.SOC_MODEL,mode(),info.availMem,info.threshold);
+  // Apply the bounded cache on first use across SoCs. Preserve explicit runtime choices.
+  int cacheMode=prefs().contains("mossProfile")?mode():1;
+  int cap=LabPolicy.apply(env,model,Build.SOC_MODEL,cacheMode,info.availMem,info.threshold);
   summary=(cap==0?"Engine defaults":"Text cache cap "+cap+" MiB")+(env.containsKey("NM_LOWRES")?" • draft requested":"");
   String requested=env.containsKey("NM_MOSS_EXTERN")?"External MOSS • no weights"
    :StudioSubtract.INSTANCE.getActive()!=null?"MOSS GGUF • weights + subtraction"

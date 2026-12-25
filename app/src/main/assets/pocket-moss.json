@@ -1,7 +1,7 @@
 {
   "preset": "moss_image",
   "reference_commit": "8d02947f57363411141b45df4e123d5a6f1cd819",
-  "total_bytes": 10055463881,
+  "total_bytes": 9460920713,
   "files": [
     {
       "role": "diffusion_model",
@@ -45,13 +45,13 @@
     },
     {
       "role": "speed_lora",
-      "repository": "lodestones/MOSS-Image-SFT-8-steps-dmd",
-      "revision": "f95df83b5e90ae91ea412434b3f9b7f1c8c6314f",
-      "path": "lora_latest.safetensors",
-      "bytes": 1189176800,
-      "sha256": "be82ab2bef78194651815bb6de443cec67553e01c14559f2ad365449445f0452",
-      "url": "https://huggingface.co/lodestones/MOSS-Image-SFT-8-steps-dmd/resolve/f95df83b5e90ae91ea412434b3f9b7f1c8c6314f/lora_latest.safetensors",
-      "local": "lora_latest.safetensors"
+      "repository": "lvladikov/MOSS-SFT-Distill-4step-LoRA",
+      "revision": "a4d7d0e0fdb301ff373ef5db0dc3a51294d6a18c",
+      "path": "moss_sft_4step_rank_64_lora.safetensors",
+      "bytes": 594633632,
+      "sha256": "ee75c67bccdb11343e419b8434e904dbcaec8e7f443b3b722cc4924a69424767",
+      "url": "https://huggingface.co/lvladikov/MOSS-SFT-Distill-4step-LoRA/resolve/a4d7d0e0fdb301ff373ef5db0dc3a51294d6a18c/moss_sft_4step_rank_64_lora.safetensors",
+      "local": "moss_sft_4step_rank_64_lora.safetensors"
     }
   ]
 }

@@ -1,0 +1,22 @@
+--- a/3rdparty/stable-diffusion.cpp/src/conditioning/conditioner.hpp
++++ b/3rdparty/stable-diffusion.cpp/src/conditioning/conditioner.hpp
+@@ -2168,6 +2168,9 @@
+         }
+         std::vector<float> mask;
+         tokenizer->pad_tokens(tokens, &weights, &mask, min_length, max_length);
++        if (version == VERSION_MOSS_IMAGE && tokens.size() > 4096) {
++            LOG_INFO("PG_MOSS_CONTEXT_8192 encoded input %zu tokens", tokens.size());
++        }
+ 
+         // for (int i = 0; i < tokens.size(); i++) {
+         //     std::cout << tokens[i] << ":" << weights[i] << ", " << i << std::endl;
+@@ -2393,7 +2396,8 @@
+ 
+         if (version == VERSION_MOSS_IMAGE) {
+             prompt_template_encode_start_idx = 0;
+-            max_length                       = 4096;
++            // Studio extended MOSS context. Actual prompt size still determines allocations.
++            max_length                       = 8192;
+             prompt                           = "<|im_start|>user\n" + conditioner_params.text + "<|im_end|>\n<|im_start|>assistant\n<think>\n";
+             constexpr int prefix = sizeof("<|im_start|>user\n") - 1;
+             prompt_attn_range = {prefix, prefix + static_cast<int>(conditioner_params.text.size())};

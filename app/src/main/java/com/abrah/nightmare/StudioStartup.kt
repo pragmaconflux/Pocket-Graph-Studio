@@ -4,7 +4,7 @@ package com.abrah.nightmare
  * separate from that replay and inspect only this process's output. */
 internal object StudioStartup {
     private val files = listOf("dit.gguf","llm.gguf","vae.safetensors","tokenizer.json",
-        "lora_latest.safetensors","libdit_engine.so","liblabmoss.so","libQnnHtp.so")
+        "moss_sft_4step_rank_64_lora.safetensors","libdit_engine.so","liblabmoss.so","libQnnHtp.so")
     private val exit = Regex("""^\[exited (-?\d{1,6})]""")
     private val code = Regex("""(?i)\b(?:errno|error code)[:= ]+(-?\d{1,6})\b""")
     private val path = Regex("""(?:content://|/)[^\s'"]+""")

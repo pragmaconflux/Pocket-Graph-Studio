@@ -1,0 +1,30 @@
+#version 310 es
+precision highp int;
+precision highp float;
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Src { vec4 src[]; };
+layout(std430,binding=1) writeonly buffer Dst { vec4 dst[]; };
+layout(std430,binding=2) readonly buffer Coeff { vec4 weights[]; };
+uniform int offset4;
+uniform int inputs4;
+uniform int outputs4;
+uniform int radius;
+void main(){
+    ivec3 p=ivec3(gl_GlobalInvocationID);
+    int k=2*radius+1;
+    int j=offset4+outputs4+p.z*k*k*inputs4*4;
+    vec4 value=weights[offset4+p.z];
+    for(int y=-radius;y<=radius;y++){
+        for(int x=-radius;x<=radius;x++){
+            ivec2 xy=p.xy+ivec2(x,y);
+            if(xy.x<0||xy.y<0||xy.x>=224||xy.y>=224){j+=inputs4*4;continue;}
+            int a=(xy.y*224+xy.x)*inputs4;
+            for(int i=0;i<inputs4;i++){
+                vec4 v=src[a+i];
+                value+=vec4(dot(v,weights[j]),dot(v,weights[j+1]),dot(v,weights[j+2]),dot(v,weights[j+3]));
+                j+=4;
+            }
+        }
+    }
+    dst[(p.y*224+p.x)*outputs4+p.z]=outputs4==3?value:max(value,vec4(0.0));
+}

@@ -44,6 +44,22 @@ public class CheckShared {
                     var dir=Files.createDirectory(tmp.resolve("moss_image"));
                     var host=dir.resolve("tokenizer.json");
                     var env=StudioTokenizer.inModel(dir.toFile());
+                    // Exercise the alternate-encoder session with private and shared sources.
+                    for(File original : new File[]{file.toFile(), dest}) {
+                        StudioTokenizer.stageSelection(original,env,length,hash);
+                        if(Files.isSymbolicLink(host) || Files.isSameFile(host,original.toPath()) ||
+                           Files.mismatch(original.toPath(),host)!=-1) throw new AssertionError("Selection must be an independent copy");
+                        Files.delete(host);
+                        if(Files.mismatch(file,dest.toPath())!=-1)throw new AssertionError("Source changed after cleanup");
+                    }
+                    try {
+                        StudioTokenizer.stageSelection(dest,env,length,"0".repeat(64));
+                        throw new AssertionError("Invalid tokenizer digest accepted");
+                    } catch(IOException expected) {
+                        if(Files.exists(host) || Files.exists(dir.resolve("tokenizer.json.install")))
+                            throw new AssertionError("Failed selection left partial data");
+                    }
+                    System.out.println("Private and shared selection copies, cleanup and checksum rejection passed");
                     var oldTarget=tmp.resolve("original.txt");
                     Files.writeString(oldTarget,"leave the shared source untouched");
                     try {

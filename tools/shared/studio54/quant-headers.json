@@ -1,0 +1,28 @@
+{
+  "files": [
+    {
+      "url": "https://huggingface.co/realrebelai/MOSS-Image_GGUFs/resolve/4f21f583c9213eb2230a09e9b33bfa86605aecf2/MOSS-Image-SFT-Q4_K_M.gguf",
+      "local": "MOSS-Image-SFT-Q4_K_M.gguf",
+      "bytes": 3702092096,
+      "sha256": "c6dda89c18c0c0897d09ed01a515ee31415c4baea02bb9c2dedbfca66eec50b6",
+      "types": {
+        "1": 210,
+        "14": 84,
+        "12": 168,
+        "0": 1
+      }
+    },
+    {
+      "url": "https://huggingface.co/realrebelai/MOSS-Image_GGUFs/resolve/4f21f583c9213eb2230a09e9b33bfa86605aecf2/MOSS-Image-SFT-Q5_K_M.gguf",
+      "local": "MOSS-Image-SFT-Q5_K_M.gguf",
+      "bytes": 4114968896,
+      "sha256": "25d97c360a9dcf79928fd764678a399fdf4c74d386f01aa6d9a77ed8db9eb599",
+      "types": {
+        "1": 210,
+        "14": 84,
+        "13": 168,
+        "0": 1
+      }
+    }
+  ]
+}

@@ -96,9 +96,9 @@ internal object PocketPack {
             while (c.moveToNext()) sources[c.getString(0)] = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(1))
         } ?: error("Cannot read that folder")
         val files = parts(ctx)
-        val missing = files.filterNot { it.name in sources }
-        require(missing.isEmpty()) { "Choose MOSS-S24. Missing " + missing.joinToString { it.name } }
         val dir = spec.ownDir(ctx).apply { mkdirs() }
+        val missing = files.filterNot { it.name in sources || File(dir,it.name).length()==it.length }
+        require(missing.isEmpty()) { "Add the new adapter to MOSS-S24 or choose MOSS-S24-4step. Missing " + missing.joinToString { it.name } }
         // A killed process may have left a multi-GB temporary copy unaccounted for.
         for (part in files) File(dir, part.name + ".install").delete()
         val total = files.sumOf { it.length }
@@ -113,6 +113,7 @@ internal object PocketPack {
                 done += part.length
                 continue
             }
+            require(part.name in sources){"The installed ${part.name} needs repair. Select the complete MOSS-S24-4step folder."}
             check(dir.usableSpace > part.length + 256_000_000L) { "Free more storage to copy " + part.name }
             val temp = File(dir, part.name + ".install")
             try {

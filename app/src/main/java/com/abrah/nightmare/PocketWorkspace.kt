@@ -114,19 +114,19 @@ internal fun PocketInstaller(setup: PocketSetup) {
                     fontWeight = FontWeight.Bold)
                 if (setup.supported) Text("Hexagon v${setup.runtimeArch}  ·  S24+ memory profile", color = Mint)
                 Text("Set up MOSS-Image", fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold)
-                Text("Choose MOSS-S24 itself on internal storage. Studio verifies all five files. Keep the folder in place for shared access.",
+                Text("Add the new four-step LoRA to MOSS-S24 alongside the original GGUFs, VAE and tokenizer. Choose that folder, or use MOSS-S24-4step. Keep shared files in place.",
                     color = Color(0xffc4c9d1), lineHeight = 23.sp)
                 Column(Modifier.fillMaxWidth().background(Color(0xff1d2127), RoundedCornerShape(16.dp)).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     listOf("Diffusion" to "MOSS SFT  ·  Q4_0", "Encoder" to "Qwen3.5 9B  ·  Q4_0",
-                        "Decoder" to "MOSS VAE", "LoRA" to "8 steps  ·  1.0").forEach { (k,v) ->
+                        "Decoder" to "MOSS VAE", "LoRA" to "4 steps  ·  1.0").forEach { (k,v) ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(k, color = Color(0xffa7b0bc), fontSize = 14.sp)
                             Text(v, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                     HorizontalDivider(color = Color(0xff363c44))
-                    Text("10.06 GB  ·  5 files including tokenizer", color = Mint, fontSize = 14.sp)
+                    Text("9.46 GB  ·  5 files including tokenizer", color = Mint, fontSize = 14.sp)
                 }
                 Text("Shared access reads the weights in place and keeps a verified 20 MB tokenizer in Studio. A private import needs about 11 GB free. Switching never deletes the other copy.", fontSize = 14.sp)
                 if (setup.busy) {
@@ -245,7 +245,7 @@ internal fun PocketWorkspace(setup: PocketSetup, vm: HarnessViewModel, editor: @
                     if (setup.supported) Text("Hexagon v${setup.runtimeArch}  ·  S24+ memory profile")
                     Text(p.prompt, maxLines = 6)
                     Text("${p.width} × ${p.height}   ·   Seed " + (if (p.seed == 0) "random" else p.seed.toString()))
-                    Text("This replaces the canvas. Save any edits first. Only the positive prompt, fitted size and mobile seed carry over. The sampler combines the Q4_0 models, VAE and speed LoRA at 8 steps, Euler, CFG 1. Enhancer, negative prompt and other desktop nodes are omitted.")
+                    Text("This replaces the canvas. Save any edits first. Only the positive prompt, fitted size and mobile seed carry over. The sampler combines the Q4_0 models, VAE and speed LoRA at 4 steps, Euler, CFG 1.25. Enhancer, negative prompt and other desktop nodes are omitted.")
                     if (!setup.ready) Text("Install the model pack before rendering.")
                 }
             },
@@ -257,7 +257,7 @@ internal fun PocketWorkspace(setup: PocketSetup, vm: HarnessViewModel, editor: @
     }
     if (confirmExport) AlertDialog(onDismissRequest = { confirmExport = false },
         title = { Text("Export to ComfyUI") },
-        text = { Text("Exports prompt, size and seed in a standard 8-step Euler workflow at CFG 1. Other settings stay on the phone. Desktop requires MOSS SFT, Qwen, Flux2 VAE and lora_latest.safetensors.") },
+        text = { Text("Exports prompt, size and seed in a four-step Studio workflow. On desktop use Manual Sigmas with 1, 0.91, 0.717, 0.024, 0.") },
         confirmButton = { TextButton(onClick = { confirmExport = false; save.launch("PocketGraph-MOSS.json") }) { Text("Save JSON") } },
         dismissButton = { TextButton(onClick = { confirmExport = false }) { Text("Cancel") } })
     notice?.let { message ->

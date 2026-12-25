@@ -32,6 +32,13 @@ final class LabEdit {
  volatile boolean stop;
  boolean working,detecting;
  final AlertDialog dialog;
+ java.util.function.Consumer<String> observer;
+ java.util.function.BooleanSupplier cancelled;
+ // Headless worker for the graph. Same tiled inference and overlap blending as the brush tool.
+ LabEdit(Bitmap src,StudioPlan p,java.util.function.Consumer<String> onStatus,java.util.function.BooleanSupplier stopJob){
+  source=src;plan=p;observer=onStatus;cancelled=stopJob;
+  host=null;a=null;graph=null;brush=null;denoise=feather=null;size=tile=null;prompt=null;log=null;dialog=null;
+ }
  LabEdit(Lab lab,Bitmap src,StudioGraph g){
   host=lab;a=lab.getActivity();source=src;graph=g;plan=g.compile();
   LinearLayout l=lab.column();ScrollView s=new ScrollView(a);s.addView(l);
@@ -160,9 +167,9 @@ final class LabEdit {
   }
   boolean workingOrEmpty(){return running||rect.isEmpty();}
  }
- void message(String s){main.post(()->log.setText(s));}
+ void message(String s){if(observer!=null){observer.accept(s);return;}main.post(()->log.setText(s));}
  void check()throws IOException{
-  if(stop)throw new IOException("Cancelled");
+  if(stop||(cancelled!=null&&cancelled.getAsBoolean()))throw new IOException("Cancelled");
   if(LabRuntime.low())throw new IOException("Low RAM. Try smaller tiles.");
  }
  static byte[] png(Bitmap b)throws IOException{

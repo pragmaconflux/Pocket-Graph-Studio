@@ -16,9 +16,10 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdint.h>
+#include <dlfcn.h>
 
 enum { N = 5 };
-static const char *names[N]={"dit.gguf","llm.gguf","vae.safetensors","tokenizer.json","lora_latest.safetensors"};
+static const char *names[N]={"dit.gguf","llm.gguf","vae.safetensors","tokenizer.json","moss_sft_4step_rank_64_lora.safetensors"};
 static int channel=-1;
 static const char *part="bridge";
 static int reject(const char *msg) {
@@ -101,6 +102,12 @@ static int prepare(int fd,const char *dir,int i,const char *number) {
     return 0;
 }
 int main(int argc,char **argv) {
+    if(argc>=5 && !strcmp(argv[1],"--studio-tool") && argv[2][0]=='/'){
+        void *h=dlopen(argv[2],RTLD_NOW|RTLD_LOCAL);
+        if(!h)return 101;
+        int (*entry)(int,char**)=dlsym(h,"pg_studio_tool");
+        return entry ? entry(argc,argv) : 102;
+    }
     // bridge, socket, model directory, five destination fds, original absolute executable + args
     if(argc<9 || strncmp(argv[1],"pgl-moss-",9)!=0 || argv[2][0]!='/' ||
        (argv[8][0]!='/' && strcmp(argv[8],"--check")))return reject("bad arguments");

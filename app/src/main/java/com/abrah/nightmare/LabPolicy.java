@@ -13,7 +13,9 @@ final class LabPolicy {
  static int apply(Map<String,String> env,String model,String soc,int mode,long free,long threshold){
   if(!"moss_image".equals(model)||mode==0||mode>2||mode<0)return 0;
   boolean small=free<threshold+(1200L<<20);
-  int cap=small?16:v75(soc)?96:64;
+  // Retain longer embeddings when there is headroom. Keep the low-memory path bounded.
+  long headroom=free-threshold;
+  int cap=small?16:headroom<(2400L<<20)?32:headroom>=(5120L<<20)?128:headroom>=(4096L<<20)?112:v75(soc)?96:64;
   env.put("NM_TE_CACHE","1");
   env.put("NM_TE_CACHE_MB",Integer.toString(cap));
   // The engine checks for pure-noise Euler flow, matching dimensions and an empty mask.

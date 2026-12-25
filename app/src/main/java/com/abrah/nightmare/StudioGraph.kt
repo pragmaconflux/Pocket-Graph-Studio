@@ -13,7 +13,12 @@ internal enum class StudioType(
     CLIP("CLIPLoader", "Load Text Encoder", "CLIP", defaults = mapOf("encoder" to "Qwen3.5 9B · Q4_0")),
     VAE("VAELoader", "Load VAE", "VAE", defaults = mapOf("vae" to "MOSS VAE")),
     LORA("LoraLoaderModelOnly", "Load LoRA", "MODEL", listOf("model" to "MODEL"),
-        mapOf("lora" to PocketComfy.SPEED, "strength" to "1.0")),
+        mapOf("lora" to PocketComfy.SPEED, "strength" to "1.0", "enabled" to "on")),
+    ADVANCED("StudioAdvancedPrompt","Advanced Prompt","CONDITIONING",
+        listOf("clip" to "CLIP","reference" to "IMAGE","reference_2" to "IMAGE","reference_3" to "IMAGE"),
+        mapOf("builder" to "","target0" to "s1","target1" to "s1.face","target2" to "s1.clothes")),
+    REFERENCE("StudioImageReference","Image Reference","IMAGE", defaults=mapOf(
+        "photo" to "","influence" to "1","crop" to "0,0,100,100","isolate" to "","locked" to "off","preserveRef" to "off")),
     TEXT("CLIPTextEncode", "CLIP Text Encode", "CONDITIONING", listOf("clip" to "CLIP"), mapOf("text" to "")),
     LAYOUT("StudioMossLayout", "MOSS Layout Prompt", "CONDITIONING",
         listOf("positive" to "CONDITIONING"), mapOf("layout" to "")),
@@ -22,22 +27,60 @@ internal enum class StudioType(
     LATENT("EmptyFlux2LatentImage", "Empty Latent Image", "LATENT",
         defaults = mapOf("width" to "512", "height" to "512")),
     SAMPLE("KSampler", "KSampler", "LATENT", listOf("model" to "MODEL", "positive" to "CONDITIONING",
-        "negative" to "CONDITIONING", "latent_image" to "LATENT"),
-        linkedMapOf("seed" to "42", "steps" to "8", "cfg" to "1", "sampler" to "euler", "scheduler" to "normal",
-            "after" to "fixed", "batch" to "1")),
+        "negative" to "CONDITIONING", "latent_image" to "LATENT","reference" to "IMAGE","reference_2" to "IMAGE","reference_3" to "IMAGE"),
+        linkedMapOf("seed" to "42", "steps" to "4", "cfg" to "1.25", "sampler" to "euler", "scheduler" to "normal",
+            "after" to "fixed", "batch" to "1","rescale" to "0","continuation" to "0.45")),
     DECODE("VAEDecode", "VAE Decode", "IMAGE", listOf("samples" to "LATENT", "vae" to "VAE")),
+    PHOTO("StudioLoadImage","Load Image","IMAGE",defaults=mapOf("photo" to "")),
+    ENCODE("StudioImageEncode","Image to Image","LATENT",listOf("pixels" to "IMAGE"),mapOf("denoise" to "0.45","preserve" to "0")),
+    REGION("StudioRegion","Regional Prompt","CONDITIONING",listOf("positive" to "CONDITIONING"),mapOf("phrase" to "","placement" to "Left","x" to "0","y" to "0","regionWidth" to "50","regionHeight" to "100")),
+    CUTOUT("StudioCutout","Remove Background","IMAGE",listOf("image" to "IMAGE"),mapOf("edge" to "0.5","softness" to "0.35")),
+    BACKDROP("StudioBackdrop","Replace Background","IMAGE",listOf("image" to "IMAGE","background" to "IMAGE"),mapOf("edge" to "0.5","softness" to "0.35","fillColor" to "#FFFFFF")),
+    SUPER("StudioSuperResolution","Load Upscale Model","UPSCALE_MODEL",defaults=mapOf("upscaler" to "Real-ESRGAN")),
+    POSE("StudioOpenPose","OpenPose · Body","IMAGE",listOf("image" to "IMAGE"),mapOf("threshold" to "0.30")),
+    GUIDE("StudioReference","Reference Strength","IMAGE",listOf("image" to "IMAGE"),mapOf("influence" to "1")),
+    CONTROL("StudioControlNet","Apply ControlNet · SD 1.5","IMAGE",listOf("image" to "IMAGE"),mapOf("control" to "","influence" to "1")),
+    UPSCALE("StudioUpscale","Upscale Image","IMAGE",listOf("image" to "IMAGE","upscale_model" to "UPSCALE_MODEL"),mapOf("scale" to "2","filter" to "Smooth","sharpen" to "0","blend" to "1","device" to "CPU","keepOriginal" to "off")),
+    SHARP("StudioSharpen","Sharpen Detail","IMAGE",listOf("image" to "IMAGE"),mapOf("sharpen" to "0.35","radius" to "1")),
+    REFINE("StudioHires","High-res Refine","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("scale" to "1.5","denoise" to "0.28","tile" to "768","filter" to "Smooth","sharpen" to "0","blend" to "1","device" to "CPU","keepOriginal" to "off")),
+    PAINT("StudioPaint","Inpaint","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("mask" to "","denoise" to "0.65","tile" to "768","feather" to "6","invert" to "off")),
+    EXTEND("StudioExtend","Outpaint","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("side" to "All","pixels" to "128","denoise" to "0.85","tile" to "768","feather" to "8","overlap" to "16","fill" to "Mirror")),
+    DETAIL("StudioDetail","Face / Hand / Foot Detail","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("detect" to "Face","denoise" to "0.32","tile" to "768","target" to "Largest","confidence" to "0.30","padding" to "0.12","feather" to "6","hands" to "0.25","feet" to "0.25")),
+    PREVIEW("PreviewImage","Preview Image","",listOf("images" to "IMAGE")),
+    SUBJECT("StudioSubject","Subject","CONDITIONING",listOf("positive" to "CONDITIONING"),mapOf("phrase" to "")),
+    SCENE("StudioEnvironment","Environment","CONDITIONING",listOf("positive" to "CONDITIONING"),mapOf("phrase" to "")),
+    LIGHT("StudioLighting","Lighting","CONDITIONING",listOf("positive" to "CONDITIONING"),mapOf("phrase" to "")),
+    CAMERA("StudioCamera","Camera","CONDITIONING",listOf("positive" to "CONDITIONING"),mapOf("phrase" to "")),
+    ROUTE_MODEL("StudioRouteMODEL","Reroute · model","MODEL",listOf("in" to "MODEL")),
+    ROUTE_CLIP("StudioRouteCLIP","Reroute · clip","CLIP",listOf("in" to "CLIP")),
+    ROUTE_VAE("StudioRouteVAE","Reroute · vae","VAE",listOf("in" to "VAE")),
+    ROUTE_CONDITIONING("StudioRouteCONDITIONING","Reroute · conditioning","CONDITIONING",listOf("in" to "CONDITIONING")),
+    ROUTE_LATENT("StudioRouteLATENT","Reroute · latent","LATENT",listOf("in" to "LATENT")),
+    ROUTE_IMAGE("StudioRouteIMAGE","Reroute · image","IMAGE",listOf("in" to "IMAGE")),
     SAVE("SaveImage", "Save Image", "", listOf("images" to "IMAGE"), mapOf("prefix" to "Studio"))
 }
 
-internal data class StudioNode(
+internal data class StudioNode @JvmOverloads constructor(
     val id: Int, val kind: StudioType, val x: Float, val y: Float,
     val params: Map<String, String> = kind.defaults, val ins: Map<String, Int> = emptyMap(),
-    val width: Float = 260f, val extra: Float = 0f, val collapsed: Boolean = false
+    val width: Float = 260f, val extra: Float = 0f, val collapsed: Boolean = false, val group:String="", val tint:Int=0, val pinned:Boolean=false,
+    val skipped:Boolean=false
 ) {
-    val title get() = if (kind == StudioType.TEXT) "Text Encode" else kind.title
+    // Preserve the Java graph tools' original copy signature.
+    @JvmName("copy") @JvmOverloads
+    fun copyKeepingPin(id:Int,kind:StudioType,x:Float,y:Float,params:Map<String,String>,ins:Map<String,Int>,
+                       width:Float,extra:Float,collapsed:Boolean,group:String,tint:Int,pinned:Boolean=this.pinned)=
+        copy(id,kind,x,y,params,ins,width,extra,collapsed,group,tint,pinned,skipped)
+    fun at(px:Float,py:Float)=if(pinned)this else copy(x=px,y=py)
+    val sheet by lazy { if(kind==StudioType.ADVANCED)runCatching{PromptSheet.read(value("builder"))}.getOrNull() else null }
+    val refLabels by lazy { sheet?.targets().orEmpty() }
+    val bypassed get() = if(kind==StudioType.LORA) params["enabled"]=="off" else skipped
+    fun toggleLora() = copy(params=params+("enabled" to if (bypassed) "on" else "off"))
+    val title get() = if (bypassed) kind.title+" · Off" else if (kind == StudioType.TEXT) "Text Encode" else kind.title
     val height get() = if (collapsed) 36f else extra + when (kind) {
+        StudioType.ADVANCED -> 54f + 27f * kind.inputs.size + 68f
         StudioType.TEXT -> 172f
-        StudioType.SAVE -> 265f
+        StudioType.SAVE,StudioType.PREVIEW -> 265f
         else -> 54f + 27f * maxOf(kind.inputs.size, if (kind.output.isEmpty()) 0 else 1) + 34f * params.size
     }
     fun value(name: String) = params.getValue(name)
@@ -54,26 +97,41 @@ internal data class StudioNode(
 internal data class StudioPlan(
     val positive: String, val negative: String, val width: Int, val height: Int, val seed: Int,
     val steps: Int, val cfg: Double, val scheduler: String, val speed: Double,
-    val adapters: List<Pair<String, Double>>, val prefix: String, val subtraction: Double = 0.0, val layout: String = ""
+    val adapters: List<Pair<String, Double>>, val prefix: String, val subtraction: Double = 0.0, val layout: String = "",
+    val parts: Map<String,String> = emptyMap(), val rescale:Double = 0.0
 )
 
 internal data class StudioGraph(val nodes: List<StudioNode>) {
     val index = nodes.associateBy { it.id }
     fun replace(node: StudioNode) = copy(nodes = nodes.map { if (it.id == node.id) node else it })
+    fun pin(ids:Set<Int>,locked:Boolean)=copy(nodes=nodes.map{if(it.id in ids)it.copy(pinned=locked) else it})
+    // Auto-insertions and Arrange must not cover a pinned card.
+    private fun clearPins(n:StudioNode):StudioNode{
+        if(n.pinned)return n
+        var y=n.y
+        for(other in nodes.filter{it.pinned}.sortedBy{it.y}){
+            if(other.x<n.x+n.width+16 && other.x+other.width+16>n.x && other.y<y+n.height+16 && other.y+other.height+16>y)
+                y=other.y+other.height+38f
+        }
+        require(y<=50000f){"Make room by unlocking or moving a node."}
+        return if(y==n.y)n else n.copy(y=y)
+    }
     fun arrange(): StudioGraph {
         val left = listOf(StudioType.CLIP, StudioType.MODEL, StudioType.LORA, StudioType.LATENT, StudioType.VAE)
-        val right = listOf(StudioType.TEXT, StudioType.LAYOUT, StudioType.SUBTRACT, StudioType.SAMPLE, StudioType.DECODE, StudioType.SAVE)
+        val right = listOf(StudioType.ADVANCED, StudioType.TEXT, StudioType.LAYOUT, StudioType.SUBTRACT, StudioType.SAMPLE, StudioType.DECODE, StudioType.SAVE)
         val positions = mutableMapOf<Int, StudioNode>()
         fun stack(kinds: List<StudioType>, x: Float) {
             var y = 0f
             for (kind in kinds) for (node in nodes.filter { it.kind == kind }) {
                 if (kind == StudioType.VAE) y = maxOf(y, 815f)
                 if (kind == StudioType.SAMPLE) y += 16f
-                positions[node.id] = node.copy(x=x, y=y)
-                y += node.height + 48f
+                val placed=clearPins(node.at(x,y))
+                positions[node.id]=placed
+                if(!node.pinned)y=placed.y+node.height+48f
             }
         }
         stack(left,0f)
+        stack(StudioType.entries.filter { it !in left && it !in right }, (nodes.maxOfOrNull { it.width } ?: 260f)*2+210f)
         stack(right,102f + (nodes.filter { it.kind in left }.maxOfOrNull { it.width } ?: 260f))
         return copy(nodes=nodes.map { positions.getValue(it.id) })
     }
@@ -93,34 +151,55 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
     fun duplicate(id:Int): StudioGraph {
         val src = index.getValue(id)
         val added = add(src.kind,src.x,src.y)
-        return added.replace(src.copy(id=added.nodes.last().id,x=(src.x+36).coerceAtMost(49999f),y=(src.y+55).coerceAtMost(49999f)))
+        return added.replace(src.copy(id=added.nodes.last().id,pinned=false,x=(src.x+36).coerceAtMost(49999f),y=(src.y+55).coerceAtMost(49999f)))
     }
     fun samplerNode(): StudioNode {
-        val save = nodes.single { it.kind == StudioType.SAVE }
-        return index.getValue(index.getValue(save.ins.getValue("images")).ins.getValue("samples"))
+        return mainSampler()
     }
     // Resolve all seeds at submission. A saved PNG records a single reproducible job.
     fun batch(): Pair<List<StudioGraph>,StudioGraph> {
-        val n = samplerNode()
-        val count = n.value("batch").toInt().also { require(it in 1..5) }
-        val mode = n.value("after")
-        require(mode in modes)
-        var seed = n.value("seed").toInt()
-        fun random() = kotlin.random.Random.nextInt(1,Int.MAX_VALUE)
+        val pipe = pipeline()
+        if (pipe.sampler == 0) return listOf(this) to this
+        val count = index.getValue(pipe.sampler).value("batch").toInt().also { require(it in 1..5) }
+        // Each connected pass has its own seed policy. Shared settings advance only once.
+        val active = linkedSetOf(pipe.sampler)
+        for (step in pipe.stages) {
+            if (step.node.kind == StudioType.SAMPLE) active.add(step.node.id)
+            else if (step.settings != null) step.node.ins["settings"]?.let { active.add(it) }
+        }
+        var next = this
         val jobs = List(count) {
-            val actual = if(seed==0) random() else seed
-            val snapshot = replace(n.copy(params=n.params+mapOf("seed" to "$actual","batch" to "1","after" to "fixed")))
-            seed = when(mode) {
-                "increment" -> if(actual==Int.MAX_VALUE) 1 else actual+1
-                "decrement" -> if(actual<=1) Int.MAX_VALUE else actual-1
-                "randomize" -> random()
-                else -> seed
+            var snapshot = next
+            for (id in active) {
+                val sampler = next.index.getValue(id)
+                val seed = sampler.value("seed").toInt()
+                val actual = if (seed == 0) kotlin.random.Random.nextInt(1, Int.MAX_VALUE) else seed
+                val following = when (sampler.value("after")) {
+                    "fixed" -> seed
+                    "increment" -> if (actual == Int.MAX_VALUE) 1 else actual + 1
+                    "decrement" -> if (actual == 1) Int.MAX_VALUE else actual - 1
+                    "randomize" -> {
+                        val pick = kotlin.random.Random.nextInt(1, Int.MAX_VALUE)
+                        if (pick >= actual) pick + 1 else pick
+                    }
+                    else -> error("Unknown seed mode.")
+                }
+                snapshot = snapshot.replace(sampler.copy(params = sampler.params +
+                    mapOf("seed" to "$actual", "batch" to "1", "after" to "fixed")))
+                next = next.replace(sampler.copy(params = sampler.params + ("seed" to "$following")))
             }
             snapshot
         }
-        return jobs to replace(n.copy(params=n.params+("seed" to "$seed")))
+        return jobs to next
     }
     fun remove(id: Int) = copy(nodes = nodes.filterNot { it.id == id }.map { n ->
+        val removed=index[id]
+        if(removed!=null && (removed.kind in edits || removed.kind in setOf(StudioType.UPSCALE,StudioType.SHARP,StudioType.POSE,StudioType.GUIDE,StudioType.CONTROL) || removed.kind.name.startsWith("ROUTE_") || removed.kind in fragments)) {
+            val upstream=removed.ins["image"]?:removed.ins["in"]?:removed.ins["positive"]
+            if(upstream!=null)return@map n.copy(ins=n.ins.mapValues { if(it.value==id)upstream else it.value })
+        }
+        val previous=removed?.takeIf { it.kind==StudioType.LORA }?.ins?.get("model")
+        if(previous!=null && n.ins["model"]==id) return@map n.copy(ins=n.ins+("model" to previous))
         val bypass = index[id]?.takeIf { it.kind == StudioType.SUBTRACT || it.kind == StudioType.LAYOUT }?.ins?.get("positive")
         if (bypass != null && (n.kind == StudioType.SAMPLE || n.kind == StudioType.SUBTRACT) && n.ins["positive"] == id)
             n.copy(ins = n.ins.filterValues { it != id } + ("positive" to bypass))
@@ -131,10 +210,10 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
     fun addLayout(): StudioGraph {
         val sampler = runCatching { samplerNode() }.getOrNull() ?: error("Connect KSampler to Save Image first.")
         val target = index[sampler.ins["positive"]]?.takeIf { it.kind == StudioType.SUBTRACT } ?: sampler
-        val source = target.ins["positive"]?.takeIf { index[it]?.kind == StudioType.TEXT }
+        val source = target.ins["positive"]?.takeIf { index[it]?.kind in listOf(StudioType.TEXT,StudioType.ADVANCED) }
             ?: error("Connect one positive Text Encode before adding a layout.")
         val shifted = copy(nodes=nodes.map { n ->
-            if(n.x+n.width>target.x && n.x<target.x+260 && n.y>=target.y) n.copy(y=n.y+166f) else n
+            if(n.x+n.width>target.x && n.x<target.x+260 && n.y>=target.y) n.at(n.x,n.y+166f) else n
         })
         val g = shifted.add(StudioType.LAYOUT,target.x,target.y)
         val id = g.nodes.last().id
@@ -144,22 +223,36 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
     fun addSubtraction(): StudioGraph {
         val sampler = runCatching { samplerNode() }.getOrNull()?.takeIf { it.kind == StudioType.SAMPLE }
             ?: error("Connect KSampler, VAE Decode and Save Image first.")
-        fun textId(key: String) = sampler.ins[key]?.takeIf { index[it]?.kind == StudioType.TEXT || (key=="positive" && index[it]?.kind==StudioType.LAYOUT) }
+        fun textId(key: String) = sampler.ins[key]?.takeIf { index[it]?.kind in listOf(StudioType.TEXT,StudioType.ADVANCED) || (key=="positive" && index[it]?.kind==StudioType.LAYOUT) }
             ?: error("Connect a Text Encode node directly to KSampler’s $key input first.")
         val pos = textId("positive")
         val neg = textId("negative")
         val shifted = copy(nodes=nodes.map { n ->
             if (n.y >= sampler.y && n.x < sampler.x+260 && n.x+n.width > sampler.x)
-                n.copy(y=n.y+198f) else n
+                n.at(n.x,n.y+198f) else n
         })
         val added = shifted.add(StudioType.SUBTRACT, sampler.x, sampler.y)
         val id = added.nodes.last().id
         return added.connect(pos,id,"positive").connect(neg,id,"negative").connect(id,sampler.id,"positive")
     }
+    // Insert before the active sampler. A cancelled picker leaves the original path intact.
+    fun insertLora(x:Float,y:Float):StudioGraph {
+        val sampler=runCatching { samplerNode() }.getOrNull()
+        if(sampler==null) return add(StudioType.LORA,x,y)
+        val source=index[sampler.ins["model"]] ?: return add(StudioType.LORA,x,y)
+        val top=source.y+source.height+48f
+        val shifted=copy(nodes=nodes.map {
+            if(it.y>=top-12f && it.x+it.width>source.x && it.x<source.x+260f)
+                it.at(it.x,it.y+235f) else it
+        })
+        val added=shifted.add(StudioType.LORA,source.x,top)
+        val n=added.nodes.last().toggleLora()
+        return added.replace(n).connect(source.id,n.id,"model").connect(n.id,sampler.id,"model")
+    }
     fun add(type: StudioType, x: Float, y: Float): StudioGraph {
         require(nodes.size < 64) { "This editor supports up to 64 nodes." }
         val node = StudioNode((index.keys.maxOrNull() ?: 0) + 1, type, x, y)
-        return copy(nodes = nodes + node)
+        return copy(nodes = nodes + clearPins(node))
     }
     fun connect(source: Int, target: Int, input: String): StudioGraph {
         val from = index.getValue(source)
@@ -176,7 +269,8 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
     }
 
     // Walk the connected graph, so disconnected loaders or adapters have no effect.
-    fun compile(): StudioPlan {
+    fun compile():StudioPlan = pipeline().first
+    internal fun compileCore(): StudioPlan {
         val save = nodes.singleOrNull { it.kind == StudioType.SAVE }
             ?: error("Keep exactly one Save Image node on the canvas.")
         fun parent(n: StudioNode, key: String, vararg kinds: StudioType): StudioNode {
@@ -185,7 +279,16 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             return p
         }
         val decoder = parent(save, "images", StudioType.DECODE)
-        parent(decoder, "vae", StudioType.VAE)
+        val parts = mutableMapOf<String,String>()
+        fun select(node:StudioNode,key:String) {
+            val name=node.value(key)
+            if(name!=node.kind.defaults[key]) {
+                require(validPart(key,name)) { "Invalid $key file selection." }
+                parts[key]=name
+            }
+        }
+        select(parent(decoder, "vae", StudioType.VAE),"vae")
+        var encoder:String?=null
         val sampler = parent(decoder, "samples", StudioType.SAMPLE)
         val size = parent(sampler, "latent_image", StudioType.LATENT)
         val mix = parent(sampler,"positive",StudioType.TEXT,StudioType.SUBTRACT,StudioType.LAYOUT)
@@ -198,23 +301,34 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         fun prompt(key: String): String {
             val owner = if (key=="positive") layoutNode ?: mix ?: sampler else mix ?: sampler
             val node = parent(owner, key, StudioType.TEXT)
-            parent(node, "clip", StudioType.CLIP)
-            return node.value("text")
+            val clip=parent(node, "clip", StudioType.CLIP)
+            require(encoder==null || encoder==clip.value("encoder")) { "Use the same encoder for both prompts." }
+            encoder=clip.value("encoder")
+            select(clip,"encoder")
+            return node.value("text").also{validateField("text",it)}
         }
         var model = parent(sampler, "model", StudioType.LORA, StudioType.MODEL)
         val adapters = mutableListOf<Pair<String, Double>>()
         val seen = mutableSetOf<String>()
         var speed = 0.0
         while (model.kind == StudioType.LORA) {
+            if (model.bypassed) {
+                model = parent(model,"model",StudioType.LORA,StudioType.MODEL)
+                continue
+            }
             val name = model.value("lora")
             require(validAdapter(name)) { "Choose a local .safetensors adapter." }
-            require(seen.add(name)) { "Use each LoRA only once." }
             val weight = model.value("strength").toDoubleOrNull()?.takeIf { it in -2.0..2.0 }
                 ?: error("LoRA strength must be between -2 and 2.")
-            if (name == PocketComfy.SPEED) speed = weight
+            require(weight == 0.0 || seen.add(name)) { "This LoRA is already active. Choose another file or turn one copy off." }
+            if (name == PocketComfy.SPEED && weight != 0.0) speed = weight
             else if (weight != 0.0) adapters.add(name to weight)
             model = parent(model, "model", StudioType.LORA, StudioType.MODEL)
         }
+        select(model,"model")
+        val isBase=parts["model"]==StudioFiles.BASE_NAME
+        require(speed==0.0 || !isBase) { "Bypass the SFT speed LoRA before using MOSS Base." }
+        require(isBase || adapters.none{it.first=="MOSS-Base-8step.safetensors"}){"The Base speed LoRA requires MOSS Base. Use the four-step LoRA for SFT."}
         fun edge(key: String) = size.value(key).toIntOrNull()?.takeIf { it in 512..2048 && it % 64 == 0 }
             ?: error("Choose a $key from 512 to 2048 in steps of 64.")
         val algo = sampler.value("sampler")
@@ -224,24 +338,34 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             ?: error("Seed must be 0 to 2147483647. Zero randomizes.")
         val steps = sampler.value("steps").toIntOrNull()?.takeIf { it in 1..50 } ?: error("Steps must be 1 to 50.")
         val cfg = sampler.value("cfg").toDoubleOrNull()?.takeIf { it in 1.0..15.0 } ?: error("CFG must be 1 to 15.")
-        val pos = prompt("positive")
+        require(speed==0.0 || steps==4 && algo=="euler" && schedule=="normal") {
+            "The SFT speed LoRA needs 4 steps, Euler and normal. Open KSampler and tap Four-step settings or bypass the speed LoRA."
+        }
+        val rescale=sampler.params["rescale"]?:"0"
+        validateField("rescale",rescale)
+        validateField("continuation",sampler.params["continuation"]?:"0.45")
+        if(StudioNative.classic(parts["model"])){
+            require(speed==0.0 && adapters.isEmpty()){"Bypass all MOSS LoRAs for SD checkpoints."}
+            require(parts.size==1 && mix==null && layoutNode==null && rescale.toDouble()==0.0){"Use stock loader slots, no layout or subtraction, and zero rescale. The checkpoint supplies CLIP and VAE."}
+            require(algo=="euler" && schedule=="normal" && edge("width")<=1024 && edge("height")<=1024){"Use Euler, normal and up to 1024 px for a CPU checkpoint."}
+        }
+        val pos = expandChoices(prompt("positive"),seed)
         require(pos.isNotBlank()) { "Enter a positive prompt." }
         val prefix = save.value("prefix")
         require(prefix.matches(Regex("[A-Za-z0-9 _-]{1,48}"))) { "Use letters, numbers, spaces, _ or - for the filename." }
-        val neg = prompt("negative")
+        val neg = expandChoices(prompt("negative"),seed)
         val amount = mix?.let {
             val value = it.value("amount")
             validateField("amount",value)
-            if (neg.isBlank()) 0.0 else value.toDouble()
+            if (neg.isBlank() || cfg>1.0) 0.0 else value.toDouble()
         } ?: 0.0
-        require(amount == 0.0 || cfg == 1.0) { "Negative Subtract requires CFG 1. Set amount to 0 for standard CFG." }
         val layout=layoutNode?.value("layout").orEmpty()
         if (layout.isNotBlank()) {
             val parsed=MossLayout.read(layout)
             require(parsed.boxes.size<=64 && MossLayout.compile(parsed,pos,edge("width"),edge("height"))!=null) { "Draw 1–64 boxes or clear the layout." }
         }
         return StudioPlan(pos, neg, edge("width"), edge("height"), seed, steps, cfg,
-            algo + if (schedule == "normal") "" else "_$schedule", speed, adapters.reversed(), prefix, amount, layout)
+            algo + if (schedule == "normal") "" else "_$schedule", speed, adapters.reversed(), prefix, amount, layout, parts,rescale.toDouble())
     }
 
     fun json(): String {
@@ -251,28 +375,30 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         fun array(vararg args: Any) = JSONArray().also { a -> args.forEach { a.put(it) } }
         for (n in nodes) {
             val p = n.params
+            fun filename(key:String,stock:String) = n.value(key).takeUnless { it==n.kind.defaults[key] } ?: stock
             val widgets = when (n.kind) {
-                StudioType.MODEL -> array(PocketComfy.UNET, "default")
-                StudioType.CLIP -> array(PocketComfy.CLIP, "moss_image", "default")
-                StudioType.VAE -> array(PocketComfy.VAE)
+                StudioType.MODEL -> array(filename("model",PocketComfy.UNET), "default")
+                StudioType.CLIP -> array(filename("encoder",PocketComfy.CLIP), "moss_image", "default")
+                StudioType.VAE -> array(filename("vae",PocketComfy.VAE))
                 StudioType.LORA -> array(n.value("lora"), n.value("strength").toDoubleOrNull()?.takeIf { it.isFinite() } ?: 1.0)
                 StudioType.LAYOUT -> array(n.value("layout"))
                 StudioType.SUBTRACT -> array(n.value("amount"))
                 StudioType.TEXT -> array(n.value("text"))
                 StudioType.LATENT -> array(p["width"]?.toIntOrNull() ?: 512, p["height"]?.toIntOrNull() ?: 512, 1)
                 StudioType.SAMPLE -> array(p["seed"]?.toIntOrNull() ?: 0, p["after"] ?: "fixed",
-                    p["steps"]?.toIntOrNull() ?: 8, p["cfg"]?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 1.0,
+                    p["steps"]?.toIntOrNull() ?: 4, p["cfg"]?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 1.0,
                     if (p["sampler"] == "euler_a") "euler_ancestral" else LabGraph.desktop(n.value("sampler")), n.value("scheduler"), 1.0)
                 StudioType.DECODE -> array()
                 StudioType.SAVE -> array(n.value("prefix"))
+                else -> JSONArray(n.kind.defaults.keys.map{n.params[it]?:n.kind.defaults.getValue(it)})
             }
             val outputs = JSONArray()
             val type = n.kind.output
             if (type.isNotEmpty()) outputs.put(JSONObject().put("name", type).put("type", type).put("links", JSONArray()).put("slot_index", 0))
-            val o = JSONObject().put("id", n.id).put("type", n.kind.desktop).put("order", list.length()).put("mode", 0)
+            val o = JSONObject().put("id", n.id).put("type", n.kind.desktop).put("order", list.length()).put("mode", if (n.bypassed) 4 else 0)
                 .put("pos", array(n.x * 1.4, n.y * 1.4)).put("size", array((n.width*1.4).toInt(), (n.copy(collapsed=false).height * 1.4).toInt()))
-                .put("studioWidth",n.width).put("studioExtra",n.extra).put("studioBatch",p["batch"] ?: "1")
-                .put("flags", JSONObject().put("collapsed",n.collapsed)).put("properties", JSONObject().put("Node name for S&R", n.kind.desktop))
+                .put("studioGroup",n.group).put("studioTint",n.tint).put("studioWidth",n.width).put("studioExtra",n.extra).put("studioBatch",p["batch"] ?: "1").put("studioRescale",p["rescale"]?:"0").put("studioContinue",p["continuation"]?:"0.45")
+                .put("flags", JSONObject().put("collapsed",n.collapsed).put("pinned",n.pinned)).put("properties", JSONObject().put("Node name for S&R", n.kind.desktop))
                 .put("widgets_values", widgets).put("inputs", JSONArray()).put("outputs", outputs)
             list.put(o)
             byId[n.id] = o
@@ -294,16 +420,35 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
     }
 
     companion object {
+        val fourSettings=mapOf("steps" to "4","sampler" to "euler","scheduler" to "normal","cfg" to "1.25")
         val modes = listOf("fixed","increment","decrement","randomize")
         val samplers = LabGraph.samplers(listOf("euler", "euler_a", "heun"))
         val schedules = LabGraph.schedules(listOf("normal", "simple", "karras", "exponential"))
-        fun validAdapter(name: String) = name.length in 1..190 && name.endsWith(".safetensors", true) &&
+        fun validPart(key:String,name:String):Boolean = name.isNotBlank() && name==name.trim() &&
+            !name.startsWith(".") && name.length<=190 && name.none { it=='/' || it=='\\' || it==':' || it.isISOControl() } &&
+            when(key) { "model" -> name.endsWith(".gguf",true) || name.endsWith(".safetensors",true); "encoder" -> name.endsWith(".gguf",true); "vae" -> name.endsWith(".safetensors",true); else -> false }
+        fun validAdapter(name: String) = name==name.trim() && name.length in 1..190 && name.endsWith(".safetensors", true) &&
             name.none { it in "/\\,@:" || it.isISOControl() }
 
         fun validateField(k:String,v:String) {
             when(k) {
+                "builder" -> PromptSheet.read(v)
+                "text","phrase" -> require(v.length<=StudioPrompt.CHARACTERS){StudioPrompt.TOO_LONG}
+                "keepOriginal"->require(v in listOf("on","off"))
+                "device"->require(v in listOf("CPU","GPU test"))
+                "placement"->require(v in listOf("Left","Right","Top","Bottom","Center","Custom"))
+                "fillColor"->require(Regex("#[a-fA-F0-9]{6}").matches(v)){"Use a color like #14314A."}
+                "x","y"->require(v.toIntOrNull() in 0..99){"Use 0–99 percent."}
+                "regionWidth","regionHeight"->require(v.toIntOrNull() in 1..100){"Use 1–100 percent."}
+                "blend","preserve","edge","softness"->require(v.toDoubleOrNull()?.let{it in 0.0..1.0}==true){"Choose a value from zero to one."}
+                "radius" -> require(v in listOf("1","2","3"))
+                "influence" -> require(v.toDoubleOrNull()?.let{it in 0.0..1.5}==true){"Reference strength must be 0 to 1.5."}
+                "hands","feet","threshold","sharpen","rescale","confidence","padding" -> require(v.toDoubleOrNull()?.let{it in 0.0..1.0}==true){"$k must be 0 to 1."}
+                "overlap","feather" -> require(v.toIntOrNull() in 0..128){"Use 0 to 128 pixels."}
+                "denoise","continuation" -> require(v.toDoubleOrNull()?.let { it in .01..1.0 }==true) { "Denoise must be 0.01 to 1." }
                 "seed" -> require((v.toIntOrNull() ?: -1)>=0) { "Use seed 0 to 2147483647." }
                 "steps" -> require((v.toIntOrNull() ?: 0) in 1..50) { "Use 1 to 50 steps." }
+                "enabled" -> require(v=="on" || v=="off")
                 "cfg" -> require((v.toDoubleOrNull() ?: 0.0) in 1.0..15.0) { "Use CFG 1 to 15." }
                 "amount" -> require((v.toDoubleOrNull() ?: -1.0) in 0.0..1.0) { "Use a subtraction amount from 0 to 1." }
                 "strength" -> require((v.toDoubleOrNull() ?: 99.0) in -2.0..2.0) { "Use a strength from −2 to 2." }
@@ -332,15 +477,25 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             require(s.length <= 4_194_304) { "Workflow exceeds 4 MB." }
             val root = JSONObject(s)
             require(root.optJSONObject("extra")?.optString("workflow") != "wan-i2v") { "Studio supports image workflows only." }
-            if (root.optJSONObject("extra")?.optInt("pocketStudio") != 1) return starter(PocketComfy.read(s))
+            if (root.optJSONObject("extra")?.optInt("pocketStudio") != 1) return StudioDesktop.convert(root,s)
             val list = root.getJSONArray("nodes")
             require(list.length() <= 64)
             val items = List(list.length()) { i ->
                 val o = list.getJSONObject(i)
                 val type = StudioType.entries.single { it.desktop == o.getString("type") }
                 val a = o.getJSONArray("widgets_values")
+                fun loader(key:String,stock:String):Map<String,String> {
+                    val name=a.getString(0)
+                    if(name==stock) return type.defaults
+                    require(validPart(key,name)) { "Unknown $key selection. Choose a Studio MOSS file." }
+                    return mapOf(key to name)
+                }
                 val p = when (type) {
-                    StudioType.LORA -> mapOf("lora" to a.getString(0), "strength" to a.getDouble(1).toString())
+                    StudioType.MODEL -> loader("model",PocketComfy.UNET)
+                    StudioType.CLIP -> loader("encoder",PocketComfy.CLIP)
+                    StudioType.VAE -> loader("vae",PocketComfy.VAE)
+                    StudioType.LORA -> mapOf("lora" to a.getString(0), "strength" to a.getDouble(1).toString(),
+                        "enabled" to if(o.optInt("mode",0) in listOf(2,4)) "off" else "on")
                     StudioType.LAYOUT -> mapOf("layout" to a.getString(0))
                     StudioType.SUBTRACT -> mapOf("amount" to a.getString(0))
                     StudioType.TEXT -> mapOf("text" to a.getString(0))
@@ -349,15 +504,20 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                     StudioType.SAMPLE -> mapOf("seed" to a.getInt(0).toString(), "steps" to a.getInt(2).toString(),
                         "cfg" to a.getDouble(3).toString(), "sampler" to LabGraph.local(a.getString(4)).replace("euler_ancestral", "euler_a"),
                         "scheduler" to a.getString(5), "after" to a.optString(1,"fixed").takeIf { it in modes }.orEmpty().ifEmpty { "fixed" },
-                        "batch" to o.optString("studioBatch","1").also { require(it.toIntOrNull() in 1..5) })
-                    else -> type.defaults
+                        "batch" to o.optString("studioBatch","1").also { require(it.toIntOrNull() in 1..5) }, "rescale" to o.optString("studioRescale","0"),"continuation" to o.optString("studioContinue","0.45"))
+                    else -> type.defaults.keys.mapIndexed { j,key -> key to a.optString(j,type.defaults.getValue(key)).also { require(it.length<=131072) } }.toMap()
                 }
+                if(type==StudioType.ADVANCED)PromptSheet.read(p.getValue("builder"))
+                if(type==StudioType.REFERENCE)validateReference(p)
                 val pos = o.getJSONArray("pos")
                 fun coord(j: Int) = (pos.getDouble(j) / 1.4).toFloat().also { require(it in -50000f..50000f) }
                 StudioNode(o.getInt("id").also { require(it in 1..999999) }, type, coord(0), coord(1), p,
                     width=o.optDouble("studioWidth",260.0).toFloat().also { require(it in 260f..700f) },
                     extra=o.optDouble("studioExtra",0.0).toFloat().also { require(it in 0f..600f) },
-                    collapsed=o.optJSONObject("flags")?.optBoolean("collapsed")==true)
+                    group=o.optString("studioGroup","").take(40),tint=o.optInt("studioTint",0).coerceIn(0,4),
+                    collapsed=o.optJSONObject("flags")?.optBoolean("collapsed")==true,
+                    pinned=o.optJSONObject("flags")?.optBoolean("pinned")==true,
+                    skipped=o.optInt("mode",0)==4 && type.supportsSkip())
             }
             var graph = StudioGraph(items)
             require(graph.index.size == items.size)
@@ -369,7 +529,26 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 require(l.getInt(2) == 0)
                 graph = graph.connect(l.getInt(1), target.id, target.kind.inputs[l.getInt(4)].first)
             }
-            return graph
+            // Retain existing prompts, custom adapters and bypass state. Only change
+            // samplers downstream of an enabled legacy SFT adapter.
+            val old=graph.nodes.filter{it.kind==StudioType.LORA && it.value("lora")=="lora_latest.safetensors"}
+            if(old.isEmpty())return graph
+            val live=old.filter{!it.bypassed && it.value("strength").toDoubleOrNull()!=0.0}.map{it.id}.toSet()
+            fun usesOld(n:StudioNode):Boolean {
+                var part=graph.index[n.ins["model"]]
+                while(part!=null){
+                    if(part.id in live)return true
+                    part=graph.index[part.ins["model"]?:part.ins["in"]]
+                }
+                return false
+            }
+            return StudioGraph(graph.nodes.map{node->
+                when{
+                    node in old -> node.copy(params=node.params+mapOf("lora" to PocketComfy.SPEED,"strength" to if(node.value("strength").toDoubleOrNull()==0.0)"0" else "1.0"))
+                    node.kind==StudioType.SAMPLE && usesOld(node) -> node.copy(params=node.params+fourSettings)
+                    else -> node
+                }
+            })
         }
     }
 }

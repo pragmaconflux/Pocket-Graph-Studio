@@ -10,7 +10,7 @@ internal object PocketComfy {
     const val UNET = "moss_image_sft_int8_convrot.safetensors"
     const val CLIP = "qwen3.5_9b_w4a8_gptq.safetensors"
     const val VAE = "flux2-vae_small.safetensors"
-    const val SPEED = "lora_latest.safetensors"
+    const val SPEED = "moss_sft_4step_rank_64_lora.safetensors"
 
     data class Plan(val prompt: String, val width: Int = 512, val height: Int = 512, val seed: Int = 42)
 
@@ -24,7 +24,7 @@ internal object PocketComfy {
             require(model.substringAfterLast('/').substringAfterLast('\\').startsWith("moss_image_sft", true)) {
                 "Choose the ComfyUI MOSS-Image SFT text-to-image template."
             }
-            require(text.isNotBlank() && text.length <= 32768) { "Expected a text prompt." }
+            require(text.isNotBlank() && text.length <= StudioPrompt.CHARACTERS) { "Expected a text prompt." }
             require(w > 0 && h > 0) { "Invalid dimensions." }
             fun size(px: Int) = ((px.coerceIn(512, 2048) + 32) / 64) * 64
             // Zero asks the mobile engine for a fresh seed. Keep fixed desktop seeds fixed.
@@ -120,7 +120,7 @@ internal object PocketComfy {
         val neg = node("CLIPTextEncode", 435, 535, 110, array(""), "CONDITIONING")
         val latent = node("EmptyFlux2LatentImage", 435, 730, 115, array(p.width, p.height, 1), "LATENT")
         val sample = node("KSampler", 855, 135, 305,
-            array(p.seed, if (p.seed == 0) "randomize" else "fixed", 8, 1.0, "euler", "simple", 1.0), "LATENT")
+            array(p.seed, if (p.seed == 0) "randomize" else "fixed", 4, 1.25, "euler", "normal", 1.0), "LATENT")
         val decode = node("VAEDecode", 1275, 135, 75, array(), "IMAGE")
         val save = node("SaveImage", 1275, 305, 390, array("PocketGraph"))
         wire(model, lora, "model")

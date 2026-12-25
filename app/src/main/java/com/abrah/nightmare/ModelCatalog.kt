@@ -77,13 +77,8 @@ object ModelCatalog {
     /** ⭐ MOSS-Image's own LoRA, in its folder ([ModelSpec.ownLora]). */
     const val MOSS_LORA = "dmd8.safetensors"
 
-    /**
-     * ⭐ MOSS-Image SFT's own LoRA since GitHub #94: lodestones' `lora_latest`, at 1.0 ([ModelSpec.ownLora] is sent at full
-     * strength). The tester's prompt and seed, S25, 1024²: `lora.safetensors` at 1.0 gives the red skin they reported, this
-     * one natural skin at the same speed; its card's 0.7 stays red (the user's pick from the pictures, 2026-11-09, `docs/MOSS.md`).
-     * ⚠ A new NAME, because it is the SAME size as the old one: under the old name every phone would read as installed.
-     */
-    const val MOSS_SFT_LORA = "lora_latest.safetensors"
+    /** Studio uses the lvladikov SFT 60K adapter on its pinned four-step schedule. */
+    const val MOSS_SFT_LORA = "moss_sft_4step_rank_64_lora.safetensors"
 
     /** ⚠ The exact size of SFT's old LoRA, the one [reclaimObsolete] may delete. */
     private const val MOSS_OLD_LORA_BYTES = 1_189_176_800L
@@ -1753,7 +1748,7 @@ object ModelCatalog {
         // steps 50 s, 1024² 163 s. ⭐ v75 (8 Gen 3) ALPHA since 1.6.214: right on the S25 forced to v75, 512² 133 s; a real
         // 8 Gen 3 is owed (`docs/MOSS.md` §3b). Sizes read off the files 2026-10-17.
         dit(
-            "moss_image", "MOSS-Image SFT (8 steps)", Family.MOSS, KREA2, steps = 8,
+            "moss_image", "MOSS-Image SFT (4 steps)", Family.MOSS, KREA2, steps = 4,
             ownDitParts = true,
             minArch = DIT_GGML_MIN_ARCH,
             noFp16MinArch = DIT_V73_MIN_ARCH,
@@ -1765,7 +1760,7 @@ object ModelCatalog {
                 RemoteFile(HF + "realrebelai/MOSS-Image_GGUFs/resolve/main/MOSS-VAE.safetensors", "vae.safetensors", 249_521_372L),
                 RemoteFile(HF + "OpenMOSS-Team/MOSS-Image-Base/resolve/main/tokenizer/tokenizer.json", "tokenizer.json", 19_989_325L),
                 // ⚠ Pinned to the commit we tested: a file called "latest" on `main` can change under every phone, at this same size.
-                RemoteFile(HF + "lodestones/MOSS-Image-SFT-8-steps-dmd/resolve/f95df83b5e90ae91ea412434b3f9b7f1c8c6314f/lora_latest.safetensors", MOSS_SFT_LORA, MOSS_OLD_LORA_BYTES),
+                RemoteFile(HF + "lvladikov/MOSS-SFT-Distill-4step-LoRA/resolve/a4d7d0e0fdb301ff373ef5db0dc3a51294d6a18c/moss_sft_4step_rank_64_lora.safetensors", MOSS_SFT_LORA, 594_633_632L),
             ),
         ),
         // ⭐ MOSS-Image SFT at 4 STEPS (akhaliq's 4-step LoRA, Apache 2.0, on SFT's Q4_0; the idea from HexAnima's notes, which

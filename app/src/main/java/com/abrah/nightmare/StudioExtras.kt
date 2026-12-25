@@ -1,6 +1,21 @@
 package com.abrah.nightmare
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -78,21 +93,106 @@ internal fun ManageWorkflow(entry:String,vm:StudioEngine,close:()->Unit) {
     }) {Text(if(deleting) "Delete" else "Rename")} })
 }
 
+internal enum class NodeAction(val label:String,val pathData:String) {
+    LOCK("Lock","M5 10H19V21H5Z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3"),
+    UNLOCK("Unlock","M5 10H19V21H5Z M8 10V7a4 4 0 0 1 8 0 M12 14v3"),
+    COLLAPSE("Collapse","M6 4l6 6 6-6 M6 20l6-6 6 6"),
+    EXPAND("Expand","M6 9l6-6 6 6 M6 15l6 6 6-6"),
+    COPY("Copy","M9 9h12v12H9Z M5 15H3V3h12v2"),
+    DUPLICATE("Duplicate","M7 7h14v14H7Z M3 16V3h13 M11 14h6 M14 11v6"),
+    BYPASS("Bypass","M21 12a9 9 0 1 1 -18 0a9 9 0 1 1 18 0 M6 18L18 6"),
+    ENABLE("Enable","M21 12a9 9 0 1 1 -18 0a9 9 0 1 1 18 0 M8 12l3 3 5-6"),
+    RESET("Reset size","M3 10V4h6 M15 4h6v6 M21 14v6h-6 M9 20H3v-6"),
+    DELETE("Delete","M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7"),
+    CLOSE("Close","M6 6l12 12 M18 6L6 18")
+}
+
+internal fun StudioGraph.nodeActions(n:StudioNode):List<NodeAction> = buildList {
+    add(if(n.pinned)NodeAction.UNLOCK else NodeAction.LOCK)
+    add(if(n.collapsed)NodeAction.EXPAND else NodeAction.COLLAPSE)
+    add(NodeAction.COPY)
+    add(NodeAction.DUPLICATE)
+    if(canBypass(n))add(if(n.bypassed)NodeAction.ENABLE else NodeAction.BYPASS)
+    if(!n.pinned && (n.width!=260f || n.extra!=0f))add(NodeAction.RESET)
+    add(NodeAction.DELETE)
+}
+
+@Composable
+private fun ActionGlyph(action:NodeAction,tint:Color) {
+    val path=remember(action){PathParser().parsePathString(action.pathData).toPath()}
+    Canvas(Modifier.size(18.dp)) {
+        scale(size.width/24f,pivot=Offset.Zero){
+            drawPath(path,tint,style=Stroke(1.85f,cap=StrokeCap.Round,join=StrokeJoin.Round))
+        }
+    }
+}
+
 @Composable
 internal fun NodeActions(vm:StudioEngine,n:StudioNode,close:()->Unit) {
-    AlertDialog(onDismissRequest=close,title={Text("#${n.id}  ${n.title}")},text={
-        Column {
-            fun change(block:()->StudioGraph) {
-                try { vm.change(block()) } catch(e:Exception) {vm.notice=e.message}
-                close()
+    fun invokeAction(action:NodeAction) {
+        try {
+            when(action) {
+                NodeAction.LOCK,NodeAction.UNLOCK -> vm.change(vm.graph.pin(setOf(n.id),!n.pinned))
+                NodeAction.COPY -> { Lab.clip.clear(); Lab.clip.add(n) }
+                NodeAction.EXPAND,NodeAction.COLLAPSE -> vm.change(vm.graph.replace(n.copy(collapsed=!n.collapsed)))
+                NodeAction.BYPASS,NodeAction.ENABLE -> vm.change(vm.graph.toggleBypass(n.id))
+                NodeAction.DUPLICATE -> vm.change(vm.graph.duplicate(n.id))
+                NodeAction.RESET -> vm.change(vm.graph.replace(n.copy(width=260f,extra=0f)))
+                NodeAction.DELETE -> vm.change(vm.graph.remove(n.id))
+                NodeAction.CLOSE -> Unit
             }
-            TextButton(onClick={Lab.clip.clear();Lab.clip.add(n);close()}) {Text("Copy")}
-            TextButton(onClick={change {vm.graph.replace(n.copy(collapsed=!n.collapsed))}}) { Text(if(n.collapsed) "Expand" else "Collapse") }
-            TextButton(onClick={change {vm.graph.duplicate(n.id)}}) { Text("Duplicate") }
-            TextButton(onClick={change {vm.graph.replace(n.copy(width=260f,extra=0f))}}) { Text("Reset size") }
-            TextButton(onClick={change {vm.graph.remove(n.id)}}) { Text("Delete",color=MaterialTheme.colorScheme.error) }
+        } catch(e:Exception) {vm.notice=e.message}
+        close()
+    }
+    val actions=vm.graph.nodeActions(n)
+    val colors=MaterialTheme.colorScheme
+    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.padding(horizontal=12.dp,vertical=8.dp).widthIn(max=296.dp).fillMaxWidth(),
+            shape=RoundedCornerShape(16.dp),color=colors.surfaceContainerHigh,contentColor=colors.onSurface) {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(start=16.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.size(8.dp).background(Color(StudioCanvas.color(n.kind.output)),CircleShape))
+                    Spacer(Modifier.width(9.dp))
+                    Text(n.title,Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=16.sp,
+                        lineHeight=20.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                    Text("#"+n.id,Modifier.padding(start=6.dp),color=colors.onSurfaceVariant,fontSize=12.sp)
+                    IconButton(onClick=close,modifier=Modifier.semantics{contentDescription="Close node menu"}){
+                        ActionGlyph(NodeAction.CLOSE,colors.onSurfaceVariant)
+                    }
+                }
+                HorizontalDivider(color=colors.outlineVariant.copy(alpha=.65f))
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f,fill=false)){
+                    val columns=if(maxWidth.value/LocalDensity.current.fontScale>=256f)2 else 1
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=4.dp,vertical=3.dp)){
+                        for(row in actions.chunked(columns)){
+                            if(NodeAction.DELETE in row)
+                                HorizontalDivider(Modifier.padding(horizontal=10.dp),color=colors.outlineVariant.copy(alpha=.5f))
+                            Row(Modifier.fillMaxWidth()){
+                                for(action in row){
+                                    val danger=action==NodeAction.DELETE
+                                    val hint=when(action){
+                                        NodeAction.LOCK,NodeAction.UNLOCK -> action.label+" position"
+                                        NodeAction.BYPASS,NodeAction.ENABLE -> if(n.kind==StudioType.LORA)action.label+" LoRA" else action.label
+                                        else -> action.label
+                                    }
+                                    Row(Modifier.weight(1f).heightIn(min=48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(role=Role.Button,onClickLabel=hint){invokeAction(action)}
+                                        .padding(horizontal=12.dp,vertical=6.dp),
+                                        verticalAlignment=Alignment.CenterVertically){
+                                        ActionGlyph(action,if(danger)colors.error else colors.primary)
+                                        Spacer(Modifier.width(9.dp))
+                                        Text(action.label,color=if(danger)colors.error else colors.onSurface,
+                                            fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.Medium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
-    },confirmButton={TextButton(onClick=close) { Text("Close") }})
+    }
 }
 
 @Composable

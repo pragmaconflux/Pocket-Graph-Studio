@@ -15,7 +15,7 @@ class CheckStudio {
         var n = g.getIndex().get(id);
         var p = new LinkedHashMap<>(n.getParams());
         p.put(key,value);
-        return g.replace(n.copy(id,n.getKind(),n.getX(),n.getY(),p,n.getIns(),n.getWidth(),n.getExtra(),n.getCollapsed()));
+        return g.replace(n.copy(id,n.getKind(),n.getX(),n.getY(),p,n.getIns(),n.getWidth(),n.getExtra(),n.getCollapsed(),n.getGroup(),n.getTint()));
     }
     public static void main(String[] args) throws Exception {
         var startup=StudioStartup.INSTANCE;
@@ -47,8 +47,8 @@ class CheckStudio {
         String prompt = "a red fox sitting in a snowy pine forest at dawn, soft light, photograph";
         var g = c.starter(new PocketComfy.Plan(prompt,512,512,42));
         var plan = g.compile();
-        check(plan.getPositive().equals(prompt) && plan.getSpeed()==1.0 && plan.getSteps()==8
-                && plan.getCfg()==1.0 && plan.getSeed()==42 && plan.getScheduler().equals("euler"),"Preset changed");
+        check(plan.getPositive().equals(prompt) && plan.getSpeed()==1.0 && plan.getSteps()==4
+                && plan.getCfg()==1.25 && plan.getSeed()==42 && plan.getScheduler().equals("euler"),"Preset changed");
         String json = new JSONObject(g.json()).toString(2);
         var copy = c.read(json);
         check(copy.compile().equals(plan) && copy.getNodes().size()==10, "Round trip");
@@ -70,6 +70,47 @@ class CheckStudio {
         var chain = set(g.add(StudioType.LORA,0,1200),11,"lora","style.safetensors")
             .connect(4,11,"model").connect(11,8,"model");
         check(c.read(chain.json()).compile().getAdapters().size()==1,"Additional LoRA");
+        var inserted=g.insertLora(0,0);
+        check(inserted.compile().equals(plan),"Cancelled insert changed render");
+        check(inserted.getIndex().get(8).getIns().get("model")==11,"Insert before sampler");
+        var custom=set(set(set(inserted,11,"lora","Snapshot-Photo-v15.safetensors"),11,"strength","0.5"),11,"enabled","on");
+        var enabled=c.read(custom.json()).compile();
+        check(enabled.getSpeed()==1.0 && enabled.getAdapters().size()==1 &&
+            enabled.getAdapters().get(0).getSecond()==0.5,"Independent speed and style");
+        var disabled=c.read(set(custom,11,"enabled","off").json());
+        check(disabled.compile().equals(plan) && disabled.getIndex().get(11).value("strength").equals("0.5"),"Bypass lost settings");
+        check(custom.remove(11).compile().equals(plan),"Delete broke chain");
+        var bypass=set(custom,4,"enabled","off");
+        check(bypass.compile().getSpeed()==0 && bypass.compile().getAdapters().size()==1,"Speed bypass");
+        reject(()->set(inserted,11,"enabled","on").compile());
+        var many=set(set(set(custom.insertLora(0,0),12,"lora","style2.safetensors"),12,"strength","-0.35"),12,"enabled","on");
+        var ordered=c.read(many.json()).compile().getAdapters();
+        check(ordered.size()==2 && ordered.get(0).getSecond()==0.5 && ordered.get(1).getSecond()==-0.35,"LoRA order or strength");
+        var alt=set(set(set(bypass,1,"model","MOSS-Image-Base-Q4_0.gguf"),2,"encoder","Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf"),3,"vae","alternate.safetensors");
+        check(c.read(alt.json()).compile().getParts().size()==3 && alt.compile().equals(c.read(alt.json()).compile()),"Model choices round trip");
+        reject(()->set(alt,4,"enabled","on").compile());
+        reject(()->set(alt,1,"model","../bad.gguf").compile());
+        reject(()->set(alt,3,"vae","../bad.safetensors").compile());
+        var twoEncoders=alt.add(StudioType.CLIP,0,1500).connect(12,6,"clip");
+        reject(()->twoEncoders.compile());
+        if(args.length>=5) {
+            var w=new StudioWeights(Files.readString(Path.of("app/src/main/assets/studio-moss-shapes.json")));
+            var root=Path.of(args[3]);
+            var stock=root.resolve("MOSS-S24-4step");
+            var speed=stock.resolve("moss_sft_4step_rank_64_lora.safetensors").toFile();
+            var style=root.resolve("Studio-Models/LoRAs/Snapshot-Photo-v15.safetensors").toFile();
+            var v=stock.resolve("vae.safetensors").toFile();
+            check(w.lora(speed)==252 && w.lora(style)==269,"Real LoRA projection count");
+            w.vae(v);
+            reject(()->w.lora(v));
+            reject(()->w.vae(style));
+            var test=set(set(set(custom,4,"strength","0.7"),5,"text",
+                    "photo. A red fox looking over its shoulder next to a blue camping tent in a snowy pine forest, early morning light."),10,"prefix","Snapshot").arrange();
+            var path=Path.of(args[4]);
+            Files.writeString(path,new JSONObject(test.json()).toString(2));
+            check(c.read(Files.readString(path)).compile().equals(test.compile()),"Snapshot workflow");
+            System.out.println("Passed stock + alternate adapters, VAE, component selection, graph ordering and bypass.");
+        }
         var large = set(set(g,7,"width","1024"),7,"height","1024");
         check(c.read(large.json()).compile().getWidth()==1024,"Resolution");
         check(c.read(Files.readString(Path.of(args[0]))).compile().getWidth()==1024, "Official template conversion");
@@ -100,7 +141,7 @@ class CheckStudio {
             check(legacy.compile().equals(legacy.upgradeLayout().compile()),"Legacy data lost");
             check(legacy.upgradeLayout().getIndex().get(2).getY()==0,"Legacy layout not upgraded");
             var n=legacy.getIndex().get(1);
-            var moved=legacy.replace(n.copy(1,n.getKind(),23,47,n.getParams(),n.getIns(),260f,0f,false));
+            var moved=legacy.replace(n.copy(1,n.getKind(),23,47,n.getParams(),n.getIns(),260f,0f,false,n.getGroup(),n.getTint()));
             check(moved.upgradeLayout().equals(moved),"Manual layout changed");
         }
         var huge=set(set(g,7,"width","2048"),7,"height","2048");
@@ -115,7 +156,7 @@ class CheckStudio {
         check(set(three,8,"after","randomize").batch().getSecond().compile().getSeed()>0,"Random");
         check(set(three,8,"seed","2147483647").batch().getFirst().get(1).compile().getSeed()==1,"Wrap");
         var node=g.getIndex().get(8);
-        var resized=g.replace(node.copy(8,node.getKind(),node.getX(),node.getY(),node.getParams(),node.getIns(),340f,75f,true));
+        var resized=g.replace(node.copy(8,node.getKind(),node.getX(),node.getY(),node.getParams(),node.getIns(),340f,75f,true,node.getGroup(),node.getTint()));
         var restored=c.read(resized.json()).getIndex().get(8);
         check(restored.getCollapsed() && restored.getWidth()==340f && restored.getExtra()==75f && restored.getHeight()==36f,"Node geometry");
         check(g.duplicate(4).getNodes().size()==11 && g.duplicate(4).compile().equals(plan),"Duplicate");
@@ -154,16 +195,17 @@ class CheckStudio {
         Files.delete(draft);
         Files.delete(backup);
         System.out.println("Passed draft recovery, 0.3.1 layout migration, seed modes, 2048 settings, PNG privacy tests.");
-        var exp = set(g,6,"text","snow").addSubtraction();
+        var exp = set(set(g,8,"cfg","1"),6,"text","snow").addSubtraction();
         var mixed = exp.compile();
         check(mixed.getSubtraction()==.15 && mixed.getNegative().equals("snow") &&
             mixed.getPositive().equals(prompt) && mixed.getCfg()==1.0,"Wrong subtraction inputs");
         check(c.read(exp.json()).compile().equals(mixed),"Subtraction JSON round trip");
         check(exp.arrange().compile().equals(mixed),"Arrange subtraction");
-        check(exp.remove(11).compile().equals(set(g,6,"text","snow").compile()),"Bypass on deletion");
+        check(exp.remove(11).compile().equals(set(set(g,8,"cfg","1"),6,"text","snow").compile()),"Bypass on deletion");
         check(g.addSubtraction().compile().equals(plan),"Empty negative must bypass subtraction");
         check(set(exp,11,"amount","0").compile().getSubtraction()==0,"Explicit zero must bypass");
-        reject(()->set(exp,8,"cfg","2").compile());
+        var high=set(exp,8,"cfg","2").compile();
+        check(high.getSubtraction()==0 && high.getNegative().equals("snow"),"CFG negatives");
         reject(()->set(exp,11,"amount","NaN").compile());
         reject(()->set(exp,11,"amount","1.1").compile());
         reject(()->exp.connect(5,8,"negative").compile());
@@ -173,7 +215,7 @@ class CheckStudio {
         check(c.read(positioned.json()).compile().equals(positioned.compile()),"Layout round trip");
         check(positioned.remove(12).compile().equals(exp.compile()),"Layout bypass");
         check(g.addLayout().addSubtraction().compile().equals(plan),"Reverse insertion order");
-        var dpm=set(g,8,"sampler","dpm++2m_sde");
+        var dpm=set(set(g,4,"enabled","off"),8,"sampler","dpm++2m_sde");
         check(dpm.json().contains("dpmpp_2m_sde") && c.read(dpm.json()).compile().equals(dpm.compile()),"Sampler alias");
         var lib = new StudioLibrary(dir.toFile());
         var legacy=new JSONObject(json);
@@ -199,7 +241,7 @@ class CheckStudio {
         lib.delete("Moved");
         check(lib.names().isEmpty(),"Delete");
         Files.delete(dir);
-        System.out.println("Studio 0.3.9 checks passed: arrangement, fields, validation and named saves.");
+        System.out.println("Studio checks passed: arrangement, fields, validation and named saves.");
         Files.writeString(Path.of(args[1]),json+System.lineSeparator());
         System.out.println("Studio checks passed: 10 nodes, 10 wires, model routing, LoRA weights, stacking, bypass, invalid graphs, template import, positions, JSON round trip.");
     }

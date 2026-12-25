@@ -22,7 +22,7 @@ import org.json.*;
 // remains private for legacy installs. No storage path is derived from a URI.
 final class LabShared {
  static final String ID="moss_image", PREF="studio_moss_share_035", TREE="tree";
- static final String[] NAMES={"dit.gguf","llm.gguf","vae.safetensors","tokenizer.json","lora_latest.safetensors"};
+ static final String[] NAMES={"dit.gguf","llm.gguf","vae.safetensors","tokenizer.json","moss_sft_4step_rank_64_lora.safetensors"};
  static final AtomicBoolean working=new AtomicBoolean();
  static volatile Session active;
  private static final ThreadLocal<Session> testing=new ThreadLocal<>();
@@ -50,18 +50,20 @@ final class LabShared {
   volatile boolean direct;
   final ParcelFileDescriptor[] files=new ParcelFileDescriptor[NAMES.length];
   final String[] stamps=new String[NAMES.length];
-  Session(Context c) throws IOException {
-   dir=new File(c.getNoBackupFilesDir(),"studio-shared/moss_image");
+  Session(Context c) throws IOException { this(c,new File(c.getNoBackupFilesDir(),"studio-shared/moss_image")); }
+  Session(Context c,File directory) throws IOException {
+   dir=directory;
    if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot prepare shared model links.");
    tokenizer=StudioTokenizer.inModel(dir);
    bridge=new File(c.getApplicationInfo().nativeLibraryDir,"liblabmoss.so").getAbsolutePath();
   }
   File file(int i){return new File(dir,NAMES[i]);}
-  String info(int i) throws Exception {
+  StudioFileCheck.Stamp snapshot(int i) throws Exception {
    StructStat st=Os.fstat(files[i].getFileDescriptor());
    if(!OsConstants.S_ISREG(st.st_mode))throw new IOException("Choose local internal storage. "+NAMES[i]+" is not a regular file.");
-   return st.st_dev+":"+st.st_ino+":"+st.st_size+":"+st.st_mtime+":"+st.st_ctime;
+   return new StudioFileCheck.Stamp(st.st_dev,st.st_ino,st.st_size,st.st_mtime,st.st_ctime);
   }
+  String info(int i) throws Exception { return snapshot(i).key(); }
   void check() throws Exception {
    if(tokenizerBytes<=0 || !tokenizer.isFile() || !tokenizer.canRead() || tokenizer.length()!=tokenizerBytes ||
       java.nio.file.Files.isSymbolicLink(tokenizer.toPath()))
@@ -91,7 +93,7 @@ final class LabShared {
     map.put(name,DocumentsContract.buildDocumentUriUsingTree(tree,rows.getString(1)));
    }
   }
-  for(String name:NAMES)if(!map.containsKey(name))throw new IOException("Choose MOSS-S24. Missing "+name);
+  for(String name:NAMES)if(!map.containsKey(name))throw new IOException("Add the new file to MOSS-S24 and reselect the folder. Missing "+name);
   return map;
  }
  static JSONObject manifest(Context c)throws Exception{
@@ -140,6 +142,7 @@ final class LabShared {
    next=new Session(c);
    SharedPreferences.Editor update=prefs.edit().putString(TREE,tree.toString());
 
+   int refreshed=0;
    for(int i=0;i<NAMES.length;i++){
     checkCancel(job);
     String name=NAMES[i];Uri doc=docs.get(name);
@@ -150,21 +153,32 @@ final class LabShared {
     ParcelFileDescriptor fd=resolver.openFileDescriptor(doc,"r");
     if(fd==null)throw new IOException("Cannot open "+name);
     next.files[i]=fd;
-    if(fd.getStatSize()!=length)throw new IOException("Wrong size for "+name+". Choose the original MOSS-S24 pack.");
-    next.stamps[i]=next.info(i);
-    String key=doc.toString()+"|"+next.stamps[i]+"|"+spec.getString("sha256");
-    if(!restore||!tree.toString().equals(prior)||!key.equals(prefs.getString(name,null))){
+    final Session session=next;
+    final int index=i;
+    final ParcelFileDescriptor handle=fd;
+    StudioFileCheck.Stamp start=next.snapshot(i);
+    String expected=spec.getString("sha256");
+    String prefix=doc.toString()+"|";
+    String key=prefix+start.key()+"|"+expected;
+    if(!restore||!tree.toString().equals(prior)||!key.equals(prefs.getString(name,null))||start.size!=length){
      final long base=done, amount=total;
-     byte[] digest=StudioVerifier.verify(c,fd,length,off->{
+     StudioFileCheck.Stamp verified=StudioFileCheck.verify(name,length,expected,start,retry->{
         checkCancel(job);
-        float fraction=(float)(base+off)/amount;
-        report.show("Checking "+name+" • "+(int)(fraction*100)+"%",fraction);
-     });
-     Os.lseek(fd.getFileDescriptor(),0,OsConstants.SEEK_SET);
-     if(!next.stamps[i].equals(next.info(i)))throw new IOException("File changed while reading "+name);
-     StringBuilder hex=new StringBuilder();
-     for(byte value:digest)hex.append(String.format(Locale.ROOT,"%02x",value&255));
-     if(!hex.toString().equalsIgnoreCase(spec.getString("sha256")))throw new IOException("Verification failed for "+name+". Original files unchanged.");
+        Os.lseek(handle.getFileDescriptor(),0,OsConstants.SEEK_SET);
+        String action=retry?"Rechecking ":"Checking ";
+        report.show(action+name+"…",(float)base/amount);
+        return StudioVerifier.verify(c,handle,length,off->{
+            checkCancel(job);
+            float fraction=(float)(base+off)/amount;
+            report.show(action+name+" • "+(int)(fraction*100)+"%",fraction);
+        });
+     },()->session.snapshot(index));
+     Os.lseek(handle.getFileDescriptor(),0,OsConstants.SEEK_SET);
+     if(!verified.key().equals(start.key()))refreshed++;
+     next.stamps[i]=verified.key();
+     key=prefix+next.stamps[i]+"|"+expected;
+    }else{
+     next.stamps[i]=start.key();
     }
     if(name.equals("tokenizer.json")){
      report.show("Preparing local tokenizer…",(float)(done+length)/total);
@@ -210,12 +224,12 @@ final class LabShared {
    if(!tree.toString().equals(prior))releaseRead(c,prior,owned);
    SelectedModel.INSTANCE.set(c,ID);
    ModelCatalog.INSTANCE.refreshInstalled(c);
-   prefs.edit().putString("diagnostic",next.direct?"Shared pack verified via Android handles + model-directory tokenizer":"Shared pack verified via links + model-directory tokenizer").apply();
+   prefs.edit().putString("diagnostic",(next.direct?"Shared pack verified via Android handles + model-directory tokenizer":"Shared pack verified via links + model-directory tokenizer")+" · refreshed timestamps "+refreshed).apply();
    report.show("Shared MOSS-S24 ready",1f);
   }catch(java.util.concurrent.CancellationException cancelled){
    throw cancelled;
   }catch(Exception|LinkageError|OutOfMemoryError problem){
-   String detail=problem instanceof BridgeFailure ? " "+problem.getMessage() : "";
+   String detail=problem instanceof BridgeFailure || problem instanceof StudioFileCheck.Failure ? " "+problem.getMessage() : "";
    prefs.edit().putString("diagnostic","Stopped at "+stage+" "+problem.getClass().getSimpleName()+detail).apply();
    throw new IOException("Stopped at "+stage+" ("+problem.getClass().getSimpleName()+"). "+problem.getMessage(),problem);
   }finally{
@@ -245,8 +259,59 @@ final class LabShared {
   catch(java.util.concurrent.CancellationException e){throw e;}
   catch(Exception ex){throw new IOException("Shared MOSS unavailable. Select MOSS-S24 again. "+ex.getMessage(),ex);}
  }
+ // Only the rendering thread creates this view, with the backend stopped.
+ // Never replace original pack files, descriptors, grants, or verification stamps.
+ private static volatile Session selection;
+ static File launchDir(String model,File stock) {
+  Session chosen=selection;
+  return ID.equals(model) && chosen!=null ? chosen.dir : stock;
+ }
+ static void clearSelection() {
+  Session old=selection;
+  selection=null;
+  if(old!=null){
+   old.close();
+   try{java.nio.file.Files.deleteIfExists(old.tokenizer.toPath());}catch(IOException ignored){}
+  }
+ }
+ static void select(Context c,File stock,Map<String,File> overrides)throws Exception {
+  if(selection!=null)throw new IOException("A model selection is already active.");
+  Session shared=active;
+  if(shared!=null)shared.check();
+  Session view=new Session(c,new File(c.getNoBackupFilesDir(),"studio-selected/moss_image"));
+  try{
+   for(int i=0;i<NAMES.length;i++){
+    File dest=view.file(i);
+    // Only unlink the five fixed names in this internal, transient directory.
+    java.nio.file.Files.deleteIfExists(dest.toPath());
+    if(dest.equals(view.tokenizer)){
+     File original=shared==null?new File(stock,NAMES[i]):shared.tokenizer;
+     JSONObject spec=manifest(c).getJSONObject(NAMES[i]);
+     view.tokenizerBytes=spec.getLong("bytes");
+     // Android may deny hard links. Give the host and the bridge the same verified file.
+     StudioTokenizer.stageSelection(original,dest,view.tokenizerBytes,spec.getString("sha256"));
+     view.files[i]=ParcelFileDescriptor.open(dest,ParcelFileDescriptor.MODE_READ_ONLY);
+    } else {
+     File chosen=overrides.get(NAMES[i]);
+     if(chosen!=null || shared==null) {
+      view.files[i]=chosen!=null ? StudioFiles.openWeight(c,chosen) : ParcelFileDescriptor.open(new File(stock,NAMES[i]),ParcelFileDescriptor.MODE_READ_ONLY);
+     } else view.files[i]=ParcelFileDescriptor.dup(shared.files[i].getFileDescriptor());
+     Os.symlink("/proc/self/fd/"+view.files[i].getFd(),dest.getAbsolutePath());
+    }
+    view.stamps[i]=view.info(i);
+   }
+   view.check();
+   selection=view;
+  }finally{
+   if(selection!=view){
+    view.close();
+    try{java.nio.file.Files.deleteIfExists(view.tokenizer.toPath());}catch(IOException ignored){}
+   }
+  }
+ }
  static java.lang.Process startShared(ProcessBuilder pb,String model)throws Exception{
-  Session s=active;
+  Session s=selection;
+  if(s==null)s=active;
   if(!ID.equals(model)||s==null)return pb.start();
   s.check();
   return launch(pb,s);

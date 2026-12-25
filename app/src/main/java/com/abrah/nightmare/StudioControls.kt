@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
@@ -34,7 +35,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
     fun close() { section = "" }
     fun dialog(name: String) { close(); popup = name }
     Box {
-        TextButton(onClick={section="Menu"},contentPadding=PaddingValues(8.dp)) { Text("☰  Menu") }
+        IconButton(onClick={section="Menu"},modifier=Modifier.semantics{contentDescription="Menu"}) { Text("☰",fontSize=22.sp) }
         DropdownMenu(expanded=section.isNotEmpty(),onDismissRequest={close()}, modifier=Modifier.widthIn(min=232.dp)) {
             @Composable fun item(label: String, enabled: Boolean = true, action: () -> Unit) {
                 DropdownMenuItem(text={Text(label)}, enabled=enabled,onClick={close();action()})
@@ -45,7 +46,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
             }
             when(section) {
                 "Menu" -> {
-                    for (name in listOf("Workflow","Edit","View","Models","Help")) {
+                    for (name in listOf("Workflow","Edit","View","Models","Generate","Help")) {
                         DropdownMenuItem(text={Text(name)}, trailingIcon={Text("›",fontSize=20.sp)}, onClick={section=name})
                     }
                     HorizontalDivider()
@@ -53,6 +54,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                     item("Export logs…", action=logs)
                 }
                 "Workflow" -> {
+                    item("New tab") { vm.switchTab(if(vm.tabs.isEmpty())1 else vm.tabs.size) }
                     item("New MOSS workflow") { vm.change(StudioGraph.starter()); vm.reset++ }
                     item("Recent workflows…") { dialog("Recent workflows") }
                     item("Open workflow…") { dialog("Open workflow") }
@@ -67,13 +69,28 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                     item("Undo", vm.canUndo) { vm.undo() }
                     item("Redo",vm.canRedo) { vm.redo() }
                     item("Add node…", action=add)
-                    item("Arrange nodes") { vm.change(vm.graph.arrange()); vm.reset++ }
+                    item(if(vm.snapNodes)"Snap to grid · On" else "Snap to grid · Off"){vm.toggleNodeSnap()}
+                    item(if(vm.snapSizes)"Snap to node sizes · On" else "Snap to node sizes · Off"){vm.toggleSizeSnap()}
+                    item("Box select") {vm.selectMode=true;vm.selectedIds=emptySet()}
+                    item("Lock all nodes", vm.graph.nodes.any{!it.pinned}){vm.change(vm.graph.pin(vm.graph.index.keys,true))}
+                    item("Unlock all nodes", vm.graph.nodes.any{it.pinned}){vm.change(vm.graph.pin(vm.graph.index.keys,false))}
+                    item("Arrange nodes",vm.graph.nodes.any{!it.pinned}) { vm.change(vm.graph.arrange()); vm.reset++ }
                 }
                 "View" -> {
+                    item("Count workflow tokens",!vm.busy){vm.checkPrompt()}
+                    item(if(vm.live)"Live previews · On" else "Live previews · Off"){vm.toggleLive()}
+                    item("Canvas appearance") {vm.panel="Appearance"}
                     item("Fit all nodes", action=fit)
                     item("Last result", vm.preview != null, result)
                 }
+                "Generate" -> {
+                    item("Queue") {vm.panel="Queue"}
+                    item("Test grid & benchmarks") {vm.panel="Test grid"}
+                    item("Gallery & compare") {vm.panel="Gallery"}
+
+                }
                 "Models" -> {
+                    item("Manage models") {vm.panel="Models"}
                     val idle = !LabEdit.running && !vm.busy && !vm.importing && !vm.releasing
                     item(if (LabShared.active!=null) "Shared MOSS-S24 · read only…" else "MOSS storage…",idle,storage)
                     item("Unload model",idle) { vm.release(false) }
@@ -85,9 +102,9 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                 "Help" -> {
                     item("Keyboard and mouse") { vm.notice=StudioKeys.guide }
                     item("Canvas controls") {
-                        vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nThe draft saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
+                        vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Edit → Snap to node sizes matches other nodes. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nThe draft saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
                     }
-                    item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
+                    item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT / Base · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
                 }
             }
         }
@@ -156,6 +173,19 @@ internal fun RenderProgress(vm: StudioEngine) {
 
 internal data class StudioField(val id:Int, val key:String, val x:Float, val y:Float)
 internal fun fieldOptions(k: String, vm: StudioEngine): List<String> = when(k) {
+    "device" -> listOf("CPU","GPU test")
+    "placement" -> listOf("Left","Right","Top","Bottom","Center","Custom")
+    "keepOriginal" -> listOf("off","on")
+    "scale" -> listOf("1","1.5","2","3","4")
+    "tile" -> listOf("512","768","1024")
+    "filter" -> listOf("Neural","Real-ESRGAN","Smooth","Pixel")
+    "upscaler" -> listOf("Real-ESRGAN","Neural")
+    "radius" -> listOf("1","2","3")
+    "invert" -> listOf("off","on")
+    "fill" -> listOf("Mirror","Edge")
+    "target" -> listOf("Largest","Highest confidence","Leftmost","Rightmost","All")
+    "side" -> listOf("All","Left","Right","Top","Bottom","Horizontal","Vertical","Top left","Top right","Bottom left","Bottom right")
+    "detect" -> detailModes
     "after" -> StudioGraph.modes
     "batch" -> (1..5).map { it.toString() }
     "width","height" -> (512..2048 step 64).map { it.toString() }
@@ -171,8 +201,8 @@ internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, cl
     val key = hit.key
     val options = remember(hit) { fieldOptions(key,vm) }
     val old = node.value(key)
-    val numeric = key in listOf("seed","steps","cfg","strength","amount")
-    val prompt = key == "text"
+    val numeric = key in listOf("seed","steps","cfg","strength","amount","denoise","hands","feet","pixels","rescale","confidence","padding","overlap","feather","continuation")
+    val prompt = key == "text" || key=="phrase"
     var value by rememberSaveable(stateSaver=TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(old, if (numeric) TextRange(0,old.length) else TextRange(old.length)))
     }
@@ -190,7 +220,7 @@ internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, cl
     Surface(Modifier.layout { measurable, constraints ->
         val margin = 6.dp.roundToPx()
         val card = measurable.measure(constraints.copy(minWidth=0,minHeight=0,
-            maxWidth=minOf(328.dp.roundToPx(),(constraints.maxWidth-2*margin).coerceAtLeast(0)),
+            maxWidth=minOf((if(prompt)600.dp else 328.dp).roundToPx(),(constraints.maxWidth-2*margin).coerceAtLeast(0)),
             maxHeight=(constraints.maxHeight-2*margin).coerceAtLeast(0)))
         layout(constraints.maxWidth,constraints.maxHeight) {
             val x = (hit.x.toInt()-card.width/2).coerceIn(margin,maxOf(margin,constraints.maxWidth-card.width-margin))
@@ -209,15 +239,19 @@ internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, cl
                 }
             } else {
                 val focus = remember { FocusRequester() }
-                OutlinedTextField(value,{ if (it.text.length<=32768) { value=it;error=null } },
+                OutlinedTextField(value,{
+                    if(it.text.length<=(if(prompt)StudioPrompt.CHARACTERS else 32768)){value=it;error=null}
+                    else error=if(prompt)StudioPrompt.TOO_LONG else "Value too long."
+                },
                     modifier=Modifier.fillMaxWidth().focusRequester(focus), singleLine=!prompt,
-                    minLines=if(prompt) 3 else 1,maxLines=if(prompt) 6 else 1,
+                    minLines=if(prompt) 5 else 1,maxLines=if(prompt) 12 else 1,
                     keyboardOptions=KeyboardOptions(keyboardType=when(key) {
                         "steps","seed" -> KeyboardType.Number
-                        "cfg","amount" -> KeyboardType.Decimal
+                        "cfg","amount","denoise","hands","feet" -> KeyboardType.Decimal
                         else -> KeyboardType.Text
                     },imeAction=if(prompt) ImeAction.Default else ImeAction.Done),
                     keyboardActions=KeyboardActions(onDone={apply(value.text)}),isError=error!=null)
+                if(prompt)PromptMeter(value.text,vm)
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 error?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=13.sp) }
             }

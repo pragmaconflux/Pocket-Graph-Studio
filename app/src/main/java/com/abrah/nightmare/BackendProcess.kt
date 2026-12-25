@@ -394,7 +394,7 @@ object BackendProcess {
         val key = launchedKey ?: return null
         val ctx = appContext ?: return null
         val spec = ModelCatalog.byId(key.model) ?: return null
-        return spec.ownLoraFile(spec.dir(ctx))?.absolutePath
+        return spec.ownLoraFile(LabShared.launchDir(key.model,spec.dir(ctx)))?.absolutePath
     }
 
     /** ⭐ The running DiT model's weights file ([LoraKohya.ditFileOf]), or null when none is up. */
@@ -999,7 +999,7 @@ object BackendProcess {
 
                 // ⭐ The model's own resolution ([ModelSpec.dir]) — Local Dream's folder when the
                 // files are there and not here ([LocalDreamModels]).
-                val model = ModelCatalog.byId(modelId)?.dir(context) ?: File(modelsDir(context), modelId)
+                val model = LabShared.launchDir(modelId, ModelCatalog.byId(modelId)?.dir(context) ?: File(modelsDir(context), modelId))
                 // ⚠ Only an ordinary launch needs a model directory. An
                 // upscale-only server has none by definition.
                 if (!upscalerOnly && !model.isDirectory) {
@@ -1220,6 +1220,8 @@ object BackendProcess {
                     if (!upscalerOnly) spec?.partsDirs(context, model)?.takeIf { it.isNotEmpty() }?.let { d -> add("--wan_parts"); add(d.joinToString(":") { it.absolutePath }) }
                 }
                 val env = buildMap {
+                    put("PG_STUDIO_DIR", File(context.cacheDir,"studio-native").absolutePath)
+                    if(StudioNative.kQuant)put("PG_K_CPU","1")
                     subtract?.let {
                         put("PG_SUBTRACT", it.amount.toString())
                         put("PG_SUBTRACT_ACK", it.ack.absolutePath)
@@ -1750,6 +1752,7 @@ object BackendProcess {
                 DeviceProbe.recordHmxI8SelfTest(ctx, "HMX int8 self-test NOT RUN (the engine ran fp16 HMX: ${kv.second})")
             ) hmxFailedThisLaunch = true
         }
+        StudioMetrics.native(line)
         RunFacts.backendLine(line)
         synchronized(output) {
             output.addFirst(line)

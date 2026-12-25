@@ -4,7 +4,6 @@ import android.app.Application
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
-import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -78,9 +77,11 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     private fun monitor() = viewModelScope.launch(Dispatchers.IO) {
         var samples = 0
         while (isActive) {
-            if (samples++ % 5 == 0) stats("During")
+            runCatching { StudioMetrics.current?.sample(StudioStats.read(app)) }
+            if (samples++ % 10 == 0) stats("During")
+            if(live && !stopped)runCatching{StudioNative.nextPreview(app)?.let{liveImage=it}}
             if (stopped) engine.cancel()
-            delay(1000)
+            delay(500)
         }
     }
     fun undo() { if(history.isNotEmpty()) { redoStack.addLast(graph); change(history.removeLast(),false) } }
@@ -91,13 +92,127 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     }
     private val last = File(app.filesDir, "last.png")
     private val history = ArrayDeque<StudioGraph>()
-    private val loraDir get() = BackendProcess.lorasDir(app)
-    private val queue = ArrayDeque<StudioGraph>()
+    val weights=StudioFiles(app)
+    val queue = mutableStateListOf<StudioGraph>()
+    var paused by mutableStateOf(false)
+    var panel by mutableStateOf("")
+    var lastSaved by mutableStateOf(true)
+    var pausedBetween by mutableStateOf(false)
+    fun moveJob(i:Int,delta:Int) {
+        if(i !in queue.indices)return
+        if(delta==0) queue.removeAt(i) else if(i+delta in queue.indices)queue.add(i+delta,queue.removeAt(i))
+        waiting=queue.size
+    }
+    val options=app.getSharedPreferences("studio-display",0)
+    var showStats by mutableStateOf(options.getBoolean("stats",true))
+    var showDock by mutableStateOf(options.getBoolean("dock",true))
+    var previewDp by mutableFloatStateOf(options.getFloat("previewDp",132f))
+    var compact by mutableStateOf(options.getBoolean("compact",false))
+    var before by mutableStateOf<android.graphics.Bitmap?>(null)
+    private var stagedBefore:android.graphics.Bitmap?=null
+    var breakdown by mutableStateOf("")
+    var theme by mutableIntStateOf(options.getInt("theme",0))
+    var alpha by mutableFloatStateOf(options.getFloat("alpha",1f))
+    var snapNodes by mutableStateOf(options.getBoolean("snapNodes",true))
+        private set
+    fun toggleNodeSnap(){
+        snapNodes=!snapNodes
+        options.edit().putBoolean("snapNodes",snapNodes).apply()
+    }
+    var snapSizes by mutableStateOf(options.getBoolean("snapSizes",true))
+        private set
+    fun toggleSizeSnap(){
+        snapSizes=!snapSizes
+        options.edit().putBoolean("snapSizes",snapSizes).apply()
+    }
+    var grid by mutableIntStateOf(options.getInt("grid",1))
+    var mini by mutableStateOf(options.getBoolean("mini",false))
+    var wiring by mutableIntStateOf(options.getInt("wires",0))
+    var corner by mutableFloatStateOf(options.getFloat("corner",11f))
+    var accent by mutableIntStateOf(options.getInt("accent",0))
+    var selectMode by mutableStateOf(false)
+    var selectedIds by mutableStateOf(setOf<Int>())
+    fun saveStyle()=options.edit().putBoolean("dock",showDock).putBoolean("stats",showStats).putFloat("previewDp",previewDp).putBoolean("compact",compact).putInt("wires",wiring).putFloat("corner",corner).putInt("accent",accent).putInt("theme",theme).putFloat("alpha",alpha).putInt("grid",grid).putBoolean("mini",mini).apply()
+    val tabs=mutableStateListOf<StudioGraph>()
+    private val tabSaved=mutableListOf<StudioGraph?>()
+    var tab by mutableIntStateOf(0)
+    private val workbench=android.util.AtomicFile(File(app.filesDir,"studio-tabs.json"))
+    private fun storeTabs(){
+        if(tabs.isEmpty())return
+        tabs[tab]=graph
+        while(tabSaved.size<tabs.size)tabSaved.add(null)
+        tabSaved[tab]=savedGraph
+        runCatching{
+            val data=JSONObject().put("current",tab)
+                .put("graphs",org.json.JSONArray(tabs.map{it.json()}))
+                .put("dirty",org.json.JSONArray(tabs.indices.map{tabs[it]!=tabSaved[it]}))
+            val stream=workbench.startWrite()
+            try{stream.write(data.toString().toByteArray());workbench.finishWrite(stream)}
+            catch(e:Exception){workbench.failWrite(stream);throw e}
+        }.onFailure{notice="Could not save all tabs. Export important workflows."}
+    }
+    private fun restoreTabs(){
+        if(!workbench.baseFile.exists())return
+        runCatching{
+            val state=JSONObject(workbench.readFully().toString(Charsets.UTF_8))
+            val list=state.getJSONArray("graphs");require(list.length() in 1..8)
+            val active=state.getInt("current");require(active in 0 until list.length())
+            val loaded=List(list.length()){StudioGraph.read(list.getString(it))}
+            val flags=state.getJSONArray("dirty")
+            tab=active;tabs.addAll(loaded)
+            loaded.forEachIndexed{i,g->tabSaved.add(g.takeUnless{flags.optBoolean(i,true)})}
+            graph=tabs[tab];savedGraph=tabSaved[tab];mark(savedGraph==null)
+        }.onFailure{notice="Restored the active draft. Other tabs could not be read."}
+    }
+    var liveImage by mutableStateOf<android.graphics.Bitmap?>(null)
+    var live by mutableStateOf(prefs.getBoolean("live",true))
+    fun checkPrompt()=viewModelScope.launch {
+        try {
+            val p=graph.pipeline().first
+            require(!StudioNative.classic(p.parts["model"])){"Counts are available for MOSS text encoders."}
+            val text=MossLayout.forRender(p.layout,p.positive,p.width,p.height)?:p.positive
+            val (pos,neg)=withContext(Dispatchers.IO){
+                StudioNative.count(app,text) to if(p.negative.isNotBlank() && (p.cfg>1 || p.subtraction>0))StudioNative.count(app,p.negative) else 0
+            }
+            val warning=StudioPrompt.warning(maxOf(pos,neg))
+            notice="MOSS · first pass including template\nPositive $pos / ${StudioPrompt.TOKENS} tokens\nNegative "+(if(neg==0)"empty or inactive" else "$neg / ${StudioPrompt.TOKENS} tokens")+
+                (if(warning.isBlank())"" else "\n$warning")
+        }catch(e:Exception){notice=(e as? IllegalArgumentException)?.message?:"Check the workflow and local Qwen tokenizer."}
+    }
+    fun toggleLive(){live=!live;prefs.edit().putBoolean("live",live).apply()}
+    fun switchTab(i:Int,close:Boolean=false) {
+        if(i !in 0..maxOf(1,tabs.size) || importing)return
+        if(!close && i>=8){notice="Up to eight open workflows. Save and close one tab first.";return}
+        if(tabs.isEmpty())tabs.add(graph)
+        tabs[tab]=graph
+        while(tabSaved.size<tabs.size)tabSaved.add(savedGraph)
+        tabSaved[tab]=savedGraph
+        if(close && tabs.size>1){tabs.removeAt(tab);tabSaved.removeAt(tab)}
+        if(!close && i==tabs.size)tabs.add(StudioGraph.starter())
+        tab=i.coerceIn(tabs.indices)
+        if(tabSaved.size<tabs.size)tabSaved.add(tabs.last())
+        savedGraph=tabSaved[tab]
+        change(tabs[tab],false)
+        mark(graph!=savedGraph)
+        storeTabs()
+        history.clear();redoStack.clear();canRedo=false;canUndo=false
+        selectedIds=emptySet();reset++
+    }
+    fun exportBench(uri:Uri)=viewModelScope.launch {
+        try {
+            withContext(Dispatchers.IO) {
+                val f=File(app.filesDir,"bench.csv")
+                require(f.exists()){"Run a generation before exporting a benchmark."}
+                checkNotNull(app.contentResolver.openOutputStream(uri,"wt")).use { dest->f.inputStream().use{it.copyTo(dest)} }
+            }
+            notice="Benchmark saved. Timing and settings only."
+        }catch(e:Exception){notice=e.message}
+    }
     val library = StudioLibrary(File(app.filesDir, "studio/workflows"))
     var graph by mutableStateOf(recover())
         private set
     private var savedGraph: StudioGraph? = graph.takeUnless { dirty }
-    private fun saved() { savedGraph=graph; mark(false) }
+    private fun saved() { savedGraph=graph; mark(false);storeTabs() }
     var notice by mutableStateOf<String?>(null)
     var preview by mutableStateOf(if (last.isFile) BitmapFactory.decodeFile(last.path) else null)
     var status by mutableStateOf("Ready")
@@ -108,6 +223,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var releasing by mutableStateOf(false)
         private set
     var importing by mutableStateOf(false)
+    var encoderPart by mutableIntStateOf(0)
+        private set
     var canUndo by mutableStateOf(false)
     var reset by mutableIntStateOf(0)
     @Volatile private var lastIssue = ""
@@ -185,10 +302,12 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             tmp.outputStream().use { it.write(content.toByteArray()); it.fd.sync() }
             if(draft.exists()) draft.copyTo(backup,overwrite=true)
             check(tmp.renameTo(draft))
+            storeTabs()
         }.onFailure { notice = "Could not save the draft. " + it.message }
     }
 
-    fun adapters() = listOf(PocketComfy.SPEED) + loraDir.list().orEmpty().filter(StudioGraph::validAdapter).sorted()
+    fun weightOptions(key:String) = weights.options(key)
+    fun adapters() = weightOptions("lora")
     fun read(uri: Uri) = viewModelScope.launch {
         try {
             val (g, converted) = withContext(Dispatchers.IO) {
@@ -213,7 +332,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             change(g)
             if(!converted) saved()
             reset++
-            if (converted) notice = "Converted the MOSS prompt, fitted size and seed to the 8-step phone preset. Extra desktop nodes, settings and layout were omitted. Undo restores the previous graph."
+            if (converted) notice = "Converted MOSS to the phone layout. Review both prompts, LoRAs and sampler settings. Unsupported nodes are omitted and templates use phone defaults. Undo restores your graph."
         } catch (e: Exception) { notice = "Cannot open this MOSS workflow. " + e.message }
     }
     fun export(uri: Uri, text: String) = viewModelScope.launch {
@@ -226,38 +345,50 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 else "Workflow saved. Desktop ComfyUI needs the corresponding desktop weights."
         } catch (e: Exception) { notice = "Export failed. " + e.message }
     }
-    fun importAdapter(uri: Uri, done: (String) -> Unit) = viewModelScope.launch {
-        if (importing || busy || releasing || LabEdit.running) { notice="Wait for the current job to finish."; return@launch }
-        importing = true
+    fun linkWeight(key:String,uri:Uri,done:(String)->Unit)=viewModelScope.launch {
+        if(importing || busy || releasing || LabEdit.running)return@launch
+        importing=true
         try {
-            val name = withContext(Dispatchers.IO) {
-                val cr = app.contentResolver
-                val label = cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) else null
-                } ?: error("Cannot determine filename.")
-                require(StudioGraph.validAdapter(label) && label != PocketComfy.SPEED) { "Choose an additional MOSS .safetensors LoRA." }
-                val target = File(loraDir.apply { mkdirs() }, label)
-                require(!target.exists()) { "This file already exists. Select it in the LoRA node." }
-                val temp = File.createTempFile("studio", ".partial", loraDir)
-                try {
-                    checkNotNull(cr.openInputStream(uri)).use { input ->
-                        temp.outputStream().use { output -> input.copyTo(output, 1024 * 1024) }
-                    }
-                    temp.inputStream().use { stream ->
-                        val data = java.io.DataInputStream(stream)
-                        val len = java.lang.Long.reverseBytes(data.readLong())
-                        require(len in 2..16_777_216L && len < temp.length() - 8) { "Invalid safetensors header." }
-                        val head = ByteArray(len.toInt()).also { data.readFully(it) }
-                        val keys = JSONObject(head.decodeToString()).keys().asSequence()
-                        require(keys.any { it.contains("lora", true) }) { "No LoRA weights found." }
-                    }
-                    check(temp.renameTo(target)) { "Could not save LoRA." }
-                } finally { temp.delete() }
-                label
-            }
+            val name=withContext(Dispatchers.IO){weights.link(key,uri)}
+            track("Verified shared $key by SHA-256")
             done(name)
-        } catch (e: Exception) { notice = e.message ?: "Import failed." }
-        finally { importing = false }
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){track("Link failed $key "+e.javaClass.simpleName);notice=if(e is IllegalArgumentException)e.message else "Cannot keep read access. Choose a local file or import a copy."}
+        finally{importing=false}
+    }
+    fun installPack(files:List<Pair<PackItem,Uri>>,done:()->Unit)=viewModelScope.launch {
+        if(importing||busy||releasing||LabEdit.running){notice="Finish the current job first.";return@launch}
+        importing=true
+        var installed=0
+        try{
+            for((item,uri) in files){
+                withContext(Dispatchers.IO){weights.import(item.role,uri,expected=item.hash)}
+                installed++
+            }
+            track("Pack verified count=$installed")
+            notice="Verified $installed model files. Select them in their loader nodes."
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){notice="Pack stopped after $installed verified files. "+(e.message?:"Check the selected files.")}
+        finally{importing=false;done()}
+    }
+
+    fun importWeights(key:String, uri:Uri, parts:List<Uri>?=null, done:(String)->Unit) = viewModelScope.launch {
+        if (importing || busy || releasing || LabEdit.running) { notice="Wait for the current job to finish."; return@launch }
+        importing=true
+        try {
+            val label=withContext(Dispatchers.IO) {
+                weights.import(key,uri,parts) { i -> encoderPart=i }
+            }
+            done(label)
+            track("Validated $key import")
+        } catch(e:CancellationException) { throw e }
+        catch(e:Exception) {
+            val reason=if(e is StudioEncoder.Invalid) e.diagnostic else e.javaClass.simpleName
+            val source=if(parts==null) "single" else "split"
+            track("Import failed $key source=$source section=$encoderPart $reason")
+            notice=e.message ?: "Could not import $key."
+        }
+        finally { importing=false; encoderPart=0 }
     }
 
     // Only structured events. Do not write prompts, filenames, paths, hardware IDs or raw engine output.
@@ -292,23 +423,37 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     }
 
     init {
+        restoreTabs()
+        StudioNative.clear(app)
         if(marker.exists()) {
             notice="An interrupted job was detected. Restored the last editable draft. Review it before queuing again."
             track("Recovered draft after interrupted job")
             marker.delete()
         }
     }
-    fun submit() {
+    private var gridSheet:StudioSheet?=null
+    fun submitSheet(jobs:List<StudioGraph>,labels:List<String>,columns:Int){
+        require(!busy && !importing && !releasing){"Wait for the current job first."}
+        gridSheet=StudioSheet(jobs,labels,columns)
+        submit(jobs)
+        if(!busy){gridSheet?.close();gridSheet=null}
+    }
+    fun submit(test:List<StudioGraph>?=null) {
         if (releasing || importing || !LabRuntime.allowStart()) return
         try {
             check(PocketPack.ready(app)) { "Choose the MOSS-S24 folder before running." }
             check(!busy || !stopped) { "Wait for the current render to stop." }
 
-            val p = graph.compile()
-            require(p.adapters.all { it.first in adapters() }) { "Import the missing LoRA in its node." }
-            require(p.scheduler in ModelCatalog.schedulersFor(Family.MOSS)) { "Unsupported scheduler." }
-            val (jobs,next)=graph.batch()
-            require(queue.size+jobs.size<=5) { "Only ${5-queue.size} queue slots left." }
+            val (jobs,next)=if(test==null)graph.batch() else test to graph
+            for(job in jobs) {
+                val pipe=job.pipeline()
+                for(p in listOf(pipe.first)+pipe.stages.mapNotNull{it.settings}){
+                    for((key,name) in p.parts)require(name in weightOptions(key)){"Missing $key · $name. Open Models → Manage models and import or link it."}
+                    for((name,_) in p.adapters) require(name in adapters()){"Missing LoRA · $name. Import it or bypass its node."}
+                    require(p.scheduler in ModelCatalog.schedulersFor(Family.MOSS)) { "Unsupported scheduler." }
+                }
+            }
+            require(queue.size+jobs.size<=16) { "Only ${16-queue.size} queue slots left." }
             queue.addAll(jobs)
             change(next)
             waiting = queue.size
@@ -334,38 +479,90 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         viewModelScope.launch {
             try {
                 while (queue.isNotEmpty() && !stopped) {
-                    val snapshot = queue.removeFirst()
+                    if(paused) {
+                        pausedBetween=true;status="Queue paused";startedAt=0
+                        while(paused && !stopped && queue.isNotEmpty())delay(180)
+                        pausedBetween=false
+                        if(stopped || queue.isEmpty())break
+                    }
+                    val snapshot = queue.removeAt(0)
                     waiting = queue.size
                     fraction = 0f
                     status = "Starting engine"
                     startedAt = android.os.SystemClock.elapsedRealtime()
                     val plan=snapshot.compile()
-                    val key="time-${plan.width}-${plan.height}-${plan.steps}-${plan.cfg}-${plan.speed}-${plan.subtraction}"
+                    val metrics=StudioMetrics()
+                    StudioMetrics.current=metrics
+                    metrics.sample(StudioStats.read(app))
+                    val chain=snapshot.pipeline()
+                    val timing=chain.stages.map { it.node.kind.name+it.node.params.filterKeys{k->k in listOf("filter","scale","tile","denoise","detect","target","hands","feet","confidence","sharpen","pixels","device","blend","keepOriginal","preserve")} }
+                    val key="v7-$compact-${chain.guides.size}-${plan.positive.length/2048}-${plan.scheduler}-${timing.hashCode()}-${plan.parts.hashCode()}-${plan.adapters.hashCode()}-${plan.width}-${plan.height}-${plan.steps}-${plan.cfg}-${plan.speed}-${plan.subtraction}"
                     val count=prefs.getInt(key+"count",0)
                     val mean=prefs.getLong(key,0)
                     etaMs=if (count>=2) mean else 0L
                     marker.writeText("MOSS")
+                    liveImage=null
                     val watcher=monitor()
                     val png = try { withContext(Dispatchers.IO) { render(snapshot) } }
                     finally {
                         withContext(NonCancellable) { watcher.cancelAndJoin() }
+                        StudioNative.clear(app);liveImage=null
                         stats("After MOSS")
                         marker.delete()
                     }
                     check(!stopped) { "cancelled" }
                     val duration=android.os.SystemClock.elapsedRealtime()-startedAt
-                    if(status=="Saving PNG" && duration>1000) prefs.edit()
-                        .putLong(key,(mean*count+duration)/(count+1)).putInt(key+"count",minOf(6,count+1)).apply()
+                    StudioMetrics.current=null
+                    runCatching { track(metrics.finish(app.filesDir,plan,duration)) }
+                    if(!metrics.cached && duration>1000) prefs.edit()
+                        .putLong(key,if(count==0)duration else (mean*2+duration)/3).putInt(key+"count",minOf(6,count+1)).apply()
+                    before=stagedBefore
+                    stagedBefore=null
+                    breakdown=metrics.times.filterKeys{it in listOf("GENERATION","UPSCALE","DETAIL","REFINE","SHARP","POSE","CUTOUT","BACKDROP","ENCODE")}.entries.joinToString("  ·  "){"${it.key.lowercase().replaceFirstChar{ch->ch.uppercase()}} %.1fs".format(it.value)}
+                    if("Text embeddings reused" in metrics.signals || "Native text cache hit" in metrics.signals)
+                        breakdown+="  ·  Text reused"
+                    val previous = preview
+                    val identical = previous != null && withContext(Dispatchers.Default) {
+                        !previous.isRecycled && previous.sameAs(png)
+                    }
+                    val seedInfo = if (chain.sampler == 0) "" else {
+                        val seeds = listOf(plan.seed) + chain.continuations.map { it.first }
+                        "Seed " + seeds.joinToString(" → ")
+                    }
+                    val reuse = if (metrics.cached) "Base image cached" else ""
+                    val match = if (identical) "Matches previous image" else ""
+                    breakdown = listOf(seedInfo, reuse, match, breakdown).filter { it.isNotBlank() }.joinToString("  ·  ")
+                    track("Result ${png.width}x${png.height} previous=" + when {
+                        previous == null -> "none"
+                        identical -> "identical"
+                        else -> "different"
+                    })
+                    track(breakdown)
+                    if(chain.sampler!=0)withContext(Dispatchers.IO){StudioHistory.record(app,plan.positive,plan.negative)}
                     preview = png
                     val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000.0
-                    status = "Saved · %.1f s".format(elapsed)
+                    status = (if(lastSaved)"Saved" else "Preview") + when {
+                        identical -> " · Repeat"
+                        metrics.cached -> " · Cached"
+                        else -> ""
+                    } + " · %.1f s".format(elapsed)
                     fraction = 1f
                 }
+            } catch (e:OutOfMemoryError) {
+                status="Stopped";notice="Out of memory. Try 512 px tiles or a lower scale."
+                track("Stopped due to memory pressure.")
             } catch (e: Exception) {
+                track("Stopped at $status · ${failureKind(e)}")
                 status = "Stopped"
                 if (!stopped && e.message != "cancelled") notice = e.message ?: "Render failed."
                 track("Queue stopped · $status · remaining=${queue.size}")
             } finally {
+                StudioMetrics.current=null
+                stagedBefore=null
+                StudioNative.kQuant=false
+                gridSheet?.close();gridSheet=null
+                paused=false;pausedBetween=false
+                withContext(NonCancellable+Dispatchers.IO) { runCatching { clearAlternate() } }
                 lit=emptySet()
                 busy = false
                 LabRuntime.busy(false)
@@ -383,8 +580,161 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             engine.cancel()
         }
     }
-    private fun render(snapshot: StudioGraph): android.graphics.Bitmap {
-        val p = snapshot.compile()
+    private var alternate:Map<String,File> = emptyMap()
+    private fun clearAlternate() {
+        if(alternate.isEmpty())return
+        try { BackendProcess.stop() } finally {
+            alternate=emptyMap();LabShared.clearSelection();ops.dropNodeCache()
+        }
+    }
+    private val tileProgress=Regex("""(\d+)\s*/\s*(\d+)""")
+    private fun saveExtra(bitmap:android.graphics.Bitmap,prefix:String){
+        val tmp=File.createTempFile("studio-extra-", ".png",app.cacheDir)
+        try{
+            tmp.outputStream().use{check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))}
+            check(!stopped){"cancelled"}
+            ImageSaver.savePngFile(app,tmp,prefix,null)
+        }finally{tmp.delete()}
+    }
+    private fun render(snapshot: StudioGraph):android.graphics.Bitmap {
+        val pipe=snapshot.pipeline()
+        val p=pipe.first
+        val classic=StudioNative.classic(p.parts["model"])
+        val kQuant=p.parts["model"] in StudioNative.quants
+        val resolved=weights.resolve(p)
+        val overrides=if(classic)emptyMap() else resolved
+        StudioNative.kQuant=kQuant
+        pipe.stages.mapNotNull { it.settings }.forEach { weights.resolve(it) }
+        if(overrides!=alternate) {
+            clearAlternate()
+            if(overrides.isNotEmpty()) {
+                BackendProcess.stop()
+                ops.dropNodeCache()
+                LabShared.select(app,ModelCatalog.byId(PocketPack.MODEL)!!.ownDir(app),overrides)
+                alternate=overrides
+            }
+        }
+        val start=android.os.SystemClock.elapsedRealtime()
+        val label="model="+(when{classic->"SD CPU";kQuant->"SFT K CPU";"model" in p.parts->"Base";else->"SFT"})+" encoder="+(if("encoder" in p.parts)"Huihui" else "Qwen")+" vae="+(if("vae" in p.parts)"custom" else "stock")
+        track("Validated "+label)
+        var image=when{
+            pipe.load!=null->readPhoto(app,pipe.load)
+            classic->{
+                check(!Prefs.contentFilter){"The active content filter is unavailable on experimental checkpoints."}
+                check(RunLock.tryAcquire("studio-cpu")){"Wait for the current render."}
+                try{
+                    BackendProcess.stop();ops.dropNodeCache()
+                    val file=resolved.getValue("dit.gguf")
+                    status=StudioNative.family(file)+" · CPU";track(status)
+                    StudioNative.classicImage(app,file,p,pipe.reference){stopped}
+                }finally{RunLock.release("studio-cpu")}
+            }
+            else->{
+                if(kQuant)track("Experimental GGUF · CPU diffusion")
+                StudioNative.prepare(app,p,pipe.guides,pipe.continuations,live,compact)
+                try{renderSelected(snapshot,p)}finally{StudioNative.clear(app)}
+            }
+        }
+        stagedBefore=null
+        if(pipe.load==null)StudioMetrics.current?.time("GENERATION",(android.os.SystemClock.elapsedRealtime()-start)/1000.0)
+        if(pipe.load==null)track("Native image returned for "+label)
+        if(pipe.stages.isNotEmpty()){
+            check(RunLock.tryAcquire("studio-chain")){"Wait for the model to become idle."}
+            BackendIdle.begin()
+            try {
+                SelectedModel.set(app,PocketPack.MODEL)
+                val post=pipe.stages.drop(pipe.continuations.size)
+                for((stage,step) in post.withIndex()){
+                    check(!stopped){"cancelled"}
+                    val began=android.os.SystemClock.elapsedRealtime()
+                    val n=step.node
+                    status=n.title
+                    lit=setOf(n.kind)
+                    if(step.settings!=null) {
+                        check(!Prefs.contentFilter){"Image refinement is unavailable with the active filter."}
+                        check(runBlocking {ops.ensureBackend()}){"Cannot start image refinement. Try the stock MOSS workflow."}
+                        check(!BackendProcess.launchedHexAnima){"Image refinement needs the standard GGUF route."}
+                    }
+                    if(stagedBefore==null && n.kind in setOf(StudioType.UPSCALE,StudioType.REFINE,StudioType.DETAIL,StudioType.SHARP)){
+                        val scale=minOf(1f,1024f/maxOf(image.width,image.height))
+                        stagedBefore=if(scale==1f)image.copy(android.graphics.Bitmap.Config.ARGB_8888,false)
+                            else android.graphics.Bitmap.createScaledBitmap(image,maxOf(1,(image.width*scale).toInt()),maxOf(1,(image.height*scale).toInt()),true)
+                    }
+                    if(pipe.save && n.params["keepOriginal"]=="on"){
+                        status="Saving original"
+                        saveExtra(image,p.prefix.take(42)+"_before_"+n.id)
+                        track("Saved original before #${n.id}")
+                    }
+                    if(live){
+                        val ratio=minOf(1f,384f/maxOf(image.width,image.height))
+                        liveImage=if(ratio==1f)image.copy(android.graphics.Bitmap.Config.ARGB_8888,false)
+                            else android.graphics.Bitmap.createScaledBitmap(image,maxOf(1,(image.width*ratio).toInt()),maxOf(1,(image.height*ratio).toInt()),true)
+                    }
+                    val previousImage=image
+                    fraction=0f
+                    var lastDraft=0L
+                    image=applyImageStep(app,step,image,{detail->
+                        if(n.kind==StudioType.DETAIL && detail.startsWith("Detailer "))track(detail)
+                        status="${stage+1}/${post.size} · $detail"
+                        tileProgress.find(detail)?.let{m->
+                            val count=m.groupValues[2].toInt().coerceAtLeast(1)
+                            fraction=((m.groupValues[1].toInt()-1).toFloat()/count).coerceIn(0f,1f)
+                        }
+                    },{stopped}){partial,completed->
+                        val now=android.os.SystemClock.elapsedRealtime()
+                        if(live && !stopped && now-lastDraft>=800L){
+                            lastDraft=now
+                            val ratio=minOf(1f,384f/maxOf(partial.width,partial.height))
+                            val w=maxOf(1,(partial.width*ratio).toInt())
+                            val h=maxOf(1,(partial.height*ratio).toInt())
+                            val thumb=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888)
+                            val canvas=android.graphics.Canvas(thumb)
+                            val bounds=android.graphics.Rect(0,0,w,h)
+                            val paint=android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+                            canvas.drawBitmap(previousImage,null,bounds,paint)
+                            val line=completed*h/partial.height
+                            canvas.drawBitmap(partial,android.graphics.Rect(0,0,partial.width,completed),android.graphics.Rect(0,0,w,line),paint)
+                            if(line in 1 until h){
+                                paint.color=0xff71ccff.toInt();paint.strokeWidth=2f
+                                canvas.drawLine(0f,line.toFloat(),w.toFloat(),line.toFloat(),paint)
+                            }
+                            liveImage=thumb
+                        }
+                    }
+                    if(previousImage!==image)previousImage.recycle()
+                    fraction=0f
+                    StudioMetrics.current?.time(n.kind.name,(android.os.SystemClock.elapsedRealtime()-began)/1000.0)
+                    track("Node #${n.id} ${n.kind.name} ${android.os.SystemClock.elapsedRealtime()-began} ms")
+                }
+            }finally { BackendIdle.end(); RunLock.release("studio-chain") }
+        }
+        check(!stopped){"cancelled"}
+        lastSaved=pipe.save
+        if(pipe.save) {
+            status="Saving PNG"
+            val temp=File(app.cacheDir,"studio-output.png")
+            try {
+                temp.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
+                check(!stopped){"cancelled"}
+                ImageSaver.savePngFile(app,temp,p.prefix,if(embed) PngInfo.Info("","",snapshot.json()) else null)
+                temp.copyTo(last,overwrite=true)
+            }finally{ temp.delete() }
+            gridSheet?.takeIf{it.accepts(snapshot)}?.let{sheet->
+                runCatching{
+                    sheet.add(snapshot,image)
+                    if(sheet.done()){
+                        saveExtra(sheet.bitmap(),"Studio_Grid")
+                        track("Saved comparison sheet")
+                        sheet.close();gridSheet=null
+                    }
+                }.onFailure{sheet.close();gridSheet=null;track("Comparison sheet failed");notice="Individual images saved. Could not write the comparison sheet."}
+            }
+            Lab.record(snapshot,image,android.os.SystemClock.elapsedRealtime()-start)
+            track("Saved PNG after ${android.os.SystemClock.elapsedRealtime()-start} ms")
+        }else track("Preview complete. No gallery output.")
+        return image
+    }
+    private fun renderSelected(snapshot:StudioGraph,p:StudioPlan):android.graphics.Bitmap {
         if (p.subtraction == 0.0) return renderImage(snapshot,p,null)
         status = "Preparing Negative Subtract"
         track("Negative Subtract requested amount=${p.subtraction}")
@@ -402,7 +752,9 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
 
     private fun renderImage(snapshot: StudioGraph, p: StudioPlan, session: StudioSubtract.Session?): android.graphics.Bitmap {
         val started = android.os.SystemClock.elapsedRealtime()
+        if(p.speed!=0.0)track("Requested SFT 4-step schedule. Guidance "+if(p.cfg>1)"standard" else if(p.subtraction>0)"subtraction" else "single pass")
         track("MOSS ${p.width}x${p.height} steps=${p.steps} cfg=${p.cfg} seed=${p.seed} sampler=${p.scheduler} speed=${p.speed} adapters=${p.adapters.size}")
+        if(p.adapters.isNotEmpty()) track("LoRA strengths "+p.adapters.joinToString(", ") { it.second.toString() })
         lastIssue = ""
         SelectedModel.set(app, PocketPack.MODEL)
         val base = defaultWorkflow()
@@ -411,8 +763,11 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 "prompt" -> mapOf("prompt" to p.positive, "negative" to p.negative)
                 "generate" -> mapOf("model" to PocketPack.MODEL, "width" to p.width.toString(), "height" to p.height.toString(),
                     "seed" to p.seed.toString(), "cfg" to p.cfg.toString(), "steps" to p.steps.toString(), "scheduler" to p.scheduler,
+                    // Include the separately dispatched speed multiplier in the generator cache key.
+                    "studioSpeed" to p.speed.toString(),
+                    "studioPlan" to snapshot.pipeline().let{it.continuations.toString()+"/"+it.guides.map{r->r.params}.toString()+"/"+compact+"/"+"${p.rescale}"},
                     MossLayout.PARAM to p.layout,
-                    SdSampler.LORAS to LoraSpec.format(p.adapters.map { LoraSpec.Entry(it.first, it.second) }))
+                    SdSampler.LORAS to p.adapters.joinToString(", ") { (name,w) -> "$name@$w" })
                 else -> emptyMap()
             }
             n.copy(params = n.params + settings)
@@ -425,6 +780,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         val encoderDone=java.util.concurrent.atomic.AtomicBoolean()
         var cached=false
         StudioTiming.listener={ stage,seconds ->
+            StudioMetrics.current?.time(stage,seconds)
             track("Native $stage ${seconds}s")
             if(stage=="TEXT") {
                 encoderDone.set(true)
@@ -446,9 +802,9 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                             else -> "Preparing output"
                         }
                         lit=when(data.optString("node")) {
-                            "generate" -> if (session == null) setOf(StudioType.CLIP,StudioType.TEXT)
-                                    else setOf(StudioType.CLIP,StudioType.TEXT,StudioType.SUBTRACT)
-                            "prompt" -> setOf(StudioType.TEXT)
+                            "generate" -> if (session == null) setOf(StudioType.CLIP,StudioType.ADVANCED,StudioType.REFERENCE,StudioType.TEXT)
+                                    else setOf(StudioType.CLIP,StudioType.ADVANCED,StudioType.REFERENCE,StudioType.TEXT,StudioType.SUBTRACT)
+                            "prompt" -> setOf(StudioType.TEXT,StudioType.ADVANCED)
                             else -> setOf(StudioType.SAVE)
                         }
                         track("$status at ${android.os.SystemClock.elapsedRealtime()-started} ms")
@@ -469,8 +825,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                             }
                             lit=when {
                                 decode -> setOf(StudioType.DECODE,StudioType.VAE)
-                                step==0 && !encoderDone.get() -> if (session == null) setOf(StudioType.CLIP,StudioType.TEXT)
-                                    else setOf(StudioType.CLIP,StudioType.TEXT,StudioType.SUBTRACT)
+                                step==0 && !encoderDone.get() -> if (session == null) setOf(StudioType.CLIP,StudioType.ADVANCED,StudioType.REFERENCE,StudioType.TEXT)
+                                    else setOf(StudioType.CLIP,StudioType.ADVANCED,StudioType.REFERENCE,StudioType.TEXT,StudioType.SUBTRACT)
                                 else -> setOf(StudioType.SAMPLE)
                             }
                             track("$status at ${android.os.SystemClock.elapsedRealtime()-started} ms")
@@ -503,15 +859,10 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             if (session != null) track("Negative Subtract ${session.confirmation()} amount=${session.amount}")
             val output = answer.getJSONArray("results").optJSONObject(0) ?: error(lastIssue.ifBlank { "No image returned." })
             val file = engine.resultFileOf(output.getString("url"))
-            status = "Saving PNG"
+            if(!cached)StudioNative.confirm(app)
+            StudioMetrics.current?.cached=cached
             val bitmap = checkNotNull(BitmapFactory.decodeFile(file.path)) { "Cannot decode result." }
             check(!stopped) { "cancelled" }
-            file.copyTo(last, overwrite = true)
-            File(file.parentFile, "workflow.json").writeText(snapshot.json())
-            ImageSaver.savePngFile(app, file, p.prefix,if(embed) PngInfo.Info("","",snapshot.json()) else null)
-            Lab.record(snapshot,bitmap,android.os.SystemClock.elapsedRealtime()-started)
-            if(cached) status="Saved cached result"
-            track("Saved PNG after ${android.os.SystemClock.elapsedRealtime()-started} ms")
             return bitmap
         } catch (e: Exception) {
             val category=failureKind(e)

@@ -338,13 +338,13 @@ object DitEngine {
 
     /** ⚠ The ARCHIVE's size, measured off the file that was uploaded. */
     val BYTES: Long get() = current().bytes
-    private const val NPU_BYTES = 23301063L
-    private const val NPU_SHA256 = "e9de65547c8a6e316755d0d1aa943716d53a1c763431fd37a8d1b41bacb09aa1"
+    private const val NPU_BYTES = 23489052L
+    private const val NPU_SHA256 = "c32c0798dfac49424b82893c634e2204baba53ed4ae53316f59074d3533a23e4"
 
     /** The unpacked `.so`, checked after extraction. */
     /** ⚠ Public so a test can build an engine fixture without the network. */
     val FILE_BYTES: Long get() = if (v82) GPU_V82_FILE_BYTES else if (gpu) GPU_FILE_BYTES else NPU_FILE_BYTES
-    private const val NPU_FILE_BYTES = 56528912L
+    private const val NPU_FILE_BYTES = 56549464L
 
     /**
      * ⭐ The GPU variant: CI 41781422175 (branch `gpu-110`), the NPU list + 067 + 080 + 081 + `085`, `opencl=true`.

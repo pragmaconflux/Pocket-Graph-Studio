@@ -1,0 +1,10 @@
+Real-ESRGAN General x4v3 by Xintao Wang et al., ONNX export skillsafe-ai. See Real-ESRGAN-LICENSE.txt.
+MoveNet SinglePose Lightning by Google, ONNX export Xenova, Apache 2.0.
+T5-Flan-Prompt-Enhance from prithivMLmods, FP16 encoder and INT8 decoder ONNX and Unigram vocabulary extracted from tokenizer.json, Apache 2.0.
+See ../studio54/Apache-2.0.txt. Upstream SHA-256 and revisions follow.
+a946f7a9397021b9b6b7e71df3d2821b04cc09ff244423b7ca79cb191ce4a00e  models/realesr.onnx  https://huggingface.co/skillsafe-ai/realesr-general-x4v3/resolve/042a40bc4c918349ad3e2e607a68ae509a4c27b5/model.onnx
+1ad4f8d6c2f776a9967db3993c9ca740bc350104f9d37c151dc183fc29a464ad  models/movenet.onnx  https://huggingface.co/Xenova/movenet-singlepose-lightning/resolve/ed0f314bb7356fd1dbf1e4f52c2d40791bf6534f/onnx/model.onnx
+3f6fab7c820352d6d3f2457502f6547c76d04d432ae5121071c428840b7cfef3  prompt.md  https://huggingface.co/prithivMLmods/t5-Flan-Prompt-Enhance/resolve/4b086c628d9ae79a14118bb0eacfefcedca479b5/README.md
+8c3804f01b141a4f28649b2ff899f7eb3bedad28fd898f8c38b7dbc70db700bf  tokenizer.json  https://huggingface.co/prithivMLmods/t5-Flan-Prompt-Enhance/resolve/4b086c628d9ae79a14118bb0eacfefcedca479b5/tokenizer.json
+8ca50de7a88a4a96c64bb584472c455679841345fe2b73a399ea9f798b5b597f  models/encoder.onnx  https://huggingface.co/prithivMLmods/t5-Flan-Prompt-Enhance/resolve/4b086c628d9ae79a14118bb0eacfefcedca479b5/onnx/encoder_model_fp16.onnx
+87d69724f86bea70af8acb9593cabf0d5d4573424af7499d94337491b548eaa1  models/decoder.onnx  https://huggingface.co/prithivMLmods/t5-Flan-Prompt-Enhance/resolve/4b086c628d9ae79a14118bb0eacfefcedca479b5/onnx/decoder_model_quantized.onnx

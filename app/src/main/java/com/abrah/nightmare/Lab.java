@@ -80,20 +80,26 @@ public class Lab extends Fragment {
  }
  public static void record(StudioGraph g,Bitmap b,long ms){
   if(app==null)return;
+  final Bitmap thumb;
   try{
    last=String.format(Locale.US,"%d × %d  •  %.1f s incl. save",b.getWidth(),b.getHeight(),ms/1000.);
    float scale=Math.min(1,768f/Math.max(b.getWidth(),b.getHeight()));
-   Bitmap thumb=Bitmap.createBitmap(Math.max(1,Math.round(b.getWidth()*scale)),Math.max(1,Math.round(b.getHeight()*scale)),Bitmap.Config.ARGB_8888);
+   thumb=Bitmap.createBitmap(Math.max(1,Math.round(b.getWidth()*scale)),Math.max(1,Math.round(b.getHeight()*scale)),Bitmap.Config.ARGB_8888);
    new Canvas(thumb).drawBitmap(b,null,new Rect(0,0,thumb.getWidth(),thumb.getHeight()),new Paint(Paint.FILTER_BITMAP_FLAG));
    main.post(()->{previous=recent;recent=thumb;});
-  }catch(RuntimeException|OutOfMemoryError ignored){}
+  }catch(RuntimeException|OutOfMemoryError ignored){return;}
   String name=stamp();
   io.execute(()->{try{
    history().mkdirs();
+   try(FileOutputStream dst=new FileOutputStream(new File(history(),name+".jpg"))){ thumb.compress(Bitmap.CompressFormat.JPEG,92,dst); }
    File tmp=new File(history(),name+".tmp");
    Files.write(tmp.toPath(),g.json().getBytes(StandardCharsets.UTF_8));
    Files.move(tmp.toPath(),new File(history(),name+".json").toPath());
-   File[] files=entries();for(int i=30;i<files.length;i++)files[i].delete();
+   File[] files=entries();int regular=0;
+   for(File old:files) {
+    if(prefs().getBoolean("star-"+old.getName(),false)||++regular<=40)continue;
+    new File(history(),old.getName().replace(".json",".jpg")).delete();old.delete();
+   }
   }catch(Exception ex){note("Render saved, but history could not be written.");}});
  }
  static boolean editable(StudioEngine e){
@@ -102,7 +108,7 @@ public class Lab extends Fragment {
  void presets(StudioEngine e){
   String[] names={"768 × 768   •   Draft","896 × 896   •   Balanced","1024 × 1024   •   Detail","768 × 1024   •   Portrait","1024 × 768   •   Landscape"};
   int[] w={768,896,1024,768,1024},h={768,896,1024,1024,768};
-  new AlertDialog.Builder(getActivity()).setTitle("MOSS • 8 steps / CFG 1 / Euler").setItems(names,(d,i)->{
+  new AlertDialog.Builder(getActivity()).setTitle("MOSS • 4 steps / CFG 1.25 / Euler").setItems(names,(d,i)->{
    if(!editable(e))return;
    try{
     StudioGraph g=e.getGraph();StudioPlan plan=g.compile();
@@ -112,12 +118,12 @@ public class Lab extends Fragment {
      Map<String,String> p=new LinkedHashMap<>(n.getParams());
      if(n.getKind()==StudioType.LATENT){p.put("width",""+w[i]);p.put("height",""+h[i]);}
      else if(n.getKind()==StudioType.SAMPLE){
-      p.put("seed",""+seed);p.put("after","fixed");p.put("batch","1");p.put("steps","8");p.put("cfg","1");p.put("sampler","euler");p.put("scheduler","normal");
-     }else if(n.getKind()==StudioType.LORA&&"lora_latest.safetensors".equals(n.value("lora")))p.put("strength","1.0");
+      p.put("seed",""+seed);p.put("after","fixed");p.put("batch","1");p.put("steps","4");p.put("cfg","1.25");p.put("sampler","euler");p.put("scheduler","normal");
+     }else if(n.getKind()==StudioType.LORA&&PocketComfy.SPEED.equals(n.value("lora")))p.put("strength","1.0");
      nodes.add(new StudioNode(n.getId(),n.getKind(),n.getX(),n.getY(),p,n.getIns(),n.getWidth(),n.getExtra(),n.getCollapsed()));
     }
     StudioGraph next=new StudioGraph(nodes);
-    if(next.compile().getSpeed()!=1.0){note("Connect lora_latest.safetensors to use the eight-step presets.");return;}
+    if(next.compile().getSpeed()!=1.0){note("Enable the stock four-step SFT LoRA.");return;}
     e.change(next,true);note("Fixed seed "+seed+" • Batch 1 • Undo to revert");
    }catch(Exception ex){note("Check graph links and parameters. "+ex.getMessage());}
   }).show();
