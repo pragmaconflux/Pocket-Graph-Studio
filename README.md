@@ -68,9 +68,9 @@ macOS and Linux commands, and the original download links, are in [docs/MODELS.m
 | `moss_sft_4step_rank_64_lora.safetensors` | Four-step speed LoRA, strength 1.0 | safetensors | 595 MB |
 | `Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf` | Optional alternate text encoder | GGUF, Q4_0 | 5.33 GB |
 | `Snapshot-Photo-v15.safetensors` | Optional phone-photo style LoRA, trigger `photo` | safetensors | 159 MB |
-| `MOSS-Image-NSFW-Uncensored-LoRA-ComfyUI.safetensors` | Optional **adult-content (18+)** LoRA, trigger `moss_xvstyle` | safetensors | 74 MB |
+| `MOSS-Image-NSFW-Uncensored-LoRA-ComfyUI.safetensors` | Optional **adult-content (18+)** LoRA, trigger `moss_xvstyle`. Not hosted here: [Hugging Face page](https://huggingface.co/axiomofmind/Moss-image-nsfw-uncensored-lora) | safetensors | 74 MB |
 
-The first five are the required pack. The other three are optional. All of them were published by their authors under Apache-2.0. [Sources, checksums and credits](docs/MODELS.md).
+The first five are the required pack. The other three are optional. All except the 18+ LoRA are on the [release page](../../releases/latest). All of them were published by their authors under Apache-2.0. [Sources, checksums and credits](docs/MODELS.md).
 
 ## The High-res Refine workflow
 

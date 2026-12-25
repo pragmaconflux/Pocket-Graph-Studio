@@ -1,6 +1,6 @@
 # Model files
 
-These are the files Pocket Graph Studio 0.8.9 is used with. They are copies of the authors' files, on the [release page](../../../releases/latest). Contents are unchanged. Some are renamed or split.
+These are the files Pocket Graph Studio 0.8.9 is used with. All except the 18+ LoRA are on the [release page](../../../releases/latest) as copies of the authors' files. Contents are unchanged. Some are renamed or split.
 
 GitHub accepts files up to 2 GiB, so `dit.gguf`, `llm.gguf` and the Huihui encoder are in parts.
 
@@ -26,7 +26,7 @@ Put these five in one folder named `MOSS-S24`, with these exact names. The app c
 
 - **Huihui** is a text encoder with its refusal training removed. It is experimental for images. The app imports the five `.part` files directly, so there is no need to join them.
 - **Snapshot Photo** gives a phone-photo look. Put `photo` in the prompt and start at strength 0.5. It was trained for MOSS Base, so results with this SFT model are experimental.
-- **NSFW Uncensored** is for **explicit adult content, 18+ only**. Trigger `moss_xvstyle`, strength 0.7 to 0.9. Use it only for adults, only with consent, and only where it is lawful.
+- **NSFW Uncensored** is for **explicit adult content, 18+ only**. It is not hosted here. Get it from its [Hugging Face page](https://huggingface.co/axiomofmind/Moss-image-nsfw-uncensored-lora). Trigger `moss_xvstyle`, strength 0.7 to 0.9. Use it only for adults, only with consent, and only where it is lawful.
 
 ## Joining the parts
 
