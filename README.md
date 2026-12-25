@@ -40,6 +40,8 @@ All results here use the 4-step LoRA.
 - **The phone gets hot.** The S24+ reached Android's Critical heat level in those runs, which used version 0.8.7. The app does not stop at a temperature limit, so take breaks and remove the case.
 - **Not tried on a phone yet:** a full High-res Refine render. The workflow opens on the phone and passes its PC checks.
 
+**Measure your own phone:** from 0.8.11, the app keeps a results table of times, memory, heat and settings for every run. [docs/TESTING.md](docs/TESTING.md) has the steps.
+
 **Will it run on mine?** You need Android 12 or newer and one of the two chips above. Other chips are not supported. 12 GB of RAM is the least it has been tested with.
 
 ## Install

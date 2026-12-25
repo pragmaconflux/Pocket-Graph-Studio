@@ -510,18 +510,36 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     }
 
     // Only structured events. Do not write prompts, filenames, paths, hardware IDs or raw engine output.
+    // The phone's model name is fine: it is the same for every phone of that model.
     private val report = File(app.filesDir, "studio-events.txt")
     @Synchronized private fun track(event: String) {
         runCatching {
-            if (report.length() > 96_000) report.writeText(report.readLines().takeLast(180).joinToString("\n", postfix="\n"))
+            if (report.length() > 96_000) report.writeText(report.readLines().takeLast(700).joinToString("\n", postfix="\n"))
             report.appendText("${java.time.Instant.now()}  $event\n")
         }
+    }
+    private val runs = File(app.filesDir, "studio-runs.txt")
+    /** Adds one row to the results table, for finished and failed runs alike. */
+    private fun record(m:StudioMetrics,plan:StudioPlan,photo:Boolean,out:android.graphics.Bitmap?,result:String) {
+        runCatching {
+            StudioEvidence.add(runs,m.evidence(plan,photo,android.os.SystemClock.elapsedRealtime()-startedAt,out?.width?:0,out?.height?:0,result))
+        }.onFailure{track("Could not record results: ${it.javaClass.simpleName}")}
+    }
+    fun exportResults(uri:Uri)=viewModelScope.launch {
+        try {
+            withContext(Dispatchers.IO) {
+                require(runs.isFile){"Run a generation before exporting results."}
+                checkNotNull(app.contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use{it.write("# Pocket Graph Studio test results\n\n"+StudioEvidence.table(runs))}
+            }
+            notice="Results saved. Settings and measurements only."
+        }catch(e:Exception){notice=e.message}
     }
     fun exportDiagnostics(uri: Uri) = viewModelScope.launch {
         try {
             withContext(Dispatchers.IO) {
                 val text = buildString {
                     appendLine("Pocket Graph Studio " + BuildConfig.VERSION_NAME)
+                    appendLine("Phone " + android.os.Build.MODEL + "  |  Android " + android.os.Build.VERSION.RELEASE)
                     appendLine("Android API " + android.os.Build.VERSION.SDK_INT)
                     appendLine("Hexagon v" + DeviceProbe.caps().arch + "  |  S24+ MOSS profile")
                     appendLine("Storage mode " + if(LabShared.active==null) "private / unlinked" else if(LabShared.active?.direct==true) "shared / handles" else "shared / links")
@@ -530,6 +548,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     appendLine(LabMoss.timing)
                     appendLine("Pack present: " + PocketPack.ready(app))
                     appendLine("Time in UTC. Prompts, media, paths and identifiers omitted.")
+                    if(runs.isFile)appendLine("\nRESULTS · one row per run\n"+StudioEvidence.table(runs))
+                    appendLine("EVENTS")
                     synchronized(this@StudioEngine) {
                         if (report.isFile) append(report.readText())
                     }
@@ -596,6 +616,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         busy = true
         LabRuntime.busy(true)
         viewModelScope.launch {
+            // Set while a run is under way, so a failure is recorded with its settings.
+            var failed:((String)->Unit)?=null
             try {
                 while (queue.isNotEmpty() && !stopped) {
                     if(paused) {
@@ -614,6 +636,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     StudioMetrics.current=metrics
                     metrics.sample(StudioStats.read(app))
                     val chain=snapshot.pipeline()
+                    failed={record(metrics,plan,chain.load!=null,null,it)}
                     val timing=chain.stages.map { it.node.kind.name+it.node.params.filterKeys{k->k in listOf("filter","scale","tile","denoise","detect","target","hands","feet","confidence","sharpen","pixels","device","blend","keepOriginal","preserve")} }
                     val key="v8-$compact-${chain.guides.size}-${plan.positive.length/2048}-${plan.scheduler}-${timing.hashCode()}-${plan.parts.hashCode()}-${plan.adapters.hashCode()}-${plan.width}-${plan.height}-${plan.steps}-${plan.cfg}-${plan.speed}-${plan.subtraction}"
                     val count=prefs.getInt(key+"count",0)
@@ -632,7 +655,9 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     check(!stopped) { "cancelled" }
                     val duration=android.os.SystemClock.elapsedRealtime()-startedAt
                     StudioMetrics.current=null
+                    failed=null
                     runCatching { track(metrics.finish(app.filesDir,plan,duration)) }
+                    withContext(Dispatchers.IO){record(metrics,plan,chain.load!=null,png,"Done")}
                     if(!metrics.cached && duration>1000) prefs.edit()
                         .putLong(key,if(count==0)duration else (mean*2+duration)/3).putInt(key+"count",minOf(6,count+1)).apply()
                     before=stagedBefore
@@ -671,8 +696,10 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 }
             } catch (e:OutOfMemoryError) {
                 status="Stopped";notice="Out of memory. Try 512 px tiles or a lower scale."
+                failed?.invoke("Failed: memory")
                 track("Stopped due to memory pressure.")
             } catch (e: Exception) {
+                failed?.invoke(if(stopped || failureKind(e)=="cancelled")"Stopped by user" else "Failed: ${failureKind(e)}")
                 track("Stopped at $status · ${failureKind(e)}")
                 status = "Stopped"
                 if (!stopped && e.message != "cancelled") notice = e.message ?: "Render failed."
@@ -793,6 +820,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                             else android.graphics.Bitmap.createScaledBitmap(image,maxOf(1,(image.width*ratio).toInt()),maxOf(1,(image.height*ratio).toInt()),true)
                     }
                     val previousImage=image
+                    val inW=image.width
+                    val inH=image.height
                     fraction=0f
                     var lastDraft=0L
                     image=applyImageStep(app,step,image,{detail->
@@ -827,7 +856,9 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     fraction=0f
                     val took=android.os.SystemClock.elapsedRealtime()-began-waitedMs
                     StudioMetrics.current?.time(n.kind.name,took/1000.0)
-                    track("Node #${n.id} ${n.kind.name} $took ms")
+                    val done=StudioEvidence.node(n.kind.name,n.params,inW,inH,image.width,image.height,took)
+                    StudioMetrics.current?.nodes?.add(done)
+                    track("Node #${n.id} $done $took ms · "+runCatching{StudioStats.read(app).line()}.getOrDefault("no reading"))
                 }
             }finally { BackendIdle.end(); RunLock.release("studio-chain") }
         }

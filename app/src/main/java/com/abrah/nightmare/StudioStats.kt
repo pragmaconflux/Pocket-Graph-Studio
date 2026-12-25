@@ -9,14 +9,15 @@ internal object StudioTiming {
 }
 
 internal data class StudioStats(val mb:Long,val temperature:String,val thermal:String,val engine:String,
-                               val thermalLevel:Int, val batteryTenths:Int?) {
-    fun line() = "available=${mb}MiB battery=$temperature thermal=$thermal backend=$engine"
+                               val thermalLevel:Int, val batteryTenths:Int?, val charging:Boolean?=null) {
+    fun line() = "available=${mb}MiB battery=$temperature thermal=$thermal power=$power backend=$engine"
+    val power get()=when(charging){true->"Charging";false->"Battery";null->"Unknown"}
     companion object {
         fun read(app:Context):StudioStats {
             val info=ActivityManager.MemoryInfo()
             app.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
-            val temp=app.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Int.MIN_VALUE)
+            val battery=app.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val temp=battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Int.MIN_VALUE)
             val state=app.getSystemService(PowerManager::class.java).currentThermalStatus
             val engine=when {
                 !BackendProcess.isRunning -> "Unloaded"
@@ -25,7 +26,8 @@ internal data class StudioStats(val mb:Long,val temperature:String,val thermal:S
             }
             return StudioStats(info.availMem shr 20,if(temp==null || temp==Int.MIN_VALUE) "—" else "${temp/10f}°C",
                 listOf("Normal","Light","Moderate","Severe","Critical","Emergency","Shutdown").getOrNull(state)?:"Unknown",engine,state,
-                temp?.takeUnless { it == Int.MIN_VALUE })
+                temp?.takeUnless { it == Int.MIN_VALUE },
+                battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED,-1)?.takeIf{it>=0}?.let{it>0})
         }
     }
 }

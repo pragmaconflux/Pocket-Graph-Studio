@@ -128,6 +128,7 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
 
 @Composable private fun TestGrid(vm:StudioEngine) {
     val export=rememberLauncherForActivityResult(CreateDocument("text/csv")){ if(it!=null)vm.exportBench(it) }
+    val results=rememberLauncherForActivityResult(CreateDocument("text/markdown")){if(it!=null)vm.exportResults(it)}
     val sample=runCatching{vm.graph.samplerNode()}.getOrNull()
     val options=listOf("sampler","scheduler","cfg","strength")
     var makeSheet by remember{mutableStateOf(true)}
@@ -171,5 +172,7 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
             vm.panel=""
         }catch(e:Exception){warning=e.message?:"Check values."}
     }
+    Tool("Export results table"){results.launch("Studio-results.md")}
     Tool("Export benchmark CSV"){export.launch("Studio-benchmarks.csv")}}
+    Note("The results table has one row per run and can be pasted into a GitHub page. It names the phone model. Prompts, pictures and file names are left out.")
 }
