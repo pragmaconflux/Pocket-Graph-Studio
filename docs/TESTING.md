@@ -59,13 +59,13 @@ App 0.8.9, Snapdragon 8 Elite Gen 5, 4 steps with the four-step LoRA, CFG 1.25, 
 - **Starting heat differed.** 1280 to 1792 ran back to back, so the later sizes started hotter. The times do not compare sizes on equal terms.
 - **1024, 1152 and 2048 come from runs that had Refine and Upscale on.** The times and memory above cover only the first picture. The app closed later in the 2048 run, during Refine, for an unknown reason.
 
-**What the pictures looked like**, from one prompt of a running cat:
+**The pictures.** One prompt, a cat running down an alley, and seed 170593567 for all six. Tap one for full size. These are JPEG copies of the saved pictures. There is no 2048 picture here.
 
-| Size | Result |
-| --- | --- |
-| 1024, 1280, 1408 | Clean, one tail. 1408 had the most natural detail |
-| 1152, 1536 | Two tails |
-| 1792 | Uneven color, blocky patches, no visible tail |
+| <a href="images/size-test/cat-1024.jpg"><img src="images/size-test/cat-1024.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> | <a href="images/size-test/cat-1152.jpg"><img src="images/size-test/cat-1152.jpg" width="260" alt="Orange tabby cat running down a wet brick alley, with two tails"></a> | <a href="images/size-test/cat-1280.jpg"><img src="images/size-test/cat-1280.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> |
+| --- | --- | --- |
+| **1024 × 1024**<br>Diffusion 35 s, whole picture 46 s<br>Battery 40.3 to 44.5 °C<br>Clean, one tail | **1152 × 1152**<br>Diffusion 52 s, whole picture 57 s, prompt reused<br>Battery 44.9 °C<br>Two tails | **1280 × 1280**<br>Diffusion 59 s, whole picture 73 s<br>Battery 37.1 to 42.8 °C<br>Clean, one tail |
+| <a href="images/size-test/cat-1408.jpg"><img src="images/size-test/cat-1408.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> | <a href="images/size-test/cat-1536.jpg"><img src="images/size-test/cat-1536.jpg" width="260" alt="Orange tabby cat running down a wet brick alley, with two tails"></a> | <a href="images/size-test/cat-1792.jpg"><img src="images/size-test/cat-1792.jpg" width="260" alt="Orange tabby cat running down a wet brick alley, with uneven color"></a> |
+| **1408 × 1408**<br>Diffusion 89 s, whole picture 109 s<br>Battery 42.8 to 45.4 °C<br>Clean, most natural detail | **1536 × 1536**<br>Diffusion 238 s, whole picture 266 s, including a pause of about 2 minutes<br>Battery 45.4 to 47.1 °C<br>Two tails | **1792 × 1792**<br>Diffusion 201 s, whole picture 232 s<br>Battery 47.1 to 47.8 °C<br>Uneven color, blocky patches, no visible tail |
 
 1152 failed where 1280 and 1408 did not, so one seed cannot show a size limit. On this evidence, 1280 suits everyday use and 1408 suits more detail.
 
@@ -76,4 +76,9 @@ App 0.8.9, Snapdragon 8 Elite Gen 5, 4 steps with the four-step LoRA, CFG 1.25, 
 | 1024 × 1024 | 210 s | 8 s | Finished at 3072 × 3072 in 4 min 33 s |
 | 1152 × 1152 | 272 s | Stopped | 3456 × 3456 is over the app's 9.4 megapixel limit |
 
-The 3072 picture had heavier contrast, smeared brick and grittier ground than its 1024 original.
+| 1024 original | After Refine and Upscale, 3072 × 3072 |
+| --- | --- |
+| <a href="images/size-test/cat-1024.jpg"><img src="images/size-test/cat-1024.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> | <a href="images/size-test/cat-3072.jpg"><img src="images/size-test/cat-3072.jpg" width="260" alt="Orange tabby cat running down a wet brick alley, enlarged with heavier contrast"></a> |
+| Whole picture 46 s | 4 min 33 s in total: picture 46 s, Refine 210 s, Upscale 8 s |
+
+The 3072 picture has heavier contrast, smeared brick and grittier ground than its 1024 original.
