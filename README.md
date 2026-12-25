@@ -94,6 +94,40 @@ macOS and Linux commands, and the original download links, are in [docs/MODELS.m
 
 The first five are the required pack. The other three are optional. All except the 18+ LoRA are on the [release page](../../releases/latest). All of them were published by their authors under Apache-2.0. [Sources, checksums and credits](docs/MODELS.md).
 
+### Why is Huihui in five parts?
+
+`Huihui-01.part` to `Huihui-05.part` are **one file cut into five pieces**: `Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf`. GitHub does not accept files over 2 GiB, and this one is 5.33 GB. Think of one film split across five discs.
+
+- **You need all five.** One part does nothing by itself. They are not five models or five quality levels.
+- **Nothing is lost.** Joined in order, they are byte for byte the same as the original file.
+
+**Is it required?** No. Huihui is an optional replacement for the standard text encoder, the part that reads your prompt. It has its refusal training removed. It does not write prompts for you, and its effect on pictures is experimental.
+
+**Use it in Pocket Graph Studio.** You do not need to join anything:
+
+1. Download all five parts from the [release page](../../releases/latest) to your phone. Allow about 11 GB of free space.
+2. Open the **Load Text Encoder** node and tap **Import 5 parts**.
+3. Select all five files together. The app checks each part and joins them for you.
+4. When the check finishes, make sure Huihui is selected, then tap **Apply**. To go back, choose the standard encoder in the same node.
+
+If the app says a part is missing, ended early or differs, download that part again, then select all five again.
+
+**Use it in another app**, such as PocketPal or LM Studio. Those need the single `.gguf`, not the parts. Download **i1-Q4_0** from [Hugging Face](https://huggingface.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF), or join the parts yourself in the folder that holds them.
+
+Windows Command Prompt:
+
+```bat
+copy /b Huihui-01.part+Huihui-02.part+Huihui-03.part+Huihui-04.part+Huihui-05.part Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf
+```
+
+macOS or Linux:
+
+```sh
+cat Huihui-0[1-5].part > Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf
+```
+
+The finished file should be exactly 5,325,940,384 bytes. Its SHA-256 is in [docs/MODELS.md](docs/MODELS.md).
+
 ## The High-res Refine workflow
 
 [`workflows/PocketGraph-Refine-3072.json`](workflows/PocketGraph-Refine-3072.json) is the current workflow. It draws a 1024 image, repairs faces, hands and feet, redraws the picture in tiles at 1536 to add detail, then enlarges it to 3072.
