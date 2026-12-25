@@ -6,11 +6,7 @@
 name: guide
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "guide/**"
-      - ".github/workflows/guide.yml"
+  # Manual only in Pocket Graph Studio: this is the upstream app's guide.
   workflow_dispatch:
 
 permissions:

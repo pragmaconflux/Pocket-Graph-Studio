@@ -151,9 +151,9 @@ private val accent=Color(0xff9dccff)
     if(remove!=0){
         val plan=remember(remove,p,ins,graph){graph.planSubjectRemoval(node.copy(params=p,ins=ins),remove)}
         var chosen by remember(remove){mutableStateOf(emptySet<Int>())}
-        AlertDialog(onDismissRequest={remove=0},title={Text("Delete Subject $remove?")},
+        PopupAlert(onDismissRequest={remove=0},title={Text("Delete Subject $remove?")},
             text={
-                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
                     Text("This removes the subject’s details. Other subject numbers stay the same.")
                     if(plan.mentions)Text("Review mentions of Subject $remove in Scene before applying.",color=accent)
                     if(plan.disconnected.isNotEmpty()){
@@ -168,11 +168,11 @@ private val accent=Color(0xff9dccff)
                         }
                     }
                 }
-            },confirmButton={TextButton(onClick={
+            },confirmButton={Button(onClick={
                 detach(plan.disconnected,chosen)
                 change(plan.draft.params,plan.draft.ins)
                 remove=0
-            }){Text("Delete subject",color=Color(0xffffaaaa))}},
+            }){Text("Delete subject")}},
             dismissButton={TextButton(onClick={remove=0}){Text("Cancel")}})
     }
     @Composable fun binding(k:String){

@@ -16,8 +16,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 /** Shared spacing for the node editor and menu panels. */
 private val ink=Color(0xff1f2126)
@@ -29,10 +27,10 @@ private val link=Color(0xffb9d8ff)
 @Composable internal fun Tight(content:@Composable ()->Unit)=
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp,content=content)
 
-/** Insets are applied here so the bottom row stays above the gesture bar and keyboard. */
+/** SafeDialog keeps the bottom row above the gesture bar and keyboard. */
 @Composable internal fun PopupCard(close:()->Unit,width:Int=560,color:Color=Color(0xff21242a),content:@Composable ColumnScope.()->Unit)=
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
-        Surface(Modifier.safeDrawingPadding().padding(horizontal=10.dp,vertical=8.dp).widthIn(max=width.dp).fillMaxWidth(),
+    SafeDialog(close){
+        Surface(Modifier.padding(horizontal=10.dp,vertical=8.dp).widthIn(max=width.dp).fillMaxWidth(),
             shape=RoundedCornerShape(18.dp),color=color,contentColor=MaterialTheme.colorScheme.onSurface){
             Tight{Column(Modifier.padding(horizontal=14.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)}
         }

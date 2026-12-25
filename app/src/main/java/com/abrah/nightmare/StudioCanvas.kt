@@ -561,7 +561,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 val y = top+i*34
                 paint.color = 0xff191b1f.toInt()
                 c.drawRoundRect(10f,y,W-10,y+29,13f,13f,paint)
-                text(c,if(n.kind==StudioType.DETAIL && field.key=="denoise" && n.params["detect"]==DETAIL_ALL)"face" else field.key,21f,y+20,0xffb8bcc4.toInt(),14f)
+                text(c,if(n.kind==StudioType.DETAIL && field.key=="denoise" && n.params["detect"]==DETAIL_ALL)"face" else if(field.key=="prefix")"title" else field.key,21f,y+20,0xffb8bcc4.toInt(),14f)
                 val value = if(field.key=="lora" && field.value==PocketComfy.SPEED) "SFT · 4-step 60K" else if(field.key=="photo") (if(field.value.isBlank()) "Choose photo…" else "Photo selected")
                     else if(field.key=="mask") (if(field.value.isBlank()) "Paint mask…" else "Edit mask…")
                     else if(field.key=="layout") (if(field.value.isBlank()) "Draw boxes" else "Edit boxes") else field.value.removeSuffix(".safetensors").let { if (it.length > 19) it.take(17)+"…" else it }

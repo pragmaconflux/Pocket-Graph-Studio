@@ -120,8 +120,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     fun undo() { if(history.isNotEmpty()) { redoStack.addLast(graph); change(history.removeLast(),false) } }
     fun redo() { if(redoStack.isNotEmpty()) { history.addLast(graph); change(redoStack.removeLast(),false) } }
     fun restorePrevious() {
-        runCatching { change(StudioGraph.read(backup.readText())); reset++ }
-            .onFailure { notice="No previous draft available." }
+        val g=runCatching { StudioGraph.read(backup.readText()) }.getOrNull()
+        if(g==null) notice="No previous draft available." else openTab(g,"Previous draft",null)
     }
     private val last = File(app.filesDir, "last.png")
     private val history = ArrayDeque<StudioGraph>()
@@ -130,6 +130,32 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var paused by mutableStateOf(false)
     var panel by mutableStateOf("")
     var lastSaved by mutableStateOf(true)
+    /** The gallery file for the last saved image. */
+    data class SavedImage(val uri:String,val title:String,val entry:String)
+    var savedImage by mutableStateOf(prefs.getString("savedUri",null)?.let{
+        SavedImage(it,prefs.getString("savedTitle","").orEmpty(),prefs.getString("savedEntry","").orEmpty())
+    })
+        private set
+    private var stagedImage:SavedImage?=null
+    /** Stored with last.png, which is the picture shown after a restart. */
+    private fun storeImage(image:SavedImage){
+        prefs.edit().putString("savedUri",image.uri).putString("savedTitle",image.title).putString("savedEntry",image.entry).apply()
+    }
+    fun renameImage(title:String) {
+        val image=savedImage?:return
+        viewModelScope.launch {
+            try {
+                require(ImageTitle.valid(title)) { ImageTitle.HELP }
+                withContext(Dispatchers.IO) { ImageSaver.rename(app,Uri.parse(image.uri),title) }
+                Lab.retitle(image.entry,title)
+                // A newer image may have finished in the meantime.
+                val renamed=image.copy(title=title)
+                if(savedImage?.uri==image.uri) savedImage=renamed
+                if(prefs.getString("savedUri",null)==image.uri) storeImage(renamed)
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) { notice="Could not rename the image. "+e.message }
+        }
+    }
     var pausedBetween by mutableStateOf(false)
     fun moveJob(i:Int,delta:Int) {
         if(i !in queue.indices)return
@@ -166,37 +192,99 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var selectMode by mutableStateOf(false)
     var selectedIds by mutableStateOf(setOf<Int>())
     fun saveStyle()=options.edit().putBoolean("dock",showDock).putBoolean("stats",showStats).putFloat("previewDp",previewDp).putBoolean("compact",compact).putInt("wires",wiring).putFloat("corner",corner).putInt("accent",accent).putInt("theme",theme).putFloat("alpha",alpha).putInt("grid",grid).putBoolean("mini",mini).apply()
-    val tabs=mutableStateListOf<StudioGraph>()
-    private val tabSaved=mutableListOf<StudioGraph?>()
+    /** Every open workflow. The entry at [tab] is refreshed from the live graph by [park]. */
+    val tabs=mutableStateListOf<WorkTab>()
     var tab by mutableIntStateOf(0)
+        private set
     private val workbench=android.util.AtomicFile(File(app.filesDir,"studio-tabs.json"))
+    private var lastId=0
+    /** Ids are not reused, so a save that finishes late cannot reach another tab. */
+    private fun nextId():Int{lastId=maxOf(lastId,tabs.maxOfOrNull{it.id}?:0)+1;return lastId}
+    private fun park(){
+        if(tab in tabs.indices)tabs[tab]=tabs[tab].copy(graph=graph,saved=savedGraph,undo=history.toList(),redo=redoStack.toList())
+    }
     private fun storeTabs(){
         if(tabs.isEmpty())return
-        tabs[tab]=graph
-        while(tabSaved.size<tabs.size)tabSaved.add(null)
-        tabSaved[tab]=savedGraph
+        park()
         runCatching{
-            val data=JSONObject().put("current",tab)
-                .put("graphs",org.json.JSONArray(tabs.map{it.json()}))
-                .put("dirty",org.json.JSONArray(tabs.indices.map{tabs[it]!=tabSaved[it]}))
             val stream=workbench.startWrite()
-            try{stream.write(data.toString().toByteArray());workbench.finishWrite(stream)}
+            try{stream.write(StudioTabs.write(tabs,tab).toByteArray());workbench.finishWrite(stream)}
             catch(e:Exception){workbench.failWrite(stream);throw e}
         }.onFailure{notice="Could not save all tabs. Export important workflows."}
     }
     private fun restoreTabs(){
-        if(!workbench.baseFile.exists())return
-        runCatching{
-            val state=JSONObject(workbench.readFully().toString(Charsets.UTF_8))
-            val list=state.getJSONArray("graphs");require(list.length() in 1..8)
-            val active=state.getInt("current");require(active in 0 until list.length())
-            val loaded=List(list.length()){StudioGraph.read(list.getString(it))}
-            val flags=state.getJSONArray("dirty")
-            tab=active;tabs.addAll(loaded)
-            loaded.forEachIndexed{i,g->tabSaved.add(g.takeUnless{flags.optBoolean(i,true)})}
-            graph=tabs[tab];savedGraph=tabSaved[tab];mark(savedGraph==null)
-        }.onFailure{notice="Restored the active draft. Other tabs could not be read."}
+        if(workbench.baseFile.exists())runCatching{
+            val (loaded,active)=StudioTabs.read(workbench.readFully().toString(Charsets.UTF_8))
+            tabs.addAll(loaded);tab=active
+            graph=tabs[tab].graph;savedGraph=tabs[tab].saved;mark(savedGraph==null)
+        }.onFailure{
+            // The next change rewrites this file, so keep what could not be read.
+            runCatching{workbench.baseFile.copyTo(File(app.filesDir,"studio-tabs.unreadable.json"),overwrite=true)}
+            notice="Restored the active draft. Other tabs could not be read."
+        }
+        if(tabs.isEmpty()){tab=0;tabs.add(WorkTab(1,graph,savedGraph,StudioTabs.BLANK))}
     }
+    /** Shows tab [i]. Park the current tab first unless it is being replaced. */
+    private fun show(i:Int){
+        tab=i
+        val t=tabs[i]
+        savedGraph=t.saved
+        graph=t.graph
+        history.clear();history.addAll(t.undo)
+        redoStack.clear();redoStack.addAll(t.redo)
+        canUndo=history.isNotEmpty();canRedo=redoStack.isNotEmpty()
+        mark(graph!=savedGraph)
+        selectMode=false;selectedIds=emptySet();reset++
+        writeDraft()
+    }
+    fun switchTab(i:Int) {
+        if(i !in tabs.indices || i==tab || importing)return
+        park();show(i)
+    }
+    fun newTab() {
+        if(importing)return
+        if(tabs.size>=StudioTabs.LIMIT){notice=StudioTabs.FULL;return}
+        val g=StudioGraph.starter()
+        park()
+        tabs.add(WorkTab(nextId(),g,g,StudioTabs.unique(StudioTabs.BLANK,tabs.map{it.name})))
+        show(tabs.lastIndex)
+    }
+    /** Opens [g] beside the other workflows. Returns false, changing nothing, when there is no room. */
+    fun openTab(g:StudioGraph,name:String,saved:StudioGraph?,library:Boolean=false):Boolean {
+        if(importing){notice="Wait for the import to finish.";return false}
+        park()
+        val i=StudioTabs.place(tabs,tab)
+        if(i<0){notice=StudioTabs.FULL;return false}
+        val others=tabs.filterIndexed{n,_->n!=i}.map{it.name}
+        val t=WorkTab(nextId(),g,saved,if(library)name else StudioTabs.unique(name,others),library)
+        if(i<tabs.size)tabs[i]=t else tabs.add(t)
+        show(i)
+        return true
+    }
+    fun closeTab(id:Int) {
+        val i=tabs.indexOfFirst{it.id==id}
+        if(i<0 || importing)return
+        park()
+        if(tabs.size==1){
+            val g=StudioGraph.starter()
+            tabs[0]=WorkTab(nextId(),g,g,StudioTabs.BLANK)
+            show(0)
+            return
+        }
+        lastId=maxOf(lastId,id)
+        val next=StudioTabs.afterClose(tabs.size,tab,i)
+        val current=i==tab
+        tabs.removeAt(i)
+        if(current)show(next) else {tab=next;storeTabs()}
+    }
+    private fun updateTabs(next:List<WorkTab>) {
+        next.forEachIndexed{i,t->if(tabs[i]!=t)tabs[i]=t}
+        savedGraph=tabs[tab].saved
+        mark(graph!=savedGraph)
+        storeTabs()
+    }
+    fun renameWorkflow(from:String,to:String){library.rename(from,to);park();updateTabs(StudioTabs.renamed(tabs,from,to))}
+    fun deleteWorkflow(name:String){library.delete(name);park();updateTabs(StudioTabs.deleted(tabs,name))}
     var liveImage by mutableStateOf<android.graphics.Bitmap?>(null)
     var live by mutableStateOf(prefs.getBoolean("live",true))
     fun checkPrompt()=viewModelScope.launch {
@@ -213,24 +301,6 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         }catch(e:Exception){notice=(e as? IllegalArgumentException)?.message?:"Check the workflow and local Qwen tokenizer."}
     }
     fun toggleLive(){live=!live;prefs.edit().putBoolean("live",live).apply()}
-    fun switchTab(i:Int,close:Boolean=false) {
-        if(i !in 0..maxOf(1,tabs.size) || importing)return
-        if(!close && i>=8){notice="Up to eight open workflows. Save and close one tab first.";return}
-        if(tabs.isEmpty())tabs.add(graph)
-        tabs[tab]=graph
-        while(tabSaved.size<tabs.size)tabSaved.add(savedGraph)
-        tabSaved[tab]=savedGraph
-        if(close && tabs.size>1){tabs.removeAt(tab);tabSaved.removeAt(tab)}
-        if(!close && i==tabs.size)tabs.add(StudioGraph.starter())
-        tab=i.coerceIn(tabs.indices)
-        if(tabSaved.size<tabs.size)tabSaved.add(tabs.last())
-        savedGraph=tabSaved[tab]
-        change(tabs[tab],false)
-        mark(graph!=savedGraph)
-        storeTabs()
-        history.clear();redoStack.clear();canRedo=false;canUndo=false
-        selectedIds=emptySet();reset++
-    }
     fun exportBench(uri:Uri)=viewModelScope.launch {
         try {
             withContext(Dispatchers.IO) {
@@ -245,7 +315,6 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var graph by mutableStateOf(recover())
         private set
     private var savedGraph: StudioGraph? = graph.takeUnless { dirty }
-    private fun saved() { savedGraph=graph; mark(false);storeTabs() }
     var notice by mutableStateOf<String?>(null)
     var preview by mutableStateOf(if (last.isFile) BitmapFactory.decodeFile(last.path) else null)
     var status by mutableStateOf("Ready")
@@ -300,20 +369,27 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
 
     fun saveNamed(name: String, overwrite: Boolean) {
         val snapshot = graph
+        val id = tabs[tab].id
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { library.save(name,snapshot,overwrite) }
                 Lab.backup(name,snapshot)
-                if(graph==snapshot) saved()
+                park()
+                updateTabs(StudioTabs.saved(tabs,id,name,snapshot))
                 notice = "Saved “$name” in Workflows on this phone."
             } catch (e: Exception) { notice = "Could not save workflow. " + e.message }
         }
     }
     fun openNamed(name: String) = viewModelScope.launch {
         try {
+            val open=tabs.indexOfFirst{it.library && it.name==name}
+            if(open>=0) {
+                switchTab(open)
+                if(tab==open && dirty) notice="“$name” is already open with unsaved changes. Close its tab first to load the saved copy."
+                return@launch
+            }
             val saved = withContext(Dispatchers.IO) { library.open(name) }
-            change(saved); this@StudioEngine.saved()
-            reset++
+            openTab(saved,name,saved,true)
         } catch (e: Exception) { notice = "Could not open workflow. " + e.message }
     }
 
@@ -328,9 +404,12 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         mark(g!=savedGraph)
         canRedo=redoStack.isNotEmpty()
         canUndo = history.isNotEmpty()
+        writeDraft()
+    }
+    private fun writeDraft() {
         runCatching {
+            val content=graph.json()
             val tmp = File(app.filesDir, "studio.tmp")
-            val content=g.json()
             require(content.length<=4194304) { "Draft too large." }
             tmp.outputStream().use { it.write(content.toByteArray()); it.fd.sync() }
             if(draft.exists()) draft.copyTo(backup,overwrite=true)
@@ -363,18 +442,23 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 }
                 StudioGraph.read(raw).upgradeLayout() to (JSONObject(raw).optJSONObject("extra")?.optInt("pocketStudio") != 1)
             }
-            change(g)
-            if(!converted) saved()
-            reset++
-            if (converted) notice = "Converted MOSS to the phone layout. Review both prompts, LoRAs and sampler settings. Unsupported nodes are omitted and templates use phone defaults. Undo restores your graph."
+            val title=withContext(Dispatchers.IO) { displayName(uri) }
+            if (openTab(g,title,g.takeUnless{converted}) && converted) notice = "Converted MOSS to the phone layout. Review both prompts, LoRAs and sampler settings. Unsupported nodes are omitted and templates use phone defaults. Your other workflows are still open in their tabs."
         } catch (e: Exception) { notice = "Cannot open this MOSS workflow. " + e.message }
     }
+    private fun displayName(uri:Uri)=runCatching{
+        app.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{
+            if(it.moveToFirst())it.getString(0) else null
+        }
+    }.getOrNull().orEmpty().substringBeforeLast('.').ifBlank{"Imported"}
     fun export(uri: Uri, text: String) = viewModelScope.launch {
+        val id=tabs[tab].id
         try {
             withContext(Dispatchers.IO) {
                 checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(text) }
             }
-            if(graph.json()==text) saved()
+            park()
+            updateTabs(tabs.map{if(it.id==id && it.graph.json()==text)it.copy(saved=it.graph) else it})
             notice = if ("NegativeEmbeddingSubtraction" in text || "StudioMossLayout" in text) "Workflow saved with Studio-specific nodes."
                 else "Workflow saved. Desktop ComfyUI needs the corresponding desktop weights."
         } catch (e: Exception) { notice = "Export failed. " + e.message }
@@ -498,7 +582,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 e.message.orEmpty().contains("CFG") -> "guidance"
                 e.message.orEmpty().contains("positive prompt") -> "empty prompt"
                 e.message.orEmpty().contains("queue slots") -> "queue full"
-                e.message.orEmpty().contains("filename") -> "output prefix"
+                e.message.orEmpty().contains("image title") -> "output prefix"
                 e.message.orEmpty().contains("MOSS-S24") -> "pack unavailable"
                 else -> "workflow validation"
             }
@@ -575,6 +659,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     track(breakdown)
                     if(chain.sampler!=0)withContext(Dispatchers.IO){StudioHistory.record(app,plan.positive,plan.negative)}
                     preview = png
+                    lastSaved=stagedImage!=null
+                    stagedImage?.let{savedImage=it}
                     val elapsed = (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000.0
                     status = (if(lastSaved)"Saved" else "Preview") + when {
                         identical -> " · Repeat"
@@ -746,14 +832,15 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             }finally { BackendIdle.end(); RunLock.release("studio-chain") }
         }
         check(!stopped){"cancelled"}
-        lastSaved=pipe.save
+        stagedImage=null
         if(pipe.save) {
             status="Saving PNG"
             val temp=File(app.cacheDir,"studio-output.png")
+            val saved:String
             try {
                 temp.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)) }
                 check(!stopped){"cancelled"}
-                ImageSaver.savePngFile(app,temp,p.prefix,if(embed) PngInfo.Info("","",snapshot.json()) else null)
+                saved=ImageSaver.savePngFile(app,temp,p.prefix,if(embed) PngInfo.Info("","",snapshot.json()) else null)
                 temp.copyTo(last,overwrite=true)
             }finally{ temp.delete() }
             gridSheet?.takeIf{it.accepts(snapshot)}?.let{sheet->
@@ -766,7 +853,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     }
                 }.onFailure{sheet.close();gridSheet=null;track("Comparison sheet failed");notice="Individual images saved. Could not write the comparison sheet."}
             }
-            Lab.record(snapshot,image,android.os.SystemClock.elapsedRealtime()-start)
+            val entry=Lab.record(snapshot,image,android.os.SystemClock.elapsedRealtime()-start)
+            stagedImage=SavedImage(saved,p.prefix,entry.orEmpty()).also(::storeImage)
             track("Saved PNG after ${android.os.SystemClock.elapsedRealtime()-start} ms")
         }else track("Preview complete. No gallery output.")
         return image

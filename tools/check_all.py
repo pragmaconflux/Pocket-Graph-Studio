@@ -33,7 +33,8 @@ if any(a.startswith("-") and a != "--quick" for a in sys.argv[1:]):
 
 tmp = Path(tempfile.mkdtemp(prefix="pg-checks-"))
 classes = tmp / "classes"
-example = home / "Studio-0.8.5-Advanced-Prompt.json"
+example = tools / "fixtures/advanced-prompt.json"
+workflow = repo / "workflows/PocketGraph-Refine-3072.json"
 pack = home / "MOSS-S24-4step"
 optional = home / "Optional"
 encoder = home / "Studio-Models/Text-Encoders/Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf"
@@ -149,7 +150,8 @@ jobs = [
     host("Check071", *(old / "Studio-Workflows-0.7.0" / n for n in
                        ("01-Neural-GPU-test.json", "02-Real-ESRGAN-original-and-2x.json")), needs=[fixtures]),
     host("Check080"), host("Check081", example, out("081.json"), needs=[example]),
-    *(host(f"Check{n}", example, needs=[example]) for n in ("082", "083", "084", "085", "086", "087", "088")),
+    *(host(f"Check{n}", example, needs=[example]) for n in ("082", "083", "084", "085", "086", "087", "088", "089")),
+    host("CheckWorkflow", example, workflow, needs=[example, workflow]),
     host("CheckColdStart"), host("PolicyCheck"), host("TileCheck"),
     host("CheckPocket", home / "Archive/research/comfy-moss.json", out("pocket.json"),
          needs=[home / "Archive/research/comfy-moss.json"]),
@@ -162,7 +164,7 @@ jobs = [
     python("check_neural.py", modules=["numpy", "onnxruntime"]),
     python("test_studio70_gpu.py", repo / "app/src/main/assets", modules=["moderngl"]),
 ]
-# These read several gigabytes each, so they run one after another.
+# These read several gigabytes each, so only two run at a time.
 heavy = [
     python("check_pack.py", apk, pack, needs=[apk, pack]),
     host("CheckShared", pack, needs=[pack]),
@@ -206,7 +208,7 @@ try:
     print(f"Compiling {len(sources)} host checks", flush=True)
     run(java / "javac", "-encoding", "UTF-8", "-nowarn", "-cp", paths, "-d", classes, *sources)
     large = [] if quick else chosen(heavy)
-    with ThreadPoolExecutor(1) as slow, ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(2) as slow, ThreadPoolExecutor(4) as pool:
         later = slow.map(attempt, large)
         states = list(pool.map(attempt, chosen(jobs))) + list(later)
     if quick:

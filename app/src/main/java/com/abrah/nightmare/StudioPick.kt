@@ -116,9 +116,7 @@ private fun kindColor(kind:String)=when(kind){"Face"->Color(0xff7cc4ff);"Hand"->
                 else "Assign a subject to use its face, hair, hand or foot description. Neutral keeps the look that is already there.")
         }
         if(ask.more)Tools{Tool("Choose automatically for the rest of this queue"){vm.pickAll(picks.filter{it.on})}}
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
-            TextButton(onClick={vm.stop()}){Text("Stop",color=Color(0xffffa4a4))}
-            Spacer(Modifier.weight(1f))
+        Footer({TextButton(onClick={vm.stop()}){Text("Stop",color=dangerText)}}){
             TextButton(onClick={ask.answer.complete(emptyList())}){Text("Skip details")}
             Button(enabled=count>0,onClick={ask.answer.complete(picks.filter{it.on})}){Text(if(count==1)"Redraw 1 area" else "Redraw $count areas")}
         }

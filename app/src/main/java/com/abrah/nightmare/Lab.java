@@ -78,8 +78,9 @@ public class Lab extends Fragment {
   File[] f=history().listFiles((d,n)->n.endsWith(".json"));if(f==null)return new File[0];
   Arrays.sort(f,Collections.reverseOrder());return f;
  }
- public static void record(StudioGraph g,Bitmap b,long ms){
-  if(app==null)return;
+ /** @return the history entry name, or null when nothing was recorded. */
+ public static String record(StudioGraph g,Bitmap b,long ms){
+  if(app==null)return null;
   final Bitmap thumb;
   try{
    last=String.format(Locale.US,"%d × %d  •  %.1f s incl. save",b.getWidth(),b.getHeight(),ms/1000.);
@@ -87,7 +88,7 @@ public class Lab extends Fragment {
    thumb=Bitmap.createBitmap(Math.max(1,Math.round(b.getWidth()*scale)),Math.max(1,Math.round(b.getHeight()*scale)),Bitmap.Config.ARGB_8888);
    new Canvas(thumb).drawBitmap(b,null,new Rect(0,0,thumb.getWidth(),thumb.getHeight()),new Paint(Paint.FILTER_BITMAP_FLAG));
    main.post(()->{previous=recent;recent=thumb;});
-  }catch(RuntimeException|OutOfMemoryError ignored){return;}
+  }catch(RuntimeException|OutOfMemoryError ignored){return null;}
   String name=stamp();
   io.execute(()->{try{
    history().mkdirs();
@@ -101,6 +102,18 @@ public class Lab extends Fragment {
     new File(history(),old.getName().replace(".json",".jpg")).delete();old.delete();
    }
   }catch(Exception ex){note("Render saved, but history could not be written.");}});
+  return name;
+ }
+ /** Shows a new image title in Gallery. Runs after any pending record. */
+ public static void retitle(String entry,String title){
+  if(app==null||entry==null||entry.isEmpty())return;
+  io.execute(()->{try{
+   File f=new File(history(),entry+".json");if(!f.isFile())return;long when=f.lastModified();
+   StudioGraph g=StudioGraph.Companion.read(new String(Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8));
+   File tmp=new File(history(),entry+".tmp");
+   Files.write(tmp.toPath(),g.titled(title).json().getBytes(StandardCharsets.UTF_8));
+   Files.move(tmp.toPath(),f.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);f.setLastModified(when);
+  }catch(Exception ex){note("Image renamed. Gallery still shows the old title.");}});
  }
  static boolean editable(StudioEngine e){
   if(LabShared.working.get()||LabEdit.running||e.getBusy()||e.getImporting()||e.getReleasing()||e.getWaiting()>0){note("Wait for the queue to finish.");return false;}return true;
@@ -126,7 +139,7 @@ public class Lab extends Fragment {
     if(next.compile().getSpeed()!=1.0){note("Enable the stock four-step SFT LoRA.");return;}
     e.change(next,true);note("Fixed seed "+seed+" • Batch 1 • Undo to revert");
    }catch(Exception ex){note("Check graph links and parameters. "+ex.getMessage());}
-  }).show();
+  }).setNegativeButton("Cancel",null).show();
  }
  void menu(){
   StudioEngine e=current.get();if(e==null){note("Open the graph first.");return;}
@@ -157,17 +170,17 @@ public class Lab extends Fragment {
     case 10:if(editable(e))e.release(false);break;
 
    }
-  }).show();
+  }).setNegativeButton("Cancel",null).show();
  }
  void restore(StudioEngine e){
   File[] files=entries();if(files.length==0){note("History starts with your first saved render.");return;}
   String[] title=new String[files.length];for(int i=0;i<title.length;i++)title[i]=new SimpleDateFormat("MMM d, HH:mm:ss",Locale.getDefault()).format(new Date(files[i].lastModified()));
   new AlertDialog.Builder(getActivity()).setTitle("Restore graph • last 30").setItems(title,(d,i)->{
    if(!editable(e))return;
-   try{e.change(StudioGraph.Companion.read(new String(Files.readAllBytes(files[i].toPath()),StandardCharsets.UTF_8)),true);}
+   try{StudioGraph g=StudioGraph.Companion.read(new String(Files.readAllBytes(files[i].toPath()),StandardCharsets.UTF_8));e.openTab(g,g.title(),g,false);}
    catch(Exception ex){note("Could not restore graph.");}
   }).setNeutralButton("Clear history",(d,i)->new AlertDialog.Builder(getActivity()).setMessage("Delete saved render settings? Images will stay.")
-   .setPositiveButton("Delete",(a,b)->io.execute(()->{for(File f:files)f.delete();})).setNegativeButton("Cancel",null).show()).show();
+   .setPositiveButton("Delete",(a,b)->io.execute(()->{for(File f:files)f.delete();})).setNegativeButton("Cancel",null).show()).setNegativeButton("Cancel",null).show();
  }
  void select(StudioEngine e,boolean duplicate){
   List<StudioNode> nodes=e.getGraph().getNodes();

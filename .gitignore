@@ -111,6 +111,11 @@ docs/DEVICES.md
 !/guide/pages/models/
 # ⭐ The build guide is public too: how to get a working APK from a clean clone.
 !/docs/BUILDING.md
+# Pocket Graph Studio: its user guide and model list.
+!/docs/GUIDE.md
+!/docs/MODELS.md
+# Small old workflows that tools/check_all.py reads.
+!/tools/fixtures/legacy-inputs.zip
 # MkDocs build output, from `mkdocs build -f guide/mkdocs.yml` (site_dir: ../site).
 /site/
 

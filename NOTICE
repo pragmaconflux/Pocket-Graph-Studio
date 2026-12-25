@@ -1,4 +1,4 @@
-Pocket Graph Studio 0.3.0, local noncommercial adaptation
+Pocket Graph Studio 0.8.9, local noncommercial adaptation
 Modified for the Galaxy S24+ and S26 Ultra with a separate app identity, local-only runtime,
 verified folder import, a modular editor and a ComfyUI MOSS workflow converter.
 Based on https://github.com/AbrahamPaulJ/nightmare-mobile at 8d02947.
@@ -66,9 +66,10 @@ Qualcomm AI Runtime (QAIRT / QNN)
     Runtime libraries used to execute models on the Hexagon NPU. Distributed
     under Qualcomm's own licence terms, which are separate from and not
     superseded by this project's licence. Not included in this repository.
-    Not in the APK either: the app downloads QAIRT 2.51's runtime libraries for
-    the phone's own NPU, unchanged, from
-    https://huggingface.co/AbrahamPJ/nightmare-qnn-251.
+    Pocket Graph Studio differs from the original app here: it has no network
+    permission, so its release APK contains the runtime libraries. They remain
+    under Qualcomm's terms. The original app downloads QAIRT 2.51's libraries
+    from https://huggingface.co/AbrahamPJ/nightmare-qnn-251 instead.
     The backend and libnmqnn.so are compiled against QAIRT 2.49.0.260730's
     QNN headers and QNN SampleApp sources (Qualcomm, "Confidential and
     Proprietary" in their headers, under the SDK's licence). Those files

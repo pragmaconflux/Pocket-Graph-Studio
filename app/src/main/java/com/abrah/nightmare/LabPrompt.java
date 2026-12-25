@@ -12,7 +12,7 @@ final class LabPrompt {
    titles.add("#"+n.getId()+"  "+(text.isEmpty()?"Empty text":text.substring(0,Math.min(65,text.length()))));
   }
   if(nodes.isEmpty()){note("Add a text node first.");return;}
-  new AlertDialog.Builder(host.getActivity()).setTitle("Edit a text node").setItems(titles.toArray(new String[0]),(d,i)->edit(host,e,g,nodes.get(i))).show();
+  new AlertDialog.Builder(host.getActivity()).setTitle("Edit a text node").setItems(titles.toArray(new String[0]),(d,i)->edit(host,e,g,nodes.get(i))).setNegativeButton("Cancel",null).show();
  }
  static void edit(Lab host,StudioEngine e,StudioGraph g,StudioNode n){
   Activity a=host.getActivity();LinearLayout l=host.column();ScrollView s=new ScrollView(a);s.addView(l);

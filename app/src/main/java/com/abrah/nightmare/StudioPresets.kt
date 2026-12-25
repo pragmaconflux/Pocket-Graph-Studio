@@ -1,8 +1,6 @@
 package com.abrah.nightmare
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -20,8 +18,8 @@ internal fun PromptPresets(text:String, applyText:(String)->Unit) {
     Tool("Presets"){open=true}
     if(!open)return
     val key=name.trim()
-    AlertDialog(onDismissRequest={open=false},title={ Text("Prompt presets") },text={Tight{
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+    PopupAlert(onDismissRequest={open=false},title={ Text("Prompt presets") },text={Tight{
+        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Note("Save this text on the phone, or load a preset into the editor. Tap Apply to update the node.")
             OutlinedTextField(name,{name=it.take(48)},Modifier.fillMaxWidth(),singleLine=true,label={Text("New preset name")})
             Tool("Save current text",on=true,enabled=text.isNotBlank() && key.isNotEmpty() && key !in names && names.size<60){
@@ -45,5 +43,5 @@ internal fun PromptPresets(text:String, applyText:(String)->Unit) {
                 }
             }
         }
-    }},confirmButton={TextButton(onClick={open=false}){Text("Close")}})
+    }},confirmButton={Button(onClick={open=false}){Text("Close")}})
 }

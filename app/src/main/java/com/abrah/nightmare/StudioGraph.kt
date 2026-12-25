@@ -106,6 +106,10 @@ internal data class StudioPlan(
 internal data class StudioGraph(val nodes: List<StudioNode>) {
     val index = nodes.associateBy { it.id }
     fun replace(node: StudioNode) = copy(nodes = nodes.map { if (it.id == node.id) node else it })
+    fun saveNode() = nodes.firstOrNull { it.kind == StudioType.SAVE }
+    /** The title given to saved images. */
+    fun title() = saveNode()?.value("prefix").orEmpty()
+    fun titled(title: String) = saveNode()?.let { replace(it.copy(params = it.params + ("prefix" to title))) } ?: this
     fun pin(ids:Set<Int>,locked:Boolean)=copy(nodes=nodes.map{if(it.id in ids)it.copy(pinned=locked) else it})
     // Auto-insertions and Arrange must not cover a pinned card.
     private fun clearPins(n:StudioNode):StudioNode{
@@ -371,7 +375,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         }
         require(pos.length<=StudioPrompt.CHARACTERS) { "The prompt and LoRA trigger words exceed 65,536 characters. Shorten one of them." }
         val prefix = save.value("prefix")
-        require(prefix.matches(Regex("[A-Za-z0-9 _-]{1,48}"))) { "Use letters, numbers, spaces, _ or - for the filename." }
+        require(ImageTitle.valid(prefix)) { ImageTitle.HELP }
         val neg = expandChoices(prompt("negative"),seed)
         val amount = mix?.let {
             val value = it.value("amount")
@@ -472,7 +476,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 "cfg" -> require((v.toDoubleOrNull() ?: 0.0) in 1.0..15.0) { "Use CFG 1 to 15." }
                 "amount" -> require((v.toDoubleOrNull() ?: -1.0) in 0.0..1.0) { "Use a subtraction amount from 0 to 1." }
                 "strength" -> require((v.toDoubleOrNull() ?: 99.0) in -2.0..2.0) { "Use a strength from −2 to 2." }
-                "prefix" -> require(v.isNotBlank() && v.matches(Regex("[A-Za-z0-9 _-]{1,48}"))) { "Use 1–48 letters, digits, spaces, _ or -." }
+                "prefix" -> require(ImageTitle.valid(v)) { ImageTitle.HELP }
             }
         }
         fun starter(plan: PocketComfy.Plan = PocketComfy.Plan("a red fox sitting in a snowy pine forest at dawn, soft light, photograph")) =

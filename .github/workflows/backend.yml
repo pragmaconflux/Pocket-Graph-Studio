@@ -9,15 +9,8 @@
 name: backend
 
 on:
+  # Manual only in Pocket Graph Studio, which does not ship this build.
   workflow_dispatch:
-  push:
-    paths:
-      - "backend/**"
-      - ".github/workflows/backend.yml"
-  pull_request:
-    paths:
-      - "backend/**"
-      - ".github/workflows/backend.yml"
 
 permissions:
   contents: read

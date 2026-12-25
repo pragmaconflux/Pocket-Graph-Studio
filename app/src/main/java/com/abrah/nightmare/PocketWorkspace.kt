@@ -239,9 +239,9 @@ internal fun PocketWorkspace(setup: PocketSetup, vm: HarnessViewModel, editor: @
         Box(Modifier.weight(1f).fillMaxWidth()) { editor() }
     }
     plan?.let { p ->
-        AlertDialog(onDismissRequest = { plan = null }, title = { Text("Open MOSS-Image?") },
+        PopupAlert(onDismissRequest = { plan = null }, title = { Text("Open MOSS-Image?") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (setup.supported) Text("Hexagon v${setup.runtimeArch}  ·  S24+ memory profile")
                     Text(p.prompt, maxLines = 6)
                     Text("${p.width} × ${p.height}   ·   Seed " + (if (p.seed == 0) "random" else p.seed.toString()))
@@ -249,19 +249,19 @@ internal fun PocketWorkspace(setup: PocketSetup, vm: HarnessViewModel, editor: @
                     if (!setup.ready) Text("Install the model pack before rendering.")
                 }
             },
-            confirmButton = { TextButton(enabled = !vm.working, onClick = {
+            confirmButton = { Button(enabled = !vm.working, onClick = {
                 plan = null
                 try { vm.openPocketPlan(p) } catch (e: Exception) { notice = e.message }
             }) { Text("Open canvas") } },
             dismissButton = { TextButton(onClick = { plan = null }) { Text("Cancel") } })
     }
-    if (confirmExport) AlertDialog(onDismissRequest = { confirmExport = false },
+    if (confirmExport) PopupAlert(onDismissRequest = { confirmExport = false },
         title = { Text("Export to ComfyUI") },
         text = { Text("Exports prompt, size and seed in a four-step Studio workflow. On desktop use Manual Sigmas with 1, 0.91, 0.717, 0.024, 0.") },
-        confirmButton = { TextButton(onClick = { confirmExport = false; save.launch("PocketGraph-MOSS.json") }) { Text("Save JSON") } },
+        confirmButton = { Button(onClick = { confirmExport = false; save.launch("PocketGraph-MOSS.json") }) { Text("Save JSON") } },
         dismissButton = { TextButton(onClick = { confirmExport = false }) { Text("Cancel") } })
     notice?.let { message ->
-        AlertDialog(onDismissRequest = { notice = null }, title = { Text("ComfyUI workflow") },
-            text = { Text(message) }, confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } })
+        PopupAlert(onDismissRequest = { notice = null }, title = { Text("ComfyUI workflow") },
+            text = { Text(message) }, confirmButton = { Button(onClick = { notice = null }) { Text("OK") } })
     }
 }

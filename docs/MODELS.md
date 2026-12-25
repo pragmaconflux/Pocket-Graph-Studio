@@ -1,0 +1,64 @@
+# Model files
+
+These are the files Pocket Graph Studio 0.8.9 is used with. They are copies of the authors' files, on the [release page](../../../releases/latest). Contents are unchanged. Some are renamed or split.
+
+GitHub accepts files up to 2 GiB, so `dit.gguf`, `llm.gguf` and the Huihui encoder are in parts.
+
+## Required pack
+
+Put these five in one folder named `MOSS-S24`, with these exact names. The app checks each one.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `dit.gguf` | 3,217,359,072 | `ea14b359f45302bafdae5421c6b15a218410b04f28868b3d334f1dc4ed142b0d` |
+| `llm.gguf` | 5,379,417,312 | `17670346b4260ddcb0173965145155885024f3c9a4a24389a3370751edbcde24` |
+| `vae.safetensors` | 249,521,372 | `c3bdf94dc67ec69b30ea9fe1fa8340085679cae64d019f7c7e4a9921f1a7f17a` |
+| `tokenizer.json` | 19,989,325 | `06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523` |
+| `moss_sft_4step_rank_64_lora.safetensors` | 594,633,632 | `ee75c67bccdb11343e419b8434e904dbcaec8e7f443b3b722cc4924a69424767` |
+
+## Optional files
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf` | 5,325,940,384 | `2be6282b8ae49c61a7517011589f2460142ee2a63637390f3b350eb5e17edf98` |
+| `Snapshot-Photo-v15.safetensors` | 158,884,144 | `555843795897b5088eb865b98eb4162d47321965197ac0f876632c5e4984e64a` |
+| `MOSS-Image-NSFW-Uncensored-LoRA-ComfyUI.safetensors` | 74,379,592 | `4480e3154fd663d5ee6daa86ac59d0fd211ce495b9dfeedfb914c38f777f3a0b` |
+
+- **Huihui** is a text encoder with its refusal training removed. It is experimental for images. The app imports the five `.part` files directly, so there is no need to join them.
+- **Snapshot Photo** gives a phone-photo look. Put `photo` in the prompt and start at strength 0.5. It was trained for MOSS Base, so results with this SFT model are experimental.
+- **NSFW Uncensored** is for **explicit adult content, 18+ only**. Trigger `moss_xvstyle`, strength 0.7 to 0.9. Use it only for adults, only with consent, and only where it is lawful.
+
+## Joining the parts
+
+**Windows.** Run `join-models.ps1` in the download folder. Add `-Huihui` to also build the single Huihui file.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\join-models.ps1
+```
+
+**macOS and Linux.**
+
+```sh
+mkdir -p MOSS-S24
+cat dit.gguf.part1 dit.gguf.part2 > MOSS-S24/dit.gguf
+cat llm.gguf.part1 llm.gguf.part2 llm.gguf.part3 > MOSS-S24/llm.gguf
+mv vae.safetensors tokenizer.json moss_sft_4step_rank_64_lora.safetensors MOSS-S24/
+shasum -a 256 MOSS-S24/*
+```
+
+Compare the output with the table above.
+
+## Sources and credits
+
+Each author publishes the file under Apache-2.0. The licence text and the four-step LoRA's notice are in `MODEL-LICENSES.txt` on the release page.
+
+| File | Author's page and file |
+| --- | --- |
+| `dit.gguf` | [AbrahamPJ/nightmare-moss-image](https://huggingface.co/AbrahamPJ/nightmare-moss-image/tree/3744d13056d78a26fc5d1eeeb170bfd3c2da3cab), `moss-image-sft-q4_0.gguf`. Made from [MOSS-Image-SFT](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) by the OpenMOSS team |
+| `llm.gguf` | [unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5), `Qwen3.5-9B-Q4_0.gguf`. Made from Qwen3.5 9B by the Qwen team |
+| `vae.safetensors` | [realrebelai/MOSS-Image_GGUFs](https://huggingface.co/realrebelai/MOSS-Image_GGUFs/tree/4f21f583c9213eb2230a09e9b33bfa86605aecf2), `MOSS-VAE.safetensors` |
+| `tokenizer.json` | [OpenMOSS-Team/MOSS-Image-Base](https://huggingface.co/OpenMOSS-Team/MOSS-Image-Base/tree/85975793d8b3d432f1b6e27f352abaa4c2a4c0d3), `tokenizer/tokenizer.json` |
+| `moss_sft_4step_rank_64_lora.safetensors` | [lvladikov/MOSS-SFT-Distill-4step-LoRA](https://huggingface.co/lvladikov/MOSS-SFT-Distill-4step-LoRA/tree/a4d7d0e0fdb301ff373ef5db0dc3a51294d6a18c) |
+| Huihui encoder | [mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF](https://huggingface.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF/tree/4cc15cd6f643e668e18902550f80e2274a212473). Made from [huihui-ai's model](https://huggingface.co/huihui-ai/Huihui-Qwen3.5-9B-abliterated) |
+| Snapshot Photo LoRA | [ai-characters/Smartphone-Snapshot-Photo-Reality_for_MOSS-Image-Base](https://huggingface.co/ai-characters/Smartphone-Snapshot-Photo-Reality_for_MOSS-Image-Base/tree/8267be9245f72f509efb24751337fe4c7104ebe8), version 15, renamed |
+| NSFW LoRA | [axiomofmind/Moss-image-nsfw-uncensored-lora](https://huggingface.co/axiomofmind/Moss-image-nsfw-uncensored-lora/tree/5f24e258ebb2a7d8aa77ee4940504dd57b54d5b9) (adult content) |

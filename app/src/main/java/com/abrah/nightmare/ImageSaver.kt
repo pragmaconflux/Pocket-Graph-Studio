@@ -65,6 +65,22 @@ object ImageSaver {
     fun savePng(ctx: Context, png: ByteArray, name: String, info: PngInfo.Info? = null): String =
         insert(ctx, name, info) { out -> out.write(png) }
 
+    /** Renames an image this app saved. The date stays in the file name. */
+    fun rename(ctx: Context, uri: android.net.Uri, title: String) {
+        val column = MediaStore.Images.Media.DISPLAY_NAME
+        val current = ctx.contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        } ?: throw java.io.IOException("It was moved or deleted.")
+        val next = ImageTitle.renamed(current, title)
+        if (next == current) return
+        val count = try {
+            ctx.contentResolver.update(uri, ContentValues().apply { put(column, next) }, null, null)
+        } catch (e: SecurityException) {
+            throw java.io.IOException("Android no longer lets this app change that file. Rename it in your gallery.")
+        }
+        if (count < 1) throw java.io.IOException("It was moved or deleted.")
+    }
+
     /**
      * The MediaStore dance, once: pending row, write, un-pend.
      *
@@ -79,7 +95,7 @@ object ImageSaver {
         write: (java.io.OutputStream) -> Unit,
     ): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val safe = name.ifBlank { "nightmare" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val safe = ImageTitle.file(name.ifBlank { "nightmare" })
 
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "$safe-$stamp.png")

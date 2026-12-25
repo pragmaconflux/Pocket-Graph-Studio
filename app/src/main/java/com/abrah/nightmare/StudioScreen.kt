@@ -41,6 +41,8 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
     var selected by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableIntStateOf(100) }
     var hint by remember { mutableStateOf<String?>(null) }
+    var closing by remember { mutableStateOf<WorkTab?>(null) }
+    var renaming by remember { mutableStateOf(false) }
     val view = LocalView.current
     DisposableEffect(vm.busy,vm.importing,view) {
         val original = view.keepScreenOn
@@ -50,6 +52,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
     val pick = rememberLauncherForActivityResult(OpenDocument()) { if (it != null) vm.read(it) }
     val save = rememberLauncherForActivityResult(CreateDocument("application/json")) { if (it != null) vm.export(it,vm.graph.json()) }
     val logs = rememberLauncherForActivityResult(CreateDocument("text/plain")) { if (it != null) vm.exportDiagnostics(it) }
+    fun closeTab(t:WorkTab) { if(t.dirty) closing=t else vm.closeTab(t.id) }
     fun queuePrompt() {
         if(vm.releasing || vm.importing) return
         if(!setup.ready) setup.canvas=false
@@ -60,7 +63,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
     }
     DisposableEffect(activity,vm) {
         activity.graphKeys = keys@{ e ->
-            if (vm.panel.isNotEmpty() || field!=null || library || selected!=0 || actions!=0 || warn!=null || vm.notice!=null) return@keys false
+            if (vm.panel.isNotEmpty() || field!=null || library || selected!=0 || actions!=0 || warn!=null || closing!=null || renaming || vm.notice!=null) return@keys false
             if (showImage) {
                 if(e.keyCode==android.view.KeyEvent.KEYCODE_ESCAPE && e.action==0){ showImage=false;return@keys true }
                 return@keys false
@@ -75,7 +78,8 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
             if(e.action!=0)return@keys false
             if(e.repeatCount>0 && !StudioKeys.repeatable(action))return@keys true
             when(action) {
-                "newTab" -> vm.switchTab(vm.tabs.size)
+                "newTab" -> vm.newTab()
+                "closeTab" -> vm.tabs.getOrNull(vm.tab)?.let(::closeTab)
                 "nextTab","backTab" -> vm.switchTab((vm.tab+(if(action=="backTab")-1 else 1)+vm.tabs.size)%vm.tabs.size)
                 "models" -> vm.panel="Models"
                 "gallery" -> vm.panel="Gallery"
@@ -116,7 +120,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                     StudioMenu(vm,tools={Lab.open(activity,vm)},storage={if(!LabEdit.running)setup.canvas=false},fit={canvas?.fit()},add={library=true},result={showImage=true},
                         openJson={pick.launch(arrayOf("*/*"))}, exportJson={save.launch("PocketGraph-MOSS.json")},
                         logs={logs.launch("PocketGraph-Studio-"+System.currentTimeMillis()+".txt")})
-                    Text("Studio"+if(vm.dirty)" •" else "", color=Color.White, fontSize=17.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+                    Text("PocketGraph", color=Color.White, fontSize=17.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
                     if(wide) {
                         if(LocalConfiguration.current.screenWidthDp>=680) Text("   /   "+if(setup.ready)"MOSS   ·   v${setup.runtimeArch}" else "Canvas",color=Color(0xffa8adb8),fontSize=13.sp)
                         TextButton(onClick={vm.panel="Models"}){Text("Models")}
@@ -127,7 +131,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                     HistoryArrow(true,vm.canRedo){vm.redo()}
                     TextButton(enabled=preview!=null,onClick={showImage=true}) { Text("Result") }
                 }
-                if(vm.tabs.size>1) TabStrip(vm)
+                TabStrip(vm,::closeTab)
                 if(vm.selectMode || vm.selectedIds.isNotEmpty()) SelectionStrip(vm)
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     AndroidView(factory={ctx -> StudioCanvas(ctx).also { v ->
@@ -166,21 +170,9 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                     }
                 }
                 if(vm.showStats && (!wide || !busy))StatsStrip(vm)
-                if (busy) RenderProgress(vm)
-                Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-                    TextButton(onClick={library=true}) { Text("+ Node") }
-                    TextButton(onClick={canvas?.fit()}) { Text("Fit · $zoom%") }
-                    if (!busy) Text(vm.status,Modifier.weight(1f),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color(0xffc4ccd8)) else Spacer(Modifier.weight(1f))
-                    TextButton(onClick={vm.panel="Queue"}) { Text("Queue"+if(vm.waiting>0)" · ${vm.waiting}" else "") }
-                    if(!wide && LocalConfiguration.current.screenWidthDp>=410)TextButton(onClick={vm.panel="Gallery"}){ Text("Gallery") }
-                    if(wide)Button(enabled=!vm.releasing && !vm.importing,onClick={queuePrompt()}){Text(if(setup.ready)"▶  Queue Prompt" else "Set up MOSS")}
-                }
-                if(!wide)Button(enabled=!vm.releasing && !vm.importing,onClick={queuePrompt()},
-                    modifier=Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,bottom=10.dp).height(48.dp),
-                    shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.buttonColors(containerColor=blue,contentColor=Color(0xff0f1824))) {
-                    Text(when { !setup.ready -> "Set up MOSS"; vm.importing -> "Importing…"; busy -> "+ Queue prompt  ·  ${vm.waiting} waiting"; else -> "▶   Queue Prompt" },
-                        fontSize=16.sp,fontWeight=FontWeight.SemiBold)
-                }
+                if (busy) RenderProgress(vm,Modifier.padding(horizontal=8.dp,vertical=4.dp))
+                QueueBar(vm,wide,setup.ready,zoom,add={library=true},fit={canvas?.fit()},
+                    title={id->field=StudioField(id,"prefix",view.width/2f,view.height.toFloat())},queue={queuePrompt()})
             }
             if (showImage && preview!=null) {
                 BackHandler { showImage=false }
@@ -192,7 +184,14 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                             Text("${preview.width} × ${preview.height}",fontSize=14.sp,color=Color.White)
                         }
                         CompareResult(vm,preview,Modifier.fillMaxWidth().weight(1f))
-                        Text(if(vm.lastSaved)"Pictures/PocketGraphStudio" else "Preview only",Modifier.padding(vertical=12.dp),fontSize=13.sp,color=Color.White)
+                        val image=vm.savedImage?.takeIf{vm.lastSaved}
+                        Row(Modifier.fillMaxWidth().heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                if(image!=null)Text(image.title,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Text(if(vm.lastSaved)"Pictures/PocketGraphStudio" else "Preview only",fontSize=13.sp,color=Color(0xffc4ccd8))
+                            }
+                            if(image!=null)TextButton(onClick={renaming=true}) { Text("Rename") }
+                        }
                     }
                 }
             }
@@ -208,19 +207,23 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
         if(vm.panel.isNotEmpty()) StudioPanel(vm)
         vm.picker?.let { DetailPicker(vm,it) }
         graph.index[actions]?.let { node -> NodeActions(vm,node) { actions=0 } }
+        if(renaming) vm.savedImage?.let { image -> RenameImage(image.title,close={renaming=false}) { vm.renameImage(it) } }
+        closing?.let { t ->
+            PopupAlert(onDismissRequest={closing=null},title={Text("Close “${t.name}”?")},
+                text={Text("Unsaved changes in this tab will be lost.")},
+                confirmButton={Button(onClick={closing=null;vm.closeTab(t.id)}) { Text("Close tab") }},
+                dismissButton={TextButton(onClick={closing=null}) { Text("Cancel") }})
+        }
         warn?.let { plan ->
-            AlertDialog(onDismissRequest={warn=null},title={Text("Experimental resolution")},
+            PopupAlert(onDismissRequest={warn=null},title={Text("Experimental resolution")},
                 text={Text("${plan.width} × ${plan.height} can exceed available memory, heat the phone or stop the app. Try 1152 first. Your draft is auto-saved.")},
-                confirmButton={TextButton(onClick={warn=null;vm.submit()}) { Text("Queue anyway") }},
+                confirmButton={Button(onClick={warn=null;vm.submit()}) { Text("Queue anyway") }},
                 dismissButton={TextButton(onClick={warn=null}) { Text("Cancel") }})
         }
         if (library) {
             var search by remember { mutableStateOf("") }
             PopupCard({library=false}) {
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("Add node",Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-                    TextButton(onClick={library=false}) {Text("Close")}
-                }
+                Text("Add node",fontSize=18.sp,fontWeight=FontWeight.SemiBold)
                 OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Search nodes")},singleLine=true)
                 Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     if(search.isEmpty()) Shortcuts(vm){library=false}
@@ -240,14 +243,15 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                         }
                     }
                 }
+                Footer { TextButton(onClick={library=false}) {Text("Close")} }
             }
         }
         graph.index[selected]?.let { node ->
             key(node.id) { StudioEditor(node,vm) { selected=0 } }
         }
         vm.notice?.let { msg ->
-            AlertDialog(onDismissRequest={vm.notice=null},title={Text("Studio")},text={Text(msg,Modifier.verticalScroll(rememberScrollState()))},
-                confirmButton={TextButton(onClick={vm.notice=null}) {Text("OK")}})
+            PopupAlert(onDismissRequest={vm.notice=null},title={Text("PocketGraph")},text={Text(msg)},
+                confirmButton={Button(onClick={vm.notice=null}) {Text("OK")}})
         }
     }
 }
@@ -282,7 +286,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
         val v=values.getValue(k)
         val choices=fieldOptions(k,vm)
         if(choices.isNotEmpty()) Box(modifier) { StudioChoice(k,v,choices) { values=values+(k to it) } }
-        else OutlinedTextField(v,{ s -> if (s.length<=32768) values=values+(k to s) },modifier,label={Text(k,maxLines=1)},singleLine=true,
+        else OutlinedTextField(v,{ s -> if (s.length<=32768) values=values+(k to s) },modifier,label={Text(if(k=="prefix")fieldTitle(k) else k,maxLines=1)},singleLine=true,
             keyboardOptions=KeyboardOptions(keyboardType=when(k){
                 "steps","seed" -> KeyboardType.Number
                 "cfg","amount" -> KeyboardType.Decimal
@@ -453,7 +457,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                         StudioType.REGION->Hint("Describe one subject per region. Custom coordinates are percentages of the canvas.")
                         StudioType.BACKDROP->Hint("Connect Load Image to background or enter a solid hex color. The photo is center-cropped to fill.")
                         StudioType.ENCODE->Hint("Denoise changes how much is regenerated. Preserve blends the source back in after rendering.")
-                        StudioType.SAVE -> Hint("Saves a PNG in Pictures/PocketGraphStudio. Result opens your last image.")
+                        StudioType.SAVE -> Hint("Saves a PNG in Pictures/PocketGraphStudio. The title starts the file name, followed by the date and time. Rename a finished image from Result.")
                         else -> Unit
                     }
                     if (node.kind.inputs.isNotEmpty() && (!advanced || promptTab==2)) {
@@ -471,9 +475,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                     if(!advanced || promptTab==3)SaveNodePreset(node.kind,values,vm)
                 }
                 invalid?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=13.sp,maxLines=3,overflow=TextOverflow.Ellipsis) }
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    if(!advanced)TextButton(enabled=!vm.importing,onClick={vm.change(vm.graph.remove(node.id)); close()}) {Text("Delete",color=Color(0xffffa6a6))}
-                    Spacer(Modifier.weight(1f))
+                Footer({TextButton(enabled=!vm.importing && !readingRef,onClick={vm.change(vm.graph.remove(node.id)); close()}) {Text("Delete",color=dangerText)}}) {
                     TextButton(enabled=!vm.importing,onClick=close) {Text("Cancel")}
                     Button(enabled=!vm.importing && !readingRef,onClick={
                         try {

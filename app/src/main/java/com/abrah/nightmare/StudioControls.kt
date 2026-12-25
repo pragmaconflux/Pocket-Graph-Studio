@@ -1,6 +1,5 @@
 package com.abrah.nightmare
 
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -25,7 +24,6 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, result: () -> Unit,
@@ -54,8 +52,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                     item("Export logs…", action=logs)
                 }
                 "Workflow" -> {
-                    item("New tab") { vm.switchTab(if(vm.tabs.isEmpty())1 else vm.tabs.size) }
-                    item("New MOSS workflow") { vm.change(StudioGraph.starter()); vm.reset++ }
+                    item("New workflow tab") { vm.newTab() }
                     item("Recent workflows…") { dialog("Recent workflows") }
                     item("Open workflow…") { dialog("Open workflow") }
                     item("Save as…") { dialog("Save as") }
@@ -102,29 +99,29 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                 "Help" -> {
                     item("Keyboard and mouse") { vm.notice=StudioKeys.guide }
                     item("Canvas controls") {
-                        vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Edit → Snap to node sizes matches other nodes. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nThe draft saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
+                        vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Edit → Snap to node sizes matches other nodes. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nEach open workflow has its own tab. The draft of every tab saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
                     }
                     item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT / Base · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
                 }
             }
         }
     }
-    if(popup=="Privacy") AlertDialog(onDismissRequest={popup=""},title={Text("Embed workflow in PNG?")},
+    if(popup=="Privacy") PopupAlert(onDismissRequest={popup=""},title={Text("Embed workflow in PNG?")},
         text={Text("Enabled images include prompts, model and LoRA names, seed, settings and layout. Anyone with the file can read them. Applies to future saves. Currently "+if(vm.embed) "on." else "off.")},
-        confirmButton={TextButton(onClick={vm.toggleEmbed();popup=""}) { Text(if(vm.embed) "Disable" else "Enable") }},
+        confirmButton={Button(onClick={vm.toggleEmbed();popup=""}) { Text(if(vm.embed) "Disable" else "Enable") }},
         dismissButton={TextButton(onClick={popup=""}) { Text("Cancel") }})
     else if (popup.isNotEmpty()) {
         val saving = popup == "Save as"
         var revision by remember { mutableIntStateOf(0) }
         val names = remember(popup,revision) { vm.library.names().let { if(popup=="Recent workflows") it.take(6) else it } }
         var manage by remember { mutableStateOf<String?>(null) }
-        var name by rememberSaveable { mutableStateOf("") }
+        var name by rememberSaveable { mutableStateOf(if(saving)vm.tabs.getOrNull(vm.tab)?.takeIf{it.library}?.name.orEmpty() else "") }
         var replace by remember { mutableStateOf(false) }
         val target = name.trim()
-        AlertDialog(onDismissRequest={popup=""},title={Text(popup)},text={
+        PopupAlert(onDismissRequest={popup=""},title={Text(popup)},text={
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 if (saving) {
-                    OutlinedTextField(name,{ name=it.take(64); replace=false },singleLine=true, label={Text("Workflow name")})
+                    OutlinedTextField(name,{ name=it.take(64); replace=false },Modifier.fillMaxWidth(),singleLine=true, label={Text("Workflow name")})
                     Text(if (replace) "Replace “$target”? The previously saved copy will be overwritten."
                         else "Saved in Studio on this phone. Export JSON to keep a copy outside the app.",fontSize=13.sp)
                 } else if (names.isEmpty()) Text("No saved workflows yet. Open a JSON file or use Save as to save your draft.")
@@ -141,34 +138,14 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
             }
         },dismissButton={ TextButton(onClick={popup=""}) { Text("Cancel") } },
         confirmButton={
-            if (saving) TextButton(enabled=target.isNotBlank(),onClick={
+            if (saving) Button(enabled=target.isNotBlank(),onClick={
                 if (target in names && !replace) replace=true
                 else { vm.saveNamed(target,replace); popup="" }
             }) { Text(if (replace) "Replace" else "Save") }
-            else TextButton(onClick={popup="";openJson()}) { Text("JSON or PNG…") }
+            else Button(onClick={popup="";openJson()}) { Text("JSON or PNG…") }
         })
         manage?.let { entry -> ManageWorkflow(entry,vm) { manage=null; revision++ } }
     }
-}
-
-@Composable
-internal fun RenderProgress(vm: StudioEngine) {
-    val start = vm.startedAt
-    val elapsed by produceState(0.0,start) {
-        while (start > 0L) {
-            value = (SystemClock.elapsedRealtime()-start)/1000.0
-            delay(200)
-        }
-    }
-    val fraction = vm.fraction
-    val remaining=vm.etaMs/1000.0-elapsed
-    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
-        Text(vm.status,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=14.sp)
-        if (start > 0L) Text("%.1f s".format(elapsed)+(if(remaining>1) "  ~${remaining.toInt()}s left" else ""),color=MaterialTheme.colorScheme.primary,fontSize=14.sp)
-        TextButton(onClick={vm.stop()}) { Text("Stop",color=Color(0xffffa4a4)) }
-    }
-    if (fraction > 0f && fraction < 1f) LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth())
-    else LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
 }
 
 internal data class StudioField(val id:Int, val key:String, val x:Float, val y:Float)
@@ -195,13 +172,38 @@ internal fun fieldOptions(k: String, vm: StudioEngine): List<String> = when(k) {
     else -> emptyList()
 }
 
+private val wholeNumbers=setOf("seed","steps","pixels","overlap","feather","x","y","regionWidth","regionHeight")
+private val decimals=setOf("cfg","strength","amount","denoise","hands","feet","rescale","confidence","padding","continuation",
+    "blend","sharpen","influence","threshold","edge","softness","preserve")
+
+/** Same names as the node editor, so a setting reads alike in both places. */
+internal fun fieldTitle(key:String)=when(key){
+    "cfg"->"CFG"
+    "rescale"->"CFG rescale"
+    "continuation"->"Latent continuation denoise"
+    "blend"->"Neural strength"
+    "preserve"->"Preserve original composition"
+    "edge"->"Foreground threshold"
+    "hands","feet"->key.replaceFirstChar{it.uppercase()}+" denoise"
+    "amount"->"Subtract"
+    "after"->"After generation"
+    "keepOriginal"->"Keep original"
+    "pick"->"Choose areas before redrawing"
+    "regionWidth"->"Region width"
+    "regionHeight"->"Region height"
+    "trigger"->"Required trigger words"
+    "prefix"->"Image title"
+    "lora"->"LoRA"
+    else->key.replaceFirstChar{it.uppercase()}
+}
+
 @Composable
 internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, close: () -> Unit, more: () -> Unit) {
     BackHandler { close() }
     val key = hit.key
     val options = remember(hit) { fieldOptions(key,vm) }
     val old = node.value(key)
-    val numeric = key in listOf("seed","steps","cfg","strength","amount","denoise","hands","feet","pixels","rescale","confidence","padding","overlap","feather","continuation")
+    val numeric = key in wholeNumbers || key in decimals
     val prompt = key == "text" || key=="phrase"
     var value by rememberSaveable(stateSaver=TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(old, if (numeric) TextRange(0,old.length) else TextRange(old.length)))
@@ -228,39 +230,45 @@ internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, cl
             card.place(x,y)
         }
     },shape=RoundedCornerShape(14.dp),tonalElevation=8.dp,shadowElevation=8.dp) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            Text("#${node.id}   ${node.title}   /   $key",fontWeight=FontWeight.SemiBold,fontSize=14.sp)
-            if (options.isNotEmpty()) {
-                for (option in options) {
-                    Text((if (option==old) "✓  " else "")+option,
-                        Modifier.fillMaxWidth().clickable { apply(option) }.padding(vertical=11.dp),
-                        color=if(option==old) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-                }
-            } else {
-                val focus = remember { FocusRequester() }
-                OutlinedTextField(value,{
+        Tight { Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text(fieldTitle(key),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=16.sp)
+                Text("#${node.id}  ${node.title}",Modifier.weight(1f,false),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
+                    color=Color(StudioCanvas.color(node.kind.output)))
+            }
+            // Only the middle scrolls. The title and buttons stay in view.
+            if (options.isNotEmpty()) Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                if (options.all { it.length<=20 }) Tools {
+                    for (option in options) Tool(option,Modifier.semantics{selected=option==old},on=option==old) { apply(option) }
+                } else for (option in options) Tool(option,Modifier.fillMaxWidth().semantics{selected=option==old},on=option==old) { apply(option) }
+                error?.let { Note(it,MaterialTheme.colorScheme.error) }
+            }
+            val focus = remember { FocusRequester() }
+            @Composable fun input(modifier:Modifier) = OutlinedTextField(value,{
                     if(it.text.length<=(if(prompt)StudioPrompt.CHARACTERS else 32768)){value=it;error=null}
                     else error=if(prompt)StudioPrompt.TOO_LONG else "Value too long."
                 },
-                    modifier=Modifier.fillMaxWidth().focusRequester(focus), singleLine=!prompt,
+                    modifier=modifier.focusRequester(focus).semantics{contentDescription=fieldTitle(key)}, singleLine=!prompt,
                     minLines=if(prompt) 5 else 1,maxLines=if(prompt) 12 else 1,
-                    keyboardOptions=KeyboardOptions(keyboardType=when(key) {
-                        "steps","seed" -> KeyboardType.Number
-                        "cfg","amount","denoise","hands","feet" -> KeyboardType.Decimal
+                    keyboardOptions=KeyboardOptions(keyboardType=when {
+                        key in wholeNumbers -> KeyboardType.Number
+                        // Some keyboards have no minus sign on the decimal layout.
+                        key in decimals && key!="strength" -> KeyboardType.Decimal
                         else -> KeyboardType.Text
                     },imeAction=if(prompt) ImeAction.Default else ImeAction.Done),
                     keyboardActions=KeyboardActions(onDone={apply(value.text)}),isError=error!=null)
-                if(prompt)PromptMeter(value.text,vm)
+            if (options.isEmpty()) {
                 LaunchedEffect(Unit) { focus.requestFocus() }
-                error?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=13.sp) }
+                Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    input(Modifier.fillMaxWidth())
+                    if(prompt)PromptMeter(value.text,vm)
+                    error?.let { Note(it,MaterialTheme.colorScheme.error) }
+                }
             }
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                if (options.isNotEmpty()) TextButton(onClick=more) { Text("Node…") }
-                Spacer(Modifier.weight(1f))
+            Footer({ if (options.isNotEmpty()) TextButton(onClick=more) { Text("Node…") } }) {
                 TextButton(onClick=close) { Text("Cancel") }
                 if (options.isEmpty()) Button(onClick={apply(value.text)}) { Text("Apply") }
             }
-        }
+        } }
     }
 }

@@ -43,21 +43,6 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
         }
     }
 }
-@Composable internal fun TabStrip(vm:StudioEngine) {
-    var closing by remember {mutableStateOf(false)}
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically) {
-        vm.tabs.indices.forEach { i->
-            val g=if(vm.tab==i)vm.graph else vm.tabs[i]
-            val name=g.nodes.firstOrNull{it.kind==StudioType.SAVE}?.params?.get("prefix")?:"Preview"
-            TextButton(onClick={vm.switchTab(i)},colors=ButtonDefaults.textButtonColors(containerColor=if(vm.tab==i)Color(0xff303844) else Color.Transparent)) {Text("${i+1}  "+name.take(18))}
-        }
-        TextButton(onClick={vm.switchTab(vm.tabs.size)}){Text("+")}
-        TextButton(onClick={closing=true}){Text("Close tab")}
-    }
-    if(closing) AlertDialog(onDismissRequest={closing=false},title={Text("Close this tab?")},text={Text("Unsaved edits in this tab will be lost.")},
-        confirmButton={TextButton(onClick={closing=false;vm.switchTab(vm.tab,true)}){Text("Close tab")}},
-        dismissButton={TextButton(onClick={closing=false}){Text("Cancel")}})
-}
 @Composable internal fun SelectionStrip(vm:StudioEngine){
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
         if(vm.selectMode)Text("Drag a box over nodes") else {
@@ -90,11 +75,11 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
 @Composable internal fun StudioPanel(vm:StudioEngine) {
     val ctx=LocalContext.current
     val close={vm.panel=""}
+    val member=vm.graph.nodes.firstOrNull{it.id in vm.selectedIds}
+    var name by remember(vm.panel){mutableStateOf(member?.group.orEmpty())}
+    var tint by remember(vm.panel){mutableIntStateOf(member?.tint?:0)}
     PopupCard(close,640) {
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text(vm.panel,Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.SemiBold)
-                    TextButton(onClick=close){Text("Done")}
-                }
+                Text(vm.panel,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
                 Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     when(vm.panel){
                         "Appearance" -> {
@@ -115,32 +100,28 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                             Toggle("Split long prompts",vm.compact,"Saves memory beyond 2,048 tokens. Separate blocks lose context across boundaries. Leave off for full attention.",!vm.busy){vm.compact=it;vm.saveStyle()}
                         }
                         "Group"->{
-                            val member=vm.graph.nodes.firstOrNull{it.id in vm.selectedIds}
-                            var name by remember{mutableStateOf(member?.group.orEmpty())}
-                            var tint by remember{mutableIntStateOf(member?.tint?:0)}
                             OutlinedTextField(name,{name=it.take(40)},Modifier.fillMaxWidth(),singleLine=true,label={Text("Group name")})
                             Row {studioColors.forEachIndexed{i,c->TextButton(onClick={tint=i},modifier=Modifier.width(46.dp)){Text(if(i==tint)"◉" else "●",color=Color(c),fontSize=21.sp)}}}
-                            Button(enabled=name.isNotBlank(),onClick={
-                                vm.change(vm.graph.copy(nodes=vm.graph.nodes.map{if(it.id in vm.selectedIds)it.copy(group=name.trim(),tint=tint) else it}))
-                                vm.selectedIds=emptySet();close()
-                            }){Text("Apply group")}
                         }
                         "Queue"->{
-                            Text(if(vm.busy)vm.status else "Ready")
-                            if(vm.busy)Tools{Tool(if(vm.paused)"Resume" else "Pause after current image",on=vm.paused){vm.paused=!vm.paused}}
-                            if(vm.queue.isEmpty())Note("No waiting jobs")
-                            vm.queue.forEachIndexed{i,g->
-                                val p=g.compile()
-                                Row(verticalAlignment=Alignment.CenterVertically){
-                                    Text("${i+1}.  ${p.prefix}  ·  ${p.seed}\n${p.scheduler}   CFG ${p.cfg}",Modifier.weight(1f),fontSize=13.sp)
-                                    for((dir,label) in listOf(-1 to "↑",1 to "↓",0 to "×"))IconButton(onClick={vm.moveJob(i,dir)},enabled=i+dir in vm.queue.indices,modifier=Modifier.semantics{contentDescription=when(dir){-1->"Move earlier";1->"Move later";else->"Cancel pending job"}}){Text(label,fontSize=21.sp)}
-                                }
-                            }
+                            if(vm.busy)RenderProgress(vm)
+                            if(vm.queue.isEmpty())Note(if(vm.busy)"Nothing else is waiting." else "Nothing is waiting. Queue Prompt adds the workflow in the open tab.")
+                            else Heading("${vm.queue.size} waiting")
+                            vm.queue.forEachIndexed{i,g->WaitingJob(vm,i,g)}
                         }
                         "Gallery"->Gallery(vm)
                         "Test grid"->TestGrid(vm)
                         "Models"->Models(vm)
                     }
+                }
+                Footer {
+                    if(vm.panel=="Group"){
+                        TextButton(onClick=close){Text("Cancel")}
+                        Button(enabled=name.isNotBlank(),onClick={
+                            vm.change(vm.graph.copy(nodes=vm.graph.nodes.map{if(it.id in vm.selectedIds)it.copy(group=name.trim(),tint=tint) else it}))
+                            vm.selectedIds=emptySet();close()
+                        }){Text("Apply")}
+                    } else Button(onClick=close){Text("Done")}
                 }
     }
 }

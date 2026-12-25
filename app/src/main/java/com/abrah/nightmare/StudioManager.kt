@@ -89,7 +89,7 @@ import org.json.JSONObject
                         }
                         if(f in pair)Text(if(pair.first()==f)"A" else "B")
                     }
-                    TextButton(onClick={try{vm.change(StudioGraph.read(f.readText()));vm.reset++;vm.panel=""}
+                    TextButton(onClick={try{val g=StudioGraph.read(f.readText());vm.openTab(g,g.title(),g);vm.panel=""}
                         catch(e:Exception){vm.notice=e.message;vm.panel=""}}){Text("Restore")}
                 }
             }}
@@ -165,9 +165,9 @@ private fun scan(c:Context,tree:Uri,pack:Boolean=false):List<Found>{
             msg=""
         }catch(e:Exception){msg=e.message?:"Check the pack manifest and files."}
     }}
-    if(pending.isNotEmpty())AlertDialog(onDismissRequest={pending=emptyList()},title={Text("Install local pack?")},
-        text={Text(pending.joinToString("\n"){it.first.role+" · "+it.first.name}+"\n\nVerified files are kept if a later file fails.",Modifier.verticalScroll(rememberScrollState()))},
-        confirmButton={TextButton(enabled=free,onClick={vm.installPack(pending){tick++};pending=emptyList()}){Text("Verify & import")}},
+    if(pending.isNotEmpty())PopupAlert(onDismissRequest={pending=emptyList()},title={Text("Install local pack?")},
+        text={Text(pending.joinToString("\n"){it.first.role+" · "+it.first.name}+"\n\nVerified files are kept if a later file fails.")},
+        confirmButton={Button(enabled=free,onClick={vm.installPack(pending){tick++};pending=emptyList()}){Text("Verify & import")}},
         dismissButton={TextButton(onClick={pending=emptyList()}){Text("Cancel")}})
     var query by remember{mutableStateOf("")}
     OutlinedTextField(query,{query=it},singleLine=true,label={Text("Find model, note or trigger")},modifier=Modifier.fillMaxWidth())
@@ -219,9 +219,9 @@ private fun scan(c:Context,tree:Uri,pack:Boolean=false):List<Found>{
             }
         }
     }
-    if(remove.isNotEmpty())AlertDialog(onDismissRequest={remove=""},title={Text("Remove from Studio?")},
+    if(remove.isNotEmpty())PopupAlert(onDismissRequest={remove=""},title={Text("Remove from Studio?")},
         text={Text("Workflows using $remove will need it again. Your original file stays in place.")},
-        confirmButton={TextButton(enabled=free,onClick={
+        confirmButton={Button(enabled=free,onClick={
             try{vm.weights.remove(selected,remove);tick++;detail="";msg="Removed"}
             catch(e:Exception){msg="Could not remove file."};remove=""
         }){Text("Remove")}},dismissButton={TextButton(onClick={remove=""}){Text("Cancel")}})

@@ -111,7 +111,7 @@ final class LabEdit {
   new AlertDialog.Builder(lab.getActivity()).setTitle("Source for refinement").setItems(new String[]{"Last Studio render","Choose a photo…"},(d,i)->{
    if(!isReady())return;
    if(i==0)load(lab,null);else lab.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),52);
-  }).show();
+  }).setNegativeButton("Cancel",null).show();
  }
  static void load(Lab lab,Uri uri){
   worker.execute(()->{

@@ -14,8 +14,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -75,19 +73,17 @@ internal fun ManageWorkflow(entry:String,vm:StudioEngine,close:()->Unit) {
     var name by remember { mutableStateOf(entry) }
     var deleting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest=close,title={Text(if(deleting) "Delete workflow?" else "Manage workflow")},text={
+    PopupAlert(onDismissRequest=close,title={Text(if(deleting) "Delete workflow?" else "Manage workflow")},text={
         Column {
             if(deleting) Text("Delete “$entry” from Studio? This cannot be undone.")
-            else {
-                OutlinedTextField(name,{name=it.take(64)},singleLine=true,label={Text("Name")})
-                TextButton(onClick={deleting=true;error=""}) { Text("Delete…",color=MaterialTheme.colorScheme.error) }
-            }
+            else OutlinedTextField(name,{name=it.take(64)},Modifier.fillMaxWidth(),singleLine=true,label={Text("Name")})
             if(error.isNotEmpty()) Text(error,color=MaterialTheme.colorScheme.error)
         }
-    },dismissButton={ TextButton(onClick=close) {Text("Cancel")} },
-    confirmButton={ TextButton(enabled=deleting || (name.isNotBlank() && name.trim()!=entry),onClick={
+    },deleteButton={ if(!deleting) TextButton(onClick={deleting=true;error=""}) { Text("Delete…",color=dangerText) } },
+    dismissButton={ TextButton(onClick=close) {Text("Cancel")} },
+    confirmButton={ Button(enabled=deleting || (name.isNotBlank() && name.trim()!=entry),onClick={
         try {
-            if(deleting) vm.library.delete(entry) else vm.library.rename(entry,name.trim())
+            if(deleting) vm.deleteWorkflow(entry) else vm.renameWorkflow(entry,name.trim())
             close()
         } catch(e:Exception) { error=e.message ?: "Cannot change workflow" }
     }) {Text(if(deleting) "Delete" else "Rename")} })
@@ -146,7 +142,7 @@ internal fun NodeActions(vm:StudioEngine,n:StudioNode,close:()->Unit) {
     }
     val actions=vm.graph.nodeActions(n)
     val colors=MaterialTheme.colorScheme
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
+    SafeDialog(close){
         Surface(Modifier.padding(horizontal=12.dp,vertical=8.dp).widthIn(max=296.dp).fillMaxWidth(),
             shape=RoundedCornerShape(16.dp),color=colors.surfaceContainerHigh,contentColor=colors.onSurface) {
             Column {
