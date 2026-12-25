@@ -41,4 +41,39 @@ Start from 1024 × 1024 and turn on one node at a time: Refine only, Upscale onl
 
 ## Results
 
-No four-step runs have been recorded with this table yet. When they are, note anything the app cannot see, such as doubled limbs or stretched shapes, and the first size where it appears.
+### Galaxy S26 Ultra, 25 December 2026
+
+App 0.8.9, Snapdragon 8 Elite Gen 5, 4 steps with the four-step LoRA, CFG 1.25, Euler, Qwen encoder. One prompt, one seed (170593567), except 2048, which used a different seed. **One run per size**, so treat these as a guide.
+
+| Size | Diffusion | Whole picture | Battery, start to peak | Heat level, start to peak | Lowest free memory |
+| --- | --- | --- | --- | --- | --- |
+| 1024 × 1024 | 35 s | 46 s | 40.3 to 44.5 °C | Moderate to Severe | 2.3 GB |
+| 1152 × 1152 | 52 s | 57 s, prompt reused | 44.9 °C | Severe to Critical | 2.6 GB |
+| 1280 × 1280 | 59 s | 73 s | 37.1 to 42.8 °C | Normal to Severe | 2.4 GB |
+| 1408 × 1408 | 89 s | 109 s | 42.8 to 45.4 °C | Severe to Critical | 2.1 GB |
+| 1536 × 1536 | 238 s, see below | 266 s | 45.4 to 47.1 °C | Critical | 1.9 GB |
+| 1792 × 1792 | 201 s | 232 s | 47.1 to 47.8 °C | Critical | 1.5 GB |
+| 2048 × 2048 | 283 s | 309 s | 35.2 to 44.3 °C | Light to Critical | 2.1 GB |
+
+- **The 1536 time includes a pause of about two minutes.** The log stops and the battery cools during it. The cause is not known. Without it, diffusion took roughly two minutes.
+- **Starting heat differed.** 1280 to 1792 ran back to back, so the later sizes started hotter. The times do not compare sizes on equal terms.
+- **1024, 1152 and 2048 come from runs that had Refine and Upscale on.** The times and memory above cover only the first picture. The app closed later in the 2048 run, during Refine, for an unknown reason.
+
+**What the pictures looked like**, from one prompt of a running cat:
+
+| Size | Result |
+| --- | --- |
+| 1024, 1280, 1408 | Clean, one tail. 1408 had the most natural detail |
+| 1152, 1536 | Two tails |
+| 1792 | Uneven color, blocky patches, no visible tail |
+
+1152 failed where 1280 and 1408 did not, so one seed cannot show a size limit. On this evidence, 1280 suits everyday use and 1408 suits more detail.
+
+### Refine and Upscale, same phone and day
+
+| Start | Refine 1.5× | Upscale 2× | Result |
+| --- | --- | --- | --- |
+| 1024 × 1024 | 210 s | 8 s | Finished at 3072 × 3072 in 4 min 33 s |
+| 1152 × 1152 | 272 s | Stopped | 3456 × 3456 is over the app's 9.4 megapixel limit |
+
+The 3072 picture had heavier contrast, smeared brick and grittier ground than its 1024 original.
