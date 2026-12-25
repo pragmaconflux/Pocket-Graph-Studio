@@ -6,7 +6,10 @@
 
 You build a workflow by connecting nodes: models, prompts, a sampler, detail and upscale steps, then save. The phone's own Snapdragon NPU runs the [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) model. The app has no network permission, so prompts and pictures stay on the phone. There is no account, server or subscription.
 
-**[Get the app, models and workflow](../../releases/latest)** · [User guide](docs/GUIDE.md) · [Model files and sources](docs/MODELS.md) · [What's new](#whats-new-in-089)
+- **[Download](../../releases/latest)**: app, models and workflow
+- [User guide](docs/GUIDE.md)
+- [Model files](docs/MODELS.md)
+- [What's new](#whats-new-in-089)
 
 | Fox with a scarf and lantern | Red cabin in snow |
 | :---: | :---: |
