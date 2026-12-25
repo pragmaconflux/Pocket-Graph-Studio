@@ -99,4 +99,4 @@ Faces and hands are found by detectors inside the app. Feet are estimated from t
 - **Phone too hot:** let it cool down. Bypassing Refine and Detail shortens a run the most.
 - **An alternate model will not start:** choose the stock model again in the loader.
 - **Reporting a problem:** use **Menu → Export logs**. Read the file before sharing it.
-- **Before sharing a PNG:** check **Menu → PNG workflow metadata…**. A saved picture can contain its workflow, including the prompt.
+- **Before sharing a PNG:** check **Menu → Workflow → PNG workflow metadata…**. A saved picture can contain its workflow, including the prompt.
