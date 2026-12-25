@@ -149,7 +149,7 @@ internal fun NodeActions(vm:StudioEngine,n:StudioNode,close:()->Unit) {
                 Row(Modifier.fillMaxWidth().padding(start=16.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically){
                     Box(Modifier.size(8.dp).background(Color(StudioCanvas.color(n.kind.output)),CircleShape))
                     Spacer(Modifier.width(9.dp))
-                    Text(n.title,Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=16.sp,
+                    Text(vm.graph.name(n),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=16.sp,
                         lineHeight=20.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                     Text("#"+n.id,Modifier.padding(start=6.dp),color=colors.onSurfaceVariant,fontSize=12.sp)
                     IconButton(onClick=close,modifier=Modifier.semantics{contentDescription="Close node menu"}){

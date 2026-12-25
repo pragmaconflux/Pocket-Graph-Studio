@@ -3,7 +3,7 @@ package com.abrah.nightmare
 import android.view.KeyEvent.*
 
 internal object StudioKeys {
-    const val guide = "Wheel zooms at the pointer. Middle-drag or hold Space and drag to pan. Click a title to select, double-click to edit. Right-click a node for actions or empty space to add.\n\n[ / ]   Previous / next node\nEnter   Edit selected node\nArrows   Move node · Shift pans\nDelete   Remove · B   Fold · Ctrl+B   Bypass\nCtrl+C / V / D   Copy / paste / duplicate\nA   Add node · F   Fit · + / −   Zoom\nCtrl+Z / Y   Undo / redo\nCtrl+O / S   Import / export\nCtrl+Enter   Queue · Shift+Esc   Stop\nCtrl+Tab   Switch tab · Ctrl+T / W   New / close tab\nCtrl+K   Find node · Ctrl+M   Models\nCtrl+G   Gallery · Ctrl+Q   Queue panel\nEsc   Deselect · F1   Shortcuts"
+    const val guide = "Wheel zooms at the pointer. Middle-drag or hold Space and drag to pan. Click a title to select, double-click to edit. Right-click a node for actions or empty space to add.\n\n[ / ]   Previous / next node\nEnter   Edit selected node\nArrows   Move node · Shift pans\nDelete   Remove · B   Fold · Ctrl+B   Bypass\nCtrl+C / V / D   Copy / paste / duplicate\nA   Add node · F   Fit · + / −   Zoom\nCtrl+Z / Y   Undo / redo\nCtrl+O / S   Import / export\nCtrl+Enter   Queue · Shift+Esc   Stop\nCtrl+Tab   Switch tab · Ctrl+T / W   New / close tab\nCtrl+K   Find node · Ctrl+M   Models\nCtrl+G   History · Ctrl+Q   Queue panel\nEsc   Deselect · F1   Shortcuts"
 
     fun repeatable(action:String) = action in listOf("left","right","up","down","panLeft","panRight","panUp","panDown","zoomIn","zoomOut")
     fun command(key:Int,ctrl:Boolean,shift:Boolean,alt:Boolean):String? {

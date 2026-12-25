@@ -104,7 +104,7 @@ public class Lab extends Fragment {
   }catch(Exception ex){note("Render saved, but history could not be written.");}});
   return name;
  }
- /** Shows a new image title in Gallery. Runs after any pending record. */
+ /** Shows a new image title in History. Runs after any pending record. */
  public static void retitle(String entry,String title){
   if(app==null||entry==null||entry.isEmpty())return;
   io.execute(()->{try{
@@ -113,7 +113,7 @@ public class Lab extends Fragment {
    File tmp=new File(history(),entry+".tmp");
    Files.write(tmp.toPath(),g.titled(title).json().getBytes(StandardCharsets.UTF_8));
    Files.move(tmp.toPath(),f.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);f.setLastModified(when);
-  }catch(Exception ex){note("Image renamed. Gallery still shows the old title.");}});
+  }catch(Exception ex){note("Image renamed. History still shows the old title.");}});
  }
  static boolean editable(StudioEngine e){
   if(LabShared.working.get()||LabEdit.running||e.getBusy()||e.getImporting()||e.getReleasing()||e.getWaiting()>0){note("Wait for the queue to finish.");return false;}return true;

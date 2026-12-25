@@ -1,6 +1,6 @@
 # User guide
 
-For Pocket Graph Studio 0.8.9. See the [README](../README.md) for installing.
+For Pocket Graph Studio 0.8.12. See the [README](../README.md) for installing.
 
 ## Moving around
 
@@ -18,6 +18,12 @@ For Pocket Graph Studio 0.8.9. See the [README](../README.md) for installing.
 2. Put things you do not want in the negative prompt. It only works when CFG is above 1.
 3. Tap **Queue Prompt**. You can type a title for the picture in the queue bar.
 4. Pinch the result to zoom. Pictures are saved in **Pictures/PocketGraphStudio**.
+
+A new tab opens with a complete 512 × 512 workflow. Its Notes node explains each step. Tap width or height in **Empty Latent Image** to change the size.
+
+When several images are queued, the Queue button shows how many are still waiting, such as 4/5.
+
+**History**, beside Queue Prompt, shows your saved pictures, newest first. Tap one to see its size, steps, CFG and seed, mark it as a favorite, or reopen its workflow. **Compare two** puts a slider between two pictures. History keeps smaller copies of the last 40 pictures plus every favorite. Pictures shown only with Preview Image are not included.
 
 To compare two settings, set the seed to a number such as 42 and set the control after it to **fixed**.
 
@@ -45,7 +51,7 @@ The default is Qwen3.5 9B (`llm.gguf`). To try Huihui, open **Load Text Encoder*
 
 ## Image References
 
-Open an **Image Reference** node and choose a picture. Set the strength, crop it, or paint the part to keep. Up to three can be active. A reference guides the picture and does not guarantee the same face.
+In **Advanced Prompt**, tap **+ Attach image** in a section to add, connect and name an Image Reference in one step. Or open an **Image Reference** node and choose a picture. Set the strength, crop it, or paint the part to keep. Up to three can be active. A reference guides the picture and does not guarantee the same face.
 
 ## Getting a sharp picture
 
@@ -88,12 +94,13 @@ Faces and hands are found by detectors inside the app. Feet are estimated from t
 | OpenPose Body | Reads a pose from a photo |
 | Reference Strength | Changes how strongly a reference counts |
 | Apply ControlNet SD 1.5 | For SD 1.5 workflows. MOSS does not use it |
-| Face / Hand / Foot Detail | Finds and redraws human faces, hands and feet. Bypass it for animals |
+| Face / Hand / Foot Detail | Optional, and off in a new workflow. Finds and redraws human faces, hands and feet, which can fix them or change how they look, and takes longer. Leave it off for animals |
 | High-res Refine | Enlarges, then redraws in tiles |
 | Load Upscale Model, Upscale Image | Enlarges by 2× or more |
 | Sharpen Detail | Adds edge contrast |
 | Preview Image, Save Image | Shows or saves the result |
 | Reroute | Tidies a wire |
+| Notes | Text on the canvas. It never affects a picture |
 
 ## If something goes wrong
 

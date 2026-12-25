@@ -85,7 +85,7 @@ internal object StudioTabs {
     }
 }
 
-/** What an image is called in the gallery and in its file name. */
+/** What an image is called in History and in its file name. */
 internal object ImageTitle {
     const val LIMIT=48
     const val HELP="Use 1–48 letters, numbers, spaces or _ - . , ' ! & ( ) in the image title."

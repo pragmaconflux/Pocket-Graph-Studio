@@ -57,7 +57,9 @@ internal enum class StudioType(
     ROUTE_CONDITIONING("StudioRouteCONDITIONING","Reroute · conditioning","CONDITIONING",listOf("in" to "CONDITIONING")),
     ROUTE_LATENT("StudioRouteLATENT","Reroute · latent","LATENT",listOf("in" to "LATENT")),
     ROUTE_IMAGE("StudioRouteIMAGE","Reroute · image","IMAGE",listOf("in" to "IMAGE")),
-    SAVE("SaveImage", "Save Image", "", listOf("images" to "IMAGE"), mapOf("prefix" to "Studio"))
+    SAVE("SaveImage", "Save Image", "", listOf("images" to "IMAGE"), mapOf("prefix" to "Studio")),
+    /** Words on the canvas. It has no sockets and never affects a picture. */
+    NOTE("Note","Notes","",defaults=mapOf("note" to ""))
 }
 
 internal data class StudioNode @JvmOverloads constructor(
@@ -79,19 +81,20 @@ internal data class StudioNode @JvmOverloads constructor(
     val title get() = if (bypassed) kind.title+" · Off" else if (kind == StudioType.TEXT) "Text Encode" else kind.title
     val height get() = if (collapsed) 36f else extra + when (kind) {
         StudioType.ADVANCED -> 54f + 27f * kind.inputs.size + 68f
-        StudioType.TEXT -> 172f
+        StudioType.TEXT,StudioType.NOTE -> 172f
         StudioType.SAVE,StudioType.PREVIEW -> 265f
         else -> 54f + 27f * maxOf(kind.inputs.size, if (kind.output.isEmpty()) 0 else 1) + 34f * shown.size
     }
     // Most LoRAs need no trigger words, so the card only grows when some are set.
     val shown get() = if(kind==StudioType.LORA && params["trigger"].isNullOrBlank()) params-"trigger" else params
     fun value(name: String) = params.getValue(name)
-    val fieldTop get() = 45f + 27f * maxOf(1, kind.inputs.size)
+    val fieldTop get() = if(kind==StudioType.NOTE)45f else 45f + 27f * maxOf(1, kind.inputs.size)
     fun fieldAt(yInCard: Float): String? {
         if (collapsed) return null
         val offset = yInCard - fieldTop
         if (offset < 0 || yInCard >= height - 6) return null
         if (kind == StudioType.TEXT) return "text"
+        if (kind == StudioType.NOTE) return "note"
         return shown.keys.elementAtOrNull((offset / 34).toInt())?.takeUnless { it in listOf("model","encoder","vae") }
     }
 }
@@ -105,6 +108,23 @@ internal data class StudioPlan(
 
 internal data class StudioGraph(val nodes: List<StudioNode>) {
     val index = nodes.associateBy { it.id }
+    /** Image Reference names, taken from the Advanced Prompt fields they feed, so they follow the connection. */
+    private val imageNames by lazy {
+        val uses=mutableMapOf<Int,MutableList<String>>()
+        for(n in nodes.filter{it.kind==StudioType.ADVANCED})for((i,port) in referencePorts.withIndex()){
+            val label=n.refLabels[n.params["target$i"]]?:continue
+            var src=index[n.ins[port]]
+            val seen=mutableSetOf<Int>()
+            while(src?.kind==StudioType.ROUTE_IMAGE && seen.add(src.id))src=index[src.ins["in"]]
+            if(src?.kind!=StudioType.REFERENCE)continue
+            val field=label.substringAfter(" · ")
+            val owner=label.substringBefore(" · ",field)
+            val several=n.sheet?.ids.orEmpty().size>1
+            uses.getOrPut(src.id){mutableListOf()}.add(field+" reference"+if(several && owner!=field)" · $owner" else "")
+        }
+        uses.mapValues{it.value.distinct().joinToString(" + ")}
+    }
+    fun name(n:StudioNode)=imageNames[n.id]?.let{if(n.bypassed)"$it · Off" else it}?:n.title
     fun replace(node: StudioNode) = copy(nodes = nodes.map { if (it.id == node.id) node else it })
     fun saveNode() = nodes.firstOrNull { it.kind == StudioType.SAVE }
     /** The title given to saved images. */
@@ -457,6 +477,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             when(k) {
                 "builder" -> PromptSheet.read(v)
                 "text","phrase" -> require(v.length<=StudioPrompt.CHARACTERS){StudioPrompt.TOO_LONG}
+                "note" -> require(v.length<=StudioPrompt.CHARACTERS){"This note is too long."}
                 "trigger" -> require(v.length<=TRIGGER_LIMIT){"Keep trigger words under 1,000 characters."}
                 "keepOriginal","pick"->require(v in listOf("on","off"))
                 "device"->require(v in listOf("CPU","GPU test"))
@@ -479,7 +500,8 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 "prefix" -> require(ImageTitle.valid(v)) { ImageTitle.HELP }
             }
         }
-        fun starter(plan: PocketComfy.Plan = PocketComfy.Plan("a red fox sitting in a snowy pine forest at dawn, soft light, photograph")) =
+        fun starter() = StudioDefault.graph
+        fun starter(plan: PocketComfy.Plan) =
             starterPositions(plan).arrange()
         private fun starterPositions(plan: PocketComfy.Plan): StudioGraph {
             fun n(id: Int, t: StudioType, x: Int, y: Int, vararg inputs: Int) =

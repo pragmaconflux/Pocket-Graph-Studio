@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -16,9 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +86,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                 "Generate" -> {
                     item("Queue") {vm.panel="Queue"}
                     item("Test grid & benchmarks") {vm.panel="Test grid"}
-                    item("Gallery & compare") {vm.panel="Gallery"}
+                    item("Picture history") {vm.panel="History"}
 
                 }
                 "Models" -> {
@@ -217,12 +220,19 @@ internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, cl
             close()
         } catch (e:Exception) { error=e.message }
     }
+    // A number or a few short choices need only a small card.
+    val width=when {
+        prompt -> 600
+        options.isNotEmpty() -> if(options.size<=6 && options.all{it.length<=3})272 else 328
+        numeric -> 232
+        else -> 328
+    }
     // Position in canvas pixels. Remeasure on keyboard insets so Apply stays reachable.
     Box(Modifier.fillMaxSize().background(Color(0x55000000)).clickable(onClickLabel="Cancel edit") { close() })
     Surface(Modifier.layout { measurable, constraints ->
         val margin = 6.dp.roundToPx()
         val card = measurable.measure(constraints.copy(minWidth=0,minHeight=0,
-            maxWidth=minOf((if(prompt)600.dp else 328.dp).roundToPx(),(constraints.maxWidth-2*margin).coerceAtLeast(0)),
+            maxWidth=minOf(width.dp.roundToPx(),(constraints.maxWidth-2*margin).coerceAtLeast(0)),
             maxHeight=(constraints.maxHeight-2*margin).coerceAtLeast(0)))
         layout(constraints.maxWidth,constraints.maxHeight) {
             val x = (hit.x.toInt()-card.width/2).coerceIn(margin,maxOf(margin,constraints.maxWidth-card.width-margin))
@@ -230,10 +240,10 @@ internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, cl
             card.place(x,y)
         }
     },shape=RoundedCornerShape(14.dp),tonalElevation=8.dp,shadowElevation=8.dp) {
-        Tight { Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Tight { Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=10.dp,bottom=if(prompt)10.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(if(prompt)8.dp else 6.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Text(fieldTitle(key),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=16.sp)
-                Text("#${node.id}  ${node.title}",Modifier.weight(1f,false),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
+                Text(if(width<300)"#${node.id}" else "#${node.id}  ${vm.graph.name(node)}",if(width<300)Modifier else Modifier.weight(1f,false),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
                     color=Color(StudioCanvas.color(node.kind.output)))
             }
             // Only the middle scrolls. The title and buttons stay in view.
@@ -244,19 +254,28 @@ internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, cl
                 error?.let { Note(it,MaterialTheme.colorScheme.error) }
             }
             val focus = remember { FocusRequester() }
-            @Composable fun input(modifier:Modifier) = OutlinedTextField(value,{
-                    if(it.text.length<=(if(prompt)StudioPrompt.CHARACTERS else 32768)){value=it;error=null}
-                    else error=if(prompt)StudioPrompt.TOO_LONG else "Value too long."
-                },
-                    modifier=modifier.focusRequester(focus).semantics{contentDescription=fieldTitle(key)}, singleLine=!prompt,
-                    minLines=if(prompt) 5 else 1,maxLines=if(prompt) 12 else 1,
-                    keyboardOptions=KeyboardOptions(keyboardType=when {
+            val typed:(TextFieldValue)->Unit = {
+                if(it.text.length<=(if(prompt)StudioPrompt.CHARACTERS else 32768)){value=it;error=null}
+                else error=if(prompt)StudioPrompt.TOO_LONG else "Value too long."
+            }
+            val keys=KeyboardOptions(keyboardType=when {
                         key in wholeNumbers -> KeyboardType.Number
                         // Some keyboards have no minus sign on the decimal layout.
                         key in decimals && key!="strength" -> KeyboardType.Decimal
                         else -> KeyboardType.Text
-                    },imeAction=if(prompt) ImeAction.Default else ImeAction.Done),
-                    keyboardActions=KeyboardActions(onDone={apply(value.text)}),isError=error!=null)
+                    },imeAction=if(prompt) ImeAction.Default else ImeAction.Done)
+            val done=KeyboardActions(onDone={apply(value.text)})
+            @Composable fun input(modifier:Modifier) {
+                val field=modifier.focusRequester(focus).semantics{contentDescription=fieldTitle(key)}
+                val colors=MaterialTheme.colorScheme
+                if(prompt)OutlinedTextField(value,typed,field,minLines=5,maxLines=12,keyboardOptions=keys,keyboardActions=done,isError=error!=null)
+                else BasicTextField(value,typed,field,singleLine=true,keyboardOptions=keys,keyboardActions=done,
+                    textStyle=TextStyle(color=colors.onSurface,fontSize=if(numeric)18.sp else 16.sp),cursorBrush=SolidColor(colors.primary),
+                    decorationBox={ inner ->
+                        Box(Modifier.fillMaxWidth().heightIn(min=44.dp).border(1.5.dp,if(error!=null)colors.error else colors.primary,RoundedCornerShape(8.dp))
+                            .padding(horizontal=12.dp),contentAlignment=Alignment.CenterStart) { inner() }
+                    })
+            }
             if (options.isEmpty()) {
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {

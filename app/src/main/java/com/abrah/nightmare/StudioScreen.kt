@@ -82,7 +82,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                 "closeTab" -> vm.tabs.getOrNull(vm.tab)?.let(::closeTab)
                 "nextTab","backTab" -> vm.switchTab((vm.tab+(if(action=="backTab")-1 else 1)+vm.tabs.size)%vm.tabs.size)
                 "models" -> vm.panel="Models"
-                "gallery" -> vm.panel="Gallery"
+                "gallery" -> vm.panel="History"
                 "queuePanel" -> vm.panel="Queue"
                 "queue" -> queuePrompt()
                 "stop" -> if(vm.busy)vm.stop()
@@ -124,7 +124,6 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                     if(wide) {
                         if(LocalConfiguration.current.screenWidthDp>=680) Text("   /   "+if(setup.ready)"MOSS   ·   v${setup.runtimeArch}" else "Canvas",color=Color(0xffa8adb8),fontSize=13.sp)
                         TextButton(onClick={vm.panel="Models"}){Text("Models")}
-                        TextButton(onClick={vm.panel="Gallery"}){Text("Gallery")}
                     }
                     Spacer(Modifier.weight(1f))
                     HistoryArrow(false,vm.canUndo){vm.undo()}
@@ -156,9 +155,9 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                         Text("Workflow · ${graph.nodes.size} nodes",fontWeight=FontWeight.SemiBold)
                         var query by remember { mutableStateOf("") }
                         OutlinedTextField(query,{query=it},label={Text("Find a node")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                        graph.nodes.filter{it.title.contains(query,true)||it.id.toString()==query}.forEach {n->
+                        graph.nodes.filter{graph.name(it).contains(query,true)||it.title.contains(query,true)||it.id.toString()==query}.forEach {n->
                             TextButton(onClick={selected=n.id},modifier=Modifier.fillMaxWidth()){
-                                Text("#${n.id}  ${n.title}",Modifier.fillMaxWidth(),maxLines=2,overflow=TextOverflow.Ellipsis,color=if(n.kind in vm.lit)blue else Color.White)
+                                Text("#${n.id}  ${graph.name(n)}",Modifier.fillMaxWidth(),maxLines=2,overflow=TextOverflow.Ellipsis,color=if(n.kind in vm.lit)blue else Color.White)
                             }
                         }
                     }
@@ -296,7 +295,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
     PopupCard({if(!vm.importing) close()},color=chrome) {
                 val advanced=node.kind==StudioType.ADVANCED
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("#${node.id}  ${node.title}",Modifier.weight(1f),color=Color(StudioCanvas.color(node.kind.output)),fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+                    Text("#${node.id}  ${vm.graph.name(node)}",Modifier.weight(1f),color=Color(StudioCanvas.color(node.kind.output)),fontSize=18.sp,fontWeight=FontWeight.SemiBold)
                     if(!advanced) values["enabled"]?.let { state ->
                         Text(if(state=="on") "Enabled" else "Bypassed",Modifier.padding(end=8.dp),fontSize=13.sp)
                         Switch(checked=state=="on",onCheckedChange={on -> values=values+("enabled" to if(on)"on" else "off")},
@@ -307,7 +306,10 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                 val scroll=key(promptTab){rememberScrollState()}
                 Column(Modifier.weight(1f,fill=advanced).verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     if(node.kind==StudioType.DETAIL){
-                        Note("For people only. It looks for human faces, hands and feet. For animals or pictures without people, bypass this node and use High-res Refine to sharpen fur, eyes and other detail.",blue)
+                        Note("Optional. Your picture is complete without it, and it is off in a new workflow. To switch it, hold the node and tap Enable or Bypass.",blue)
+                        Note("Off: the picture passes through exactly as it was made, and finishes sooner.")
+                        Note("On: after the picture is made, this finds human faces, hands and feet and redraws each one. It can fix small faces, eyes, fingers and toes. It can also change how they look, more so at a higher denoise, and each area adds time. If nothing clear is found, the picture is unchanged.")
+                        Note("For people only. For animals or pictures without people, leave it off and use High-res Refine to sharpen fur, eyes and other detail.")
                         Hint("Refines detected areas one at a time. A single enabled subject supplies its own descriptions. With multiple subjects, Studio uses neutral detail prompts.")
                         if(values["detect"] in listOf(DETAIL_ALL,"Feet"))
                             Hint("Feet are estimated from the clearest person’s knees and ankles. Uncertain areas are skipped.",blue)
@@ -372,6 +374,8 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                             }
                             k=="photo" -> PhotoPicker(v) {values=values+(k to it)}
                             k=="mask" -> PaintMask(vm,v) {values=values+(k to it)}
+                            k=="note" -> OutlinedTextField(v,{if(it.length<=StudioPrompt.CHARACTERS)values=values+(k to it)},Modifier.fillMaxWidth(),
+                                minLines=8,maxLines=20,placeholder={Text("Anything you want to remember. It never affects a picture.")})
                             k=="text" || k=="phrase" -> PromptInput(v,vm,{if(node.kind==StudioType.TEXT) PromptPresets(v) { values=values+(k to it) }}) {values=values+(k to it)}
                             k == "layout" -> {
                                 val size = vm.graph.unroute().let {g->
@@ -466,7 +470,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                         for ((name,type) in node.kind.inputs) {
                             if(node.kind==StudioType.ADVANCED && name!="clip")continue
                             val choices = listOf("Disconnected") + vm.graph.nodes.filter { it.id!=node.id && it.kind.output==type }
-                                .map { "#${it.id} ${it.title}" }
+                                .map { "#${it.id} ${vm.graph.name(it)}" }
                             StudioChoice(name,choices.firstOrNull { it.startsWith("#${ins[name]} ") } ?: "Disconnected",choices) { picked ->
                                 val id=picked.substringBefore(' ').removePrefix("#").toIntOrNull()
                                 ins=if (id==null) ins-name else ins+(name to id)

@@ -113,7 +113,7 @@ internal fun StudioGraph.pipeline():StudioPipeline {
         val save=StudioNode(-1,StudioType.SAVE,0f,0f,params=mapOf("prefix" to (output.params["prefix"]?:"Preview")),ins=mapOf("images" to decoder.id))
         val latent=StudioNode(-2,StudioType.LATENT,0f,0f)
         val prepared=if(g.index[n.ins["latent_image"]]?.kind==StudioType.LATENT)n else n.copy(ins=n.ins+("latent_image" to latent.id))
-        val all=g.nodes.filter { it.kind !in sinks }.map { node ->
+        val all=g.nodes.filter { it.kind !in sinks && it.kind!=StudioType.NOTE }.map { node ->
             when(node.id){decoder.id->node.copy(ins=node.ins+("samples" to n.id)); n.id->prepared; else->node}
         }+listOf(save,latent)
         val connected=mutableSetOf<Int>()

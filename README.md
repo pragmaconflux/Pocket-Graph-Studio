@@ -40,7 +40,9 @@ All three used seed 170593567, 4 steps and CFG 1.25. [See all six sizes, the ful
 - **LoRAs.** Stack them, set strength, switch each one off. If a LoRA needs a trigger word, the app adds it to the prompt for you.
 - **Real detail, then size.** Face, hand and foot repair, High-res Refine, and Neural or Real-ESRGAN upscaling, up to about 9.4 megapixels (3072 × 3072).
 - **Editing.** Image to image, inpaint, outpaint, regional prompts, pose, background removal and replacement.
-- **Queue.** Batches, seed control, progress preview, image titles and saved PNGs that reopen as a workflow.
+- **Queue.** Batches, seed control, progress preview, a count of images still waiting, image titles and saved PNGs that reopen as a workflow.
+- **History.** See your past pictures, compare two, and reopen the workflow behind any of them.
+- **Ready to run.** A new tab opens with a complete 512 × 512 workflow and a Notes node that explains it.
 - **Import and export.** Studio JSON, PNGs saved by the app, and supported ComfyUI MOSS workflows. It does not run arbitrary ComfyUI custom nodes.
 
 ## Tested phones
@@ -209,7 +211,8 @@ The dragon and robot are starting points and have not been tested on a phone.
 ### Controls
 
 - **Weight** makes a field count more or less, from 0.1 to 2.0. Small changes such as 1.2 are a good start.
-- **Bypass** switches a field off without deleting its text. **Include** does the same for a whole subject.
+- **On/off switches** turn off a field, a section or a whole subject without deleting its text.
+- **+ Attach image** adds an Image Reference node, connects it and opens the photo picker. The node is named after its section, such as Headwear reference. Sections that only take words, such as lighting and mood, do not have this button.
 - **Duplicate** copies a subject, and **Character presets** save one to use again.
 - **Expand subject descriptions** repeats a subject's details wherever the scene mentions it. Try it if details land on the wrong person.
 - **Offline scene rewrite** suggests a new wording for the scene. You choose whether to use it.
@@ -242,8 +245,20 @@ These two show a negative prompt at work. Same prompt, same seed 901, 512 × 512
 | Editing | Image to Image, Inpaint, Outpaint, Remove Background, Replace Background |
 | Detail and size | Face / Hand / Foot Detail, High-res Refine, Upscale Image, Sharpen Detail |
 | Output and wiring | Preview Image, Save Image, Reroute |
+| Notes | Notes |
 
 What each one does, and the settings to try first, is in the [user guide](docs/GUIDE.md).
+
+## What's new in 0.8.12
+
+The source here is 0.8.12. The app on the release page is still 0.8.9, so these are not in that download yet.
+
+- **New default workflow:** 512 × 512, with prompts filled in and a Notes node that explains each step. Face / Hand / Foot Detail is included but off.
+- **History** button beside Queue Prompt, showing the pictures themselves.
+- **On/off switches** for each Advanced Prompt section and field.
+- **+ Attach image** adds, connects and names an Image Reference in one tap.
+- **Queue count**, such as 4/5, while several images are waiting.
+- **Smaller popups** for typing a single value.
 
 ## What's new in 0.8.9
 

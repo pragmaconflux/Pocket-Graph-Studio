@@ -152,6 +152,7 @@ jobs = [
     host("Check080"), host("Check081", example, out("081.json"), needs=[example]),
     *(host(f"Check{n}", example, needs=[example]) for n in ("082", "083", "084", "085", "086", "087", "088", "089")),
     host("Check0811"),
+    host("Check0812"),
     host("CheckWorkflow", example, workflow, needs=[example, workflow]),
     host("CheckColdStart"), host("PolicyCheck"), host("TileCheck"),
     host("CheckPocket", home / "Archive/research/comfy-moss.json", out("pocket.json"),

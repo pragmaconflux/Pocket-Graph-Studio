@@ -1,22 +1,18 @@
 package com.abrah.nightmare
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.net.Uri
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -29,75 +25,9 @@ import kotlinx.coroutines.*
 
 
 import android.provider.DocumentsContract as Doc
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
 import org.json.JSONArray
 import org.json.JSONObject
 
-@Composable private fun thumb(f:File,sample:Int):ImageBitmap? {
-    val result by produceState<ImageBitmap?>(null,f,sample) {
-        value=withContext(Dispatchers.IO){BitmapFactory.decodeFile(f.path,BitmapFactory.Options().apply{inSampleSize=sample})?.asImageBitmap()}
-    }
-    return result
-}
-@Composable internal fun Gallery(vm:StudioEngine) {
-    val prefs=Lab.prefs()
-    val entries=remember {Lab.entries().toList()}
-    var stars by remember{mutableStateOf(entries.filter{prefs.getBoolean("star-"+it.name,false)}.toSet())}
-    var only by remember{mutableStateOf(false)}
-    var pair by remember{mutableStateOf(entries.filter{File(it.parent,it.nameWithoutExtension+".jpg").isFile}.take(2))}
-    var pos by remember{mutableFloatStateOf(.5f)}
-    fun photo(f:File)=File(f.parent,f.nameWithoutExtension+".jpg")
-    if(entries.isEmpty())Text("Save a render to start your gallery.")
-    if(pair.size==2)key(pair){
-        val a=thumb(photo(pair[0]),1)
-        val b=thumb(photo(pair[1]),1)
-        if(a!=null && b!=null){
-            Box(Modifier.fillMaxWidth().aspectRatio(1.35f).pointerInput(Unit){
-                detectHorizontalDragGestures {change,_->pos=(change.position.x/size.width).coerceIn(0f,1f)}
-            }){
-                Image(b,"B",Modifier.fillMaxSize())
-                Image(a,"A",Modifier.fillMaxSize().drawWithContent {
-                    clipRect(right=size.width*pos){this@drawWithContent.drawContent()}
-                    drawLine(Color.White,Offset(size.width*pos,0f),Offset(size.width*pos,size.height),2.dp.toPx())
-                })
-            }
-            Slider(pos,{pos=it})
-            Text("A   ·   Swipe to compare   ·   B",fontSize=13.sp)
-        }
-    }
-    TextButton(onClick={only=!only}){Text(if(only)"Show all" else "★  Favorites only")}
-    val visible=entries.filter{!only || it in stars}
-    var count by remember(only){mutableIntStateOf(12)}
-    visible.take(count).chunked(2).forEach {row->
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            row.forEach { f->key(f){
-                Column(Modifier.weight(1f)){
-                    val b=thumb(photo(f),4)
-                    val label=remember(f){runCatching{val g=StudioGraph.read(f.readText())
-                        val n=g.samplerNode()
-                        g.nodes.firstOrNull{it.kind==StudioType.SAVE}?.params?.get("prefix").orEmpty()+" · "+n.value("sampler")+" · "+n.value("scheduler")+" · CFG "+n.value("cfg")+" · "+g.nodes.filter{it.kind==StudioType.LORA && !it.bypassed}.joinToString { "#"+it.id+" × "+it.value("strength") }
-                    }.getOrDefault(f.nameWithoutExtension)}
-                    if(b!=null) Image(b,label,Modifier.fillMaxWidth().height(112.dp).clickable{
-                        pair=if(f in pair)pair-f else (pair+f).takeLast(2)
-                    })
-                    Text(label,fontSize=12.sp,maxLines=5)
-                    Row(verticalAlignment=Alignment.CenterVertically){
-                        IconButton(onClick={stars=if(f in stars)stars-f else stars+f
-                            prefs.edit().putBoolean("star-"+f.name,f in stars).apply()}){
-                            Text(if(f in stars)"★" else "☆",fontSize=22.sp)
-                        }
-                        if(f in pair)Text(if(pair.first()==f)"A" else "B")
-                    }
-                    TextButton(onClick={try{val g=StudioGraph.read(f.readText());vm.openTab(g,g.title(),g);vm.panel=""}
-                        catch(e:Exception){vm.notice=e.message;vm.panel=""}}){Text("Restore")}
-                }
-            }}
-            if(row.size==1)Spacer(Modifier.weight(1f))
-        }
-    }
-    if(count<visible.size)TextButton(onClick={count+=12}){Text("More images")}
-}
 internal data class PackItem(val role:String,val name:String,val hash:String)
 internal fun parsePack(raw:String):List<PackItem>{
     require(raw.length<=32768)

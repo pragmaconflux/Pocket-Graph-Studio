@@ -105,6 +105,8 @@ private val accent=Color(0xff9dccff)
     val graph=remember(vm.graph,pending){
         StudioGraph(vm.graph.nodes.filterNot{it.id in pending}+pending.values)
     }
+    // Names follow the unsaved choices in this editor.
+    val named=remember(graph,p,ins){graph.replace(node.copy(params=p,ins=ins))}
     val sources=graph.nodes.filter{it.id !in excluded && it.kind in listOf(StudioType.PHOTO,StudioType.REFERENCE,StudioType.ROUTE_IMAGE)}
     var warning by remember{mutableStateOf("")}
     var remove by remember{mutableIntStateOf(0)}
@@ -118,23 +120,11 @@ private val accent=Color(0xff9dccff)
             reading=true
             busy(true)
             try{
-                val slot=referencePorts.indices.firstOrNull{p["target$it"]==destination && referencePorts[it] in ins}
-                    ?:referencePorts.indices.firstOrNull{referencePorts[it] !in ins}
-                    ?:referencePorts.indices.firstOrNull{i->graph.index[ins[referencePorts[i]]]?.let{
-                        it.kind==StudioType.REFERENCE && it.value("photo").isBlank() && it.value("locked")!="on"
-                    }==true}
-                    ?:error("All three images are in use. Disconnect one first.")
-                val port=referencePorts[slot]
-                val old=graph.index[ins[port]]
-                val reusable=old?.takeIf{it.kind==StudioType.REFERENCE && it.value("locked")!="on" &&
-                    graph.nodes.filter{it.id!=node.id}.none{other->it.id in other.ins.values} && ins.values.count{v->v==it.id}==1}
-                require(old?.params?.get("locked")!="on"){"Unlock the reference before replacing it."}
-                val fresh=reusable?:graph.add(StudioType.REFERENCE,
-                    ((graph.nodes.minOfOrNull{it.x}?:0f)-340f).coerceAtLeast(-49999f),node.y).nodes.last()
+                val (fresh,slot)=graph.attachReference(node.copy(params=p,ins=ins),destination)
                 val photo=withContext(Dispatchers.IO){importPhoto(ctx,uri)}
                 val ref=fresh.copy(params=StudioType.REFERENCE.defaults+("photo" to photo))
                 stage(pending+(ref.id to ref))
-                change(p+("target$slot" to destination),ins+(port to ref.id))
+                change(p+("target$slot" to destination),ins+(referencePorts[slot] to ref.id))
                 warning=""
             }catch(e:Exception){warning=e.message?:"Could not open the photo."}
             finally{reading=false;busy(false)}
@@ -163,7 +153,7 @@ private val accent=Color(0xff9dccff)
                             Row(Modifier.fillMaxWidth().clickable{chosen=if(ref in chosen)chosen-ref else chosen+ref},
                                 verticalAlignment=Alignment.CenterVertically){
                                 Checkbox(ref in chosen,{chosen=if(it)chosen+ref else chosen-ref})
-                                Text("Image Reference #$ref")
+                                Text("#$ref "+(named.index[ref]?.let{named.name(it)}?:"Image Reference"))
                             }
                         }
                     }
@@ -175,18 +165,30 @@ private val accent=Color(0xff9dccff)
             }){Text("Delete subject")}},
             dismissButton={TextButton(onClick={remove=0}){Text("Cancel")}})
     }
+    // One tap adds the node and connects it, then asks for its photo. Without a photo the node is skipped.
+    fun attach(k:String){
+        try{
+            val (ref,slot)=graph.attachReference(node.copy(params=p,ins=ins),k)
+            stage(pending+(ref.id to ref))
+            change(p+("target$slot" to k),ins+(referencePorts[slot] to ref.id))
+            warning=""
+            destination=k
+            pick.launch(arrayOf("image/*"))
+        }catch(e:Exception){warning=e.message?:"Could not add the node."}
+    }
     @Composable fun binding(k:String){
         val portIndex=referencePorts.indices.firstOrNull{p["target$it"]==k && referencePorts[it] in ins}
+        if(portIndex==null && !takesImage(k))return
         var show by remember(k){mutableStateOf(false)}
         Box{
-            TextButton(onClick={show=true},contentPadding=PaddingValues(horizontal=6.dp)){
-                Text(if(portIndex==null)"○ Ref" else {
+            TextButton(onClick={if(portIndex==null)attach(k) else show=true},contentPadding=PaddingValues(horizontal=6.dp)){
+                Text(if(portIndex==null)"+ Attach image" else {
                     val src=graph.index[ins[referencePorts[portIndex]]]
-                    (if(src?.params?.get("photo")=="")"○ " else "● ")+"#${src?.id}"
-                },color=accent,fontSize=13.sp)
+                    (if(src?.params?.get("photo")=="")"○ " else "● ")+"Image #${src?.id}"
+                },color=accent,fontSize=13.sp,maxLines=1)
             }
             DropdownMenu(expanded=show,onDismissRequest={show=false}){
-                DropdownMenuItem(text={Text(if(portIndex==null)"Choose photo…" else "Choose or replace photo…")},onClick={
+                DropdownMenuItem(text={Text("Choose or replace photo…")},onClick={
                     show=false
                     destination=k
                     pick.launch(arrayOf("image/*"))
@@ -199,8 +201,8 @@ private val accent=Color(0xff9dccff)
                     val slot=if(current>=0)current else portIndex?:referencePorts.indexOfFirst{port->
                         port !in ins || graph.index[ins[port]]?.params?.get("photo")==""
                     }
-                    val old=if(current<0)"" else " · "+targets[p["target$current"]].orEmpty()
-                    DropdownMenuItem(text={Text("#${src.id} ${src.title}$old")},enabled=slot>=0,onClick={
+                    val old=if(current<0 || src.kind==StudioType.REFERENCE)"" else " · "+targets[p["target$current"]].orEmpty()
+                    DropdownMenuItem(text={Text("#${src.id} ${named.name(src)}$old")},enabled=slot>=0,onClick={
                         val keep=if(portIndex!=null)ins-referencePorts[portIndex] else ins
                         change(p+("target$slot" to k),keep+(referencePorts[slot] to src.id))
                         show=false
@@ -209,9 +211,16 @@ private val accent=Color(0xff9dccff)
             }
         }
     }
-    @Composable fun toggle(k:String){
+    @Composable fun toggle(k:String,label:String=targets[k]?:k){
         val on=sheet.get("off:$k")!="1"
-        Switch(checked=on,onCheckedChange={set("off:$k",if(it)"" else "1")})
+        Switch(checked=on,onCheckedChange={set("off:$k",if(it)"" else "1")},modifier=Modifier.semantics{contentDescription="Use $label"})
+    }
+    // Switching off keeps the text, so switching back on restores it.
+    @Composable fun section(k:String,label:String,ref:Boolean,content:@Composable ()->Unit){
+        val off=sheet.get("off:$k")=="1"
+        Fold(if(off)"$label · Off" else label,tools={if(ref)binding(k);toggle(k,"Subject ${k.substringBefore('.').drop(1)} $label")}){
+            if(off)Note("Left out of the prompt. Your text is kept.") else content()
+        }
     }
     @Composable fun field(k:String,label:String,showRef:Boolean=true){
         var value by remember(k){mutableStateOf(TextFieldValue(sheet.get(k)))}
@@ -223,17 +232,19 @@ private val accent=Color(0xff9dccff)
             }else warning=StudioPrompt.TOO_LONG
         }
         var weight by remember(k){mutableStateOf(false)}
+        if(showRef && sheet.get("off:$k")=="1"){
+            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
+                Text("$label · Off",Modifier.weight(1f),color=Color(0xffc6cad4),fontSize=14.sp)
+                toggle(k)
+            }
+            return
+        }
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
             OutlinedTextField(value,::accept,label={Text(if(sheet.get("off:$k")=="1")"$label · Off" else label)},modifier=Modifier.fillMaxWidth(),minLines=if(k=="scene")3 else 1,maxLines=8)
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 if(showRef){
                     binding(k)
-                    val skipped=sheet.get("off:$k")=="1"
-                    TextButton(onClick={set("off:$k",if(skipped)"" else "1")},
-                        contentPadding=PaddingValues(horizontal=5.dp)){
-                        Text(if(skipped)"Enable" else "Bypass",
-                            color=if(skipped)Color(0xffffcd90) else accent,fontSize=12.sp)
-                    }
+                    toggle(k)
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick={weight=!weight},contentPadding=PaddingValues(horizontal=5.dp)){Text((if(weight)"▾ " else "▸ ")+"Weight ×"+sheet.get("w:$k").ifEmpty{"1.0"},fontSize=12.sp)}
@@ -297,16 +308,16 @@ private val accent=Color(0xff9dccff)
                     Spacer(Modifier.weight(1f))
                     Tool("Duplicate",enabled=sheet.canAdd){update(sheet.add(i))}
                 }
-                Fold("Basics"){
+                section("$prefix.basics","Basics",false){
                     for((k,label) in subjectBasics)key(k){field("$prefix.$k",label)}
                 }
-                Fold("Appearance"){
+                section("$prefix.appearance","Appearance",false){
                     for(k in listOf("face","body","skin","hands","feet"))key(k){field("$prefix.$k",traits.getValue(k))}
                 }
-                Fold("Hair",tools={binding("$prefix.hair");toggle("$prefix.hair")}){
+                section("$prefix.hair","Hair",true){
                     for(k in listOf("color","length","style"))key(k){field("$prefix.$k",traits.getValue(k))}
                 }
-                Fold("Clothing",tools={binding("$prefix.clothes");toggle("$prefix.clothes")}){
+                section("$prefix.clothes","Clothing",true){
                     for(k in listOf("headwear","upper","lower"))key(k){field("$prefix.$k",traits.getValue(k))}
                 }
                 CharacterLibrary(sheet,i,::update)
@@ -318,15 +329,15 @@ private val accent=Color(0xff9dccff)
         Fold(label,k=="scene",{binding(k);toggle(k)}){field(k,label,false)}
     }
     if(tab==2){
-        Note("Tap Ref beside a subject or field to choose a photo. Adjust crop and mask on its Image Reference node.",accent)
+        Note("Tap Attach image where a subject or field offers it. It adds an Image Reference node, connects it and asks for a photo. Adjust crop and mask on that node.",accent)
         Note("Up to three images including KSampler inputs. Empty slots are skipped.")
         for((i,port) in referencePorts.withIndex()){
-            val options=listOf("Disconnected")+sources.map{"#${it.id} ${it.title}"}
+            val options=listOf("Disconnected")+sources.map{"#${it.id} ${named.name(it)}"}
             StudioChoice("Image ${i+1}",options.firstOrNull{it.startsWith("#${ins[port]} ")}?:options.first(),options){choice->
                 val id=choice.substringBefore(" ").removePrefix("#").toIntOrNull()
                 change(p,if(id==null)ins-port else ins+(port to id))
             }
-            StudioChoice("Use for",targets[p["target$i"]]?: "Choose a field",targets.values.toList()){label->
+            StudioChoice("Use for",targets[p["target$i"]]?: "Choose a field",targets.filterKeys(::takesImage).values.toList()){label->
                 change(p+("target$i" to targets.entries.first{it.value==label}.key),ins)
             }
         }

@@ -10,8 +10,13 @@ internal val traits = subjectBasics + linkedMapOf(
     "headwear" to "Headwear","upper" to "Upper body","lower" to "Lower body")
 internal val sharedFields = linkedMapOf("scene" to "Scene and action","environment" to "Environment and setting",
     "light" to "Lighting","camera" to "Camera and lens","mood" to "Mood and photography style","quality" to "Image quality")
+// Words describe these better than a photo, so they offer no image. Older workflows that attached one still work.
+private val textOnly=setOf("age","gender","race","light","camera","mood","quality")
+internal fun takesImage(k:String)=k.substringAfter('.') !in textOnly
 internal val subjectPattern=Regex("""\bSubject\s+([0-9]+)\b""",RegexOption.IGNORE_CASE)
 internal fun sectionOf(k:String)=when(k.substringAfter('.')){
+    "age","gender","race" -> k.substringBefore('.')+".basics"
+    "face","body","skin","hands","feet" -> k.substringBefore('.')+".appearance"
     "color","length","style" -> k.substringBefore('.')+".hair"
     "headwear","upper","lower" -> k.substringBefore('.')+".clothes"
     else -> k
@@ -105,6 +110,23 @@ internal data class PromptSheet(val data:Map<String,String> = mapOf("ids" to "1"
             return PromptSheet(o.keys().asSequence().associateWith{o.getString(it)})
         }
     }
+}
+
+internal data class AttachedReference(val node:StudioNode,val slot:Int)
+/** The Image Reference node and image slot for one field. Reuses the field's own node, then an empty one, before adding another. */
+internal fun StudioGraph.attachReference(n:StudioNode,key:String):AttachedReference{
+    val slot=referencePorts.indices.firstOrNull{n.params["target$it"]==key && referencePorts[it] in n.ins}
+        ?:referencePorts.indices.firstOrNull{referencePorts[it] !in n.ins}
+        ?:referencePorts.indices.firstOrNull{i->index[n.ins[referencePorts[i]]]?.let{
+            it.kind==StudioType.REFERENCE && it.value("photo").isBlank() && it.value("locked")!="on"
+        }==true}
+    require(slot!=null){"All three images are in use. Disconnect one first."}
+    val old=index[n.ins[referencePorts[slot]]]
+    require(old?.params?.get("locked")!="on"){"Unlock the reference before replacing it."}
+    val reusable=old?.takeIf{it.kind==StudioType.REFERENCE &&
+        nodes.filter{it.id!=n.id}.none{other->it.id in other.ins.values} && n.ins.values.count{v->v==it.id}==1}
+    return AttachedReference(reusable?:add(StudioType.REFERENCE,
+        ((nodes.minOfOrNull{it.x}?:0f)-340f).coerceAtLeast(-49999f),n.y).nodes.last(),slot)
 }
 
 internal data class SubjectRemoval(val draft:StudioNode,val disconnected:Set<Int>,val optional:Set<Int>,val mentions:Boolean)

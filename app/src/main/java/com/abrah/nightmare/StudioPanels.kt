@@ -109,7 +109,7 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                             else Heading("${vm.queue.size} waiting")
                             vm.queue.forEachIndexed{i,g->WaitingJob(vm,i,g)}
                         }
-                        "Gallery"->Gallery(vm)
+                        "History"->History(vm)
                         "Test grid"->TestGrid(vm)
                         "Models"->Models(vm)
                     }

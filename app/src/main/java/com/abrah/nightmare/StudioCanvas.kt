@@ -357,7 +357,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                     !drag && n != null -> {
                         performClick()
                         val key = n.fieldAt(cursor.y-n.y)
-                        if (n.kind in listOf(StudioType.MODEL,StudioType.CLIP,StudioType.VAE,StudioType.ADVANCED,StudioType.REFERENCE) || key in listOf("photo","mask","text","phrase","trigger")) edit(n.id)
+                        if (n.kind in listOf(StudioType.MODEL,StudioType.CLIP,StudioType.VAE,StudioType.ADVANCED,StudioType.REFERENCE) || key in listOf("photo","mask","text","phrase","trigger","note")) edit(n.id)
                         else if (key=="enabled" && n.kind==StudioType.LORA) vm.change(vm.graph.replace(n.toggleLora()))
                         else if (key=="lora") edit(n.id)
                         else if (key != null && key != "layout" && cursor.x-n.x in 8f..(n.width-8f)) {
@@ -384,6 +384,12 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         paint.typeface = if (strong) bold else thin
         paint.textAlign = if (right) Paint.Align.RIGHT else Paint.Align.LEFT
         c.drawText(s,x,y,paint)
+    }
+    /** Shortens a bold title so it stays clear of the pin and node number. */
+    private fun fit(s: String, room: Float, size: Float): String {
+        paint.textSize = size; paint.typeface = bold
+        if (paint.measureText(s) <= room) return s
+        return s.take(paint.breakText(s,true,(room-paint.measureText("…")).coerceAtLeast(0f),null)).trimEnd()+"…"
     }
     private fun wire(c: Canvas, x: Float, y: Float, tx: Float, ty: Float, col: Int,
                      target: StudioNode? = null, key: String = "", nodes: List<StudioNode> = emptyList()) {
@@ -482,7 +488,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             val positive = n.kind == StudioType.TEXT && (map[prompts?.ins?.get("positive")]?.takeIf { it.kind == StudioType.LAYOUT } ?: prompts)?.ins?.get("positive") == n.id
             val negative = prompts?.ins?.get("negative") == n.id
             val accent = if(n.bypassed)0xffffbf78.toInt() else if(vm.accent!=0)studioColors[vm.accent] else if (positive) 0xff8bd7a5.toInt() else if (negative) 0xfff29b99.toInt() else color(out)
-            val title = when { positive -> "Text Encode · Positive"; negative -> "Text Encode · Negative"; else -> n.title }
+            val title = when { positive -> "Text Encode · Positive"; negative -> "Text Encode · Negative"; else -> graph.name(n) }
             val W = n.width
             val card = RectF(0f,0f,W,n.height)
             paint.color = 0x66000000
@@ -494,13 +500,13 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             paint.color = accent
             text(c,if(n.collapsed) "▸" else "▾",9f,24f,accent,18f,true)
             if(n.bypassed){
-                val brief=if(n.kind==StudioType.TEXT)"Text Encode" else n.kind.title
+                val brief=if(n.kind==StudioType.TEXT)"Text Encode" else if(n.kind==StudioType.REFERENCE)graph.name(n).removeSuffix(" · Off") else n.kind.title
                 text(c,"OFF",29f,24f,accent,14f,true)
                 c.save()
                 c.clipRect(64f,0f,W-56f,36f)
                 text(c,brief,65f,24f,0xffe0d6c8.toInt(),14f,true)
                 c.restore()
-            }else text(c,title,29f,24f,Color.WHITE,16f,true)
+            }else text(c,if(n.kind==StudioType.REFERENCE)fit(title,W-87f,16f) else title,29f,24f,Color.WHITE,16f,true)
             text(c,"#"+n.id,W-11,23f,0xffb2b5c0.toInt(),12f,right=true)
             if(n.pinned){
                 val x=W-21f-paint.measureText("#"+n.id)
@@ -530,14 +536,15 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 if (key !in n.ins) { paint.color = 0xff222327.toInt(); c.drawCircle(0f,y,4f,paint) }
             }
             val top = n.fieldTop
-            if (n.kind == StudioType.TEXT) {
+            if (n.kind == StudioType.TEXT || n.kind == StudioType.NOTE) {
                 paint.color = 0xff1e2024.toInt()
                 c.drawRoundRect(10f,top,W-10,n.height-10,6f,6f,paint)
-                val prompt = n.value("text")
-                val label = prompt.ifBlank { if (negative) "CFG > 1 or Negative Subtract" else "Tap to enter a prompt" }
+                val notes = n.kind == StudioType.NOTE
+                val prompt = n.value(if (notes) "note" else "text")
+                val label = prompt.ifBlank { if (notes) "Tap to write a note" else if (negative) "CFG > 1 or Negative Subtract" else "Tap to enter a prompt" }
                 promptPaint.color = if (prompt.isBlank()) 0xffa3acbb.toInt() else light
                 val layout = StaticLayout.Builder.obtain(label,0,label.length,promptPaint,(W-36).toInt())
-                    .setIncludePad(false).setMaxLines(4+(n.extra/19).toInt()).setEllipsize(TextUtils.TruncateAt.END).build()
+                    .setIncludePad(false).setMaxLines(if (notes) ((n.height-top-20)/16.5f).toInt() else 4+(n.extra/19).toInt()).setEllipsize(TextUtils.TruncateAt.END).build()
                 c.save()
                 c.clipRect(18f,top+5,W-18,n.height-12)
                 c.translate(18f,top+8)

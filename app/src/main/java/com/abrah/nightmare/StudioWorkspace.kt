@@ -98,6 +98,7 @@ internal fun nodeCategories(search:String)=StudioType.entries.groupBy{t->
         StudioType.POSE,StudioType.GUIDE,StudioType.CONTROL,StudioType.REFERENCE,StudioType.PHOTO->"Reference & pose"
         StudioType.SAMPLE,StudioType.LATENT,StudioType.ENCODE,StudioType.DECODE->"Sampling & latents"
         StudioType.PREVIEW,StudioType.SAVE->"Output"
+        StudioType.NOTE->"Notes"
         else->when{t.name.startsWith("ROUTE")->"Reroutes";t.output=="CONDITIONING"->"Prompts";else->"Image editing"}
     }
 }.mapValues{(group,types)->types.filter{t->
@@ -107,6 +108,7 @@ internal fun nodeCategories(search:String)=StudioType.entries.groupBy{t->
         StudioType.ADVANCED->"structured character subject scene"
         StudioType.REFERENCE->"photo crop mask strength"
         StudioType.DETAIL->"automatic face hand feet foot detailer"
+        StudioType.NOTE->"comment help guide text"
         else->""
     }
     search.trim().split(' ').all{word->"$group ${t.desktop} ${t.title} $keywords".contains(word,true)}

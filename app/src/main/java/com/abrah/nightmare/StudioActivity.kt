@@ -320,6 +320,9 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var status by mutableStateOf("Ready")
     var fraction by mutableFloatStateOf(0f)
     var waiting by mutableIntStateOf(0)
+    /** Images begun since the queue last emptied, including the one being made. */
+    var started by mutableIntStateOf(0)
+        private set
     var busy by mutableStateOf(false)
     var startedAt by mutableLongStateOf(0L)
     var releasing by mutableStateOf(false)
@@ -628,6 +631,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     }
                     val snapshot = queue.removeAt(0)
                     waiting = queue.size
+                    started++
                     fraction = 0f
                     status = "Starting engine"
                     startedAt = android.os.SystemClock.elapsedRealtime()
@@ -716,12 +720,14 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 LabRuntime.busy(false)
                 queue.clear()
                 waiting = 0
+                started = 0
             }
         }
     }
     fun stop() {
         queue.clear()
         waiting = 0
+        started = 0
         if (busy) {
             stopped = true
             status = "Stopping"

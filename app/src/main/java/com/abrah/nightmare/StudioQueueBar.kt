@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,9 +122,11 @@ private val snug=PaddingValues(horizontal=10.dp)
             TextButton(onClick=fit,contentPadding=snug) { Text("Fit · $zoom%",maxLines=1) }
             if(wide && status!=null)Text(status,Modifier.weight(1f),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=soft)
             else Spacer(Modifier.weight(1f))
-            if(!wide && LocalConfiguration.current.screenWidthDp>=410)TextButton(onClick={vm.panel="Gallery"},contentPadding=snug) { Text("Gallery",maxLines=1) }
-            TextButton(onClick={vm.panel="Queue"},contentPadding=snug) { Text(if(vm.waiting>0)"Queue · ${vm.waiting}" else "Queue",maxLines=1) }
+            TextButton(onClick={vm.panel="Queue"},contentPadding=snug,modifier=Modifier.clearAndSetSemantics{contentDescription=QueueCount.spoken(vm.started,vm.waiting);role=Role.Button;onClick{vm.panel="Queue";true}}) {
+                Text(QueueCount.label(vm.started,vm.waiting),maxLines=1)
+            }
             if(wide) {
+                HistoryButton(vm,Modifier.height(40.dp),true)
                 name(Modifier.widthIn(max=180.dp))
                 run(Modifier)
             }
@@ -133,6 +134,7 @@ private val snug=PaddingValues(horizontal=10.dp)
         if(!wide) {
             if(status!=null)Text(status,Modifier.padding(start=10.dp,end=10.dp,bottom=6.dp),fontSize=12.sp,lineHeight=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis,color=soft)
             Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                HistoryButton(vm,Modifier.size(60.dp,48.dp),false)
                 name(Modifier.weight(.38f))
                 run(Modifier.weight(.62f))
             }
