@@ -38,7 +38,7 @@ All results here use the 4-step LoRA.
 | **Galaxy S26 Ultra** | Snapdragon 8 Elite Gen 5 | The app runs. No 4-step time recorded yet |
 
 - **The phone gets hot.** The S24+ reached Android's Critical heat level in those runs, which used version 0.8.7. The app does not stop at a temperature limit, so take breaks and remove the case.
-- **Not tried on a phone yet:** the new 0.8.9 screens and the High-res Refine workflow. Both pass their PC checks.
+- **Not tried on a phone yet:** a full High-res Refine render. The workflow opens on the phone and passes its PC checks.
 
 **Will it run on mine?** You need Android 12 or newer and one of the two chips above. Other chips are not supported. 12 GB of RAM is the least it has been tested with.
 

@@ -307,6 +307,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                 val scroll=key(promptTab){rememberScrollState()}
                 Column(Modifier.weight(1f,fill=advanced).verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     if(node.kind==StudioType.DETAIL){
+                        Note("For people only. It looks for human faces, hands and feet. For animals or pictures without people, bypass this node and use High-res Refine to sharpen fur, eyes and other detail.",blue)
                         Hint("Refines detected areas one at a time. A single enabled subject supplies its own descriptions. With multiple subjects, Studio uses neutral detail prompts.")
                         if(values["detect"] in listOf(DETAIL_ALL,"Feet"))
                             Hint("Feet are estimated from the clearest person’s knees and ankles. Uncertain areas are skipped.",blue)

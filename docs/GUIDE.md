@@ -63,6 +63,8 @@ Upscaling alone makes a picture bigger. To add detail, redraw first and enlarge 
 - **keepOriginal** also saves the picture as it was before that node, with `_before_` in its name.
 - **Choose areas before redrawing**, on the detail node, pauses so you can tick the faces, hands and feet to redo.
 
+**The detail node is for people.** It looks for human faces, hands and feet. For animals, objects or landscapes, bypass it so it does not mistake a paw or an animal face for a human one. Use High-res Refine instead, which redraws the whole picture and sharpens fur, eyes and texture.
+
 Faces and hands are found by detectors inside the app. Feet are estimated from the leg position, so cropped legs and unusual poses can be missed.
 
 ## What each node does
@@ -86,7 +88,7 @@ Faces and hands are found by detectors inside the app. Feet are estimated from t
 | OpenPose Body | Reads a pose from a photo |
 | Reference Strength | Changes how strongly a reference counts |
 | Apply ControlNet SD 1.5 | For SD 1.5 workflows. MOSS does not use it |
-| Face / Hand / Foot Detail | Finds and redraws small areas |
+| Face / Hand / Foot Detail | Finds and redraws human faces, hands and feet. Bypass it for animals |
 | High-res Refine | Enlarges, then redraws in tiles |
 | Load Upscale Model, Upscale Image | Enlarges by 2× or more |
 | Sharpen Detail | Adds edge contrast |
