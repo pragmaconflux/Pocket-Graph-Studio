@@ -14,7 +14,7 @@ For Pocket Graph Studio 0.8.9. See the [README](../README.md) for installing.
 
 ## Making a picture
 
-1. Tap **Advanced Prompt** and describe the subjects and the scene. Empty fields add nothing.
+1. Tap **Advanced Prompt** and describe the subjects and the scene. Blank fields are skipped. For animals, creatures and humanoids, see the [field examples](../README.md#animals-creatures-and-humanoids).
 2. Put things you do not want in the negative prompt. It only works when CFG is above 1.
 3. Tap **Queue Prompt**. You can type a title for the picture in the queue bar.
 4. Pinch the result to zoom. Pictures are saved in **Pictures/PocketGraphStudio**.

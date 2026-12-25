@@ -126,7 +126,7 @@ Advanced Prompt is the newest way to write the **positive prompt**. Instead of o
 
 **How it works**
 
-1. **Subjects tab.** Add a subject for each person or object, up to 16. Each has its own Basics, Appearance, Hair and Clothing fields. Fill in only what matters, because empty fields add nothing.
+1. **Subjects tab.** Add a subject for each person or object, up to 16. Each has its own Basics, Appearance, Hair and Clothing fields. Fill in only what matters.
 2. **Scene tab.** Say what is happening, and refer to subjects by number: `Subject 1 hands a cup to Subject 2`. There are also fields for setting, lighting, camera, mood and image quality.
 3. **Images tab.** Use up to three reference pictures and choose what each one is for, such as only the face or only the clothing of Subject 1.
 4. **Preview tab.** Read the exact prompt that will be sent to the model.
@@ -151,7 +151,62 @@ Subject 1 waits at a tram stop in the rain
 soft evening light
 ```
 
-**Controls**
+### Leaving a field blank
+
+A blank field is skipped completely. Neither its name nor any text goes into the prompt. For example, leave **Headwear** blank and the prompt says nothing about headwear. Leave every field blank and that subject gets no description.
+
+Blank means "not mentioned", not "none". The model can still add a hat by itself. To keep hats out, put `hat, headwear` in the negative prompt and set CFG above 1.
+
+### Animals, creatures and humanoids
+
+A subject does not have to be a person. The field names are written for people, but you can type anything in them. Three tips:
+
+- **Use Race for what it is**, such as `orange tabby cat` or `silver robot`. The app has no separate species field.
+- **Leave out what does not fit.** An animal usually needs no Hair or Clothing. Put fur, scales or metal in **Skin**.
+- **Say it again in Scene and action**, such as `Subject 1, an orange tabby cat, is running`. This helps make clear what Subject 1 is.
+
+**Animal**, based on the cat in the [sample pictures](#sample-pictures):
+
+| Field | What to type |
+| --- | --- |
+| Race | orange tabby cat, a real domestic cat |
+| Facial features | green eyes, white whiskers, pink nose |
+| Body type | lean, four legs, one long striped tail |
+| Skin | short orange striped fur |
+| Hands, Feet, Hair, Clothing | Leave blank |
+| Scene and action | Subject 1, an orange tabby cat, is running toward the camera on all four paws |
+
+**Non-human creature**, such as a dragon:
+
+| Field | What to type |
+| --- | --- |
+| Race | green dragon |
+| Facial features | long snout, amber eyes, two curved horns |
+| Body type | large, four legs, two wings, long tail |
+| Skin | overlapping green scales |
+| Hands, Feet, Hair, Clothing | Leave blank |
+| Scene and action | Subject 1, a green dragon, is resting on a rocky cliff with its wings folded |
+
+**Humanoid**, such as a robot, elf or cat person:
+
+| Field | What to type |
+| --- | --- |
+| Race | humanoid robot |
+| Facial features | smooth face plate, glowing blue eyes |
+| Body type | tall and slim, two arms, two legs, standing upright |
+| Skin | brushed silver metal panels |
+| Hands | metal hands with five fingers |
+| Hair | Leave blank for a robot, or fill it in for an elf |
+| Upper body | long brown coat |
+| Scene and action | Subject 1, a humanoid robot, is walking through a busy market |
+
+The dragon and robot are starting points and have not been tested on a phone.
+
+**Matching negatives.** For an animal, try `person, human hands, clothes, extra legs, two tails`. For a humanoid, leave out words such as `person` and `clothes`, because they can work against what you want.
+
+**Bypass Face / Hand / Foot Detail for animals and creatures.** That node looks for human features and can mistake a paw or snout for one.
+
+### Controls
 
 - **Weight** makes a field count more or less, from 0.1 to 2.0. Small changes such as 1.2 are a good start.
 - **Bypass** switches a field off without deleting its text. **Include** does the same for a whole subject.
