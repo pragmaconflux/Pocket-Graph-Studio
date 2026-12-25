@@ -38,7 +38,7 @@ All results here use the 4-step LoRA.
 | **Galaxy S26 Ultra** | Snapdragon 8 Elite Gen 5 | 1024 × 1024 in 46 seconds, 1280 × 1280 in 73 seconds, 1408 × 1408 in 109 seconds. [All sizes](docs/TESTING.md#results) |
 
 - **The phone gets hot.** The S24+ reached Android's Critical heat level in those runs, which used version 0.8.7. The app does not stop at a temperature limit, so take breaks and remove the case.
-- **High-res Refine works on the S26 Ultra:** 1024 to 3072 × 3072 with Refine and Upscale took 4 minutes 33 seconds. That phone also reached Critical heat, with the battery at up to 47.8 °C during back-to-back size tests.
+- **The S26 Ultra gets hot too.** It also reached Critical heat, with the battery at up to 47.8 °C during back-to-back size tests.
 
 **Measure your own phone:** from 0.8.11, the app keeps a results table of times, memory, heat and settings for every run. [docs/TESTING.md](docs/TESTING.md) has the steps.
 

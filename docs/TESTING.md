@@ -73,7 +73,7 @@ App 0.8.9, Snapdragon 8 Elite Gen 5, 4 steps with the four-step LoRA, CFG 1.25, 
 
 Workflow: [`size-test-cat-1024.json`](../workflows/size-test-cat-1024.json), taken unchanged from the saved 1024 picture. The six size test pictures have the same workflow except for width and height. To repeat a size, import the file and change those two numbers.
 
-Refine, Upscale and Face / Hand / Foot Detail are bypassed in this file. The 3072 picture's own workflow was not available, so its exact Refine and Upscale settings are not confirmed.
+Refine, Upscale and Face / Hand / Foot Detail are bypassed in this file.
 
 **Positive prompt**, as typed into the Advanced Prompt node:
 
@@ -97,16 +97,6 @@ Refine, Upscale and Face / Hand / Foot Detail are bypassed in this file. The 307
 person, human, human face, human hands, clothes, collar, leash, kitten, second cat, multiple animals, extra legs, missing legs, extra paws, extra tail, two tails, fused legs, deformed paws, twisted body, bad anatomy, deformed face, crossed eyes, uneven eyes, sitting, standing still, lying down, gray fur, black fur, cartoon, anime, painting, illustration, 3d render, plastic fur, smooth fur, blurry cat, out of focus face, low quality, noise, jpeg artifacts, oversaturated, text, watermark, logo, border
 ```
 
-### Refine and Upscale, same phone and day
+### Refine and Upscale limit
 
-| Start | Refine 1.5× | Upscale 2× | Result |
-| --- | --- | --- | --- |
-| 1024 × 1024 | 210 s | 8 s | Finished at 3072 × 3072 in 4 min 33 s |
-| 1152 × 1152 | 272 s | Stopped | 3456 × 3456 is over the app's 9.4 megapixel limit |
-
-| 1024 original | After Refine and Upscale, 3072 × 3072 |
-| --- | --- |
-| <a href="images/size-test/cat-1024.jpg"><img src="images/size-test/cat-1024.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> | <a href="images/size-test/cat-3072.jpg"><img src="images/size-test/cat-3072.jpg" width="260" alt="Orange tabby cat running down a wet brick alley, enlarged with heavier contrast"></a> |
-| Whole picture 46 s | 4 min 33 s in total: picture 46 s, Refine 210 s, Upscale 8 s |
-
-The 3072 picture has heavier contrast, smeared brick and grittier ground than its 1024 original.
+A 1152 × 1152 start with Refine 1.5× and Upscale 2× stopped at Upscale, after 272 s in Refine. The result would have been 3456 × 3456, which is over the app's 9.4 megapixel limit.
