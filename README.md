@@ -8,17 +8,19 @@ You build a workflow by connecting nodes: models, prompts, a sampler, detail and
 
 **[Get the app, models and workflow](../../releases/latest)** · [User guide](docs/GUIDE.md) · [Model files and sources](docs/MODELS.md) · [What's new](#whats-new-in-089)
 
-| Made on a Galaxy S26 Ultra | Made on a PC with the same model files |
+| Fox with a scarf and lantern | Red cabin in snow |
 | :---: | :---: |
-| ![Fox in snow at sunrise](docs/images/phone-fox-1024.jpg) | ![Fox in a teal scarf beside a brass lantern](docs/images/lantern-fox-1024.jpg) |
-| 1024 × 1024, seed 42, early build | 1024 × 1024, seed 42, 4 steps, CFG 1.25 |
+| ![Fox in a teal scarf beside a brass lantern](docs/images/lantern-fox-1024.jpg) | ![Red cabin in snow](docs/images/cabin.jpg) |
+| 1024 × 1024, seed 42, 4 steps, CFG 1.25 | 512 × 512, seed 137, 4 steps, CFG 1.25 |
+
+Both were made on a PC with the same model files the phone uses. The prompts are under [Examples](#examples).
 
 ## What it does
 
 - **Node editor for touch.** Drag, pinch, wire, group, lock, collapse and bypass. Nodes snap to a grid and to each other's sizes. Undo and redo, mouse and keyboard shortcuts.
 - **Workflow tabs.** Up to eight open at once, each with its own undo history.
 - **Four-step images.** The included speed LoRA cuts a render to four sampling steps.
-- **Structured prompts.** Advanced Prompt describes up to several people or objects separately: appearance, hair, clothing, light and scene. Each field has its own weight and on/off switch. Prompts can hold 65,536 characters, with an encoder limit of 8,192 tokens.
+- **Structured prompts (experimental, but working).** [Advanced Prompt](#advanced-prompt-experimental-but-working) describes each person or object separately, plus the scene, light and camera.
 - **Image references.** Up to three active pictures can guide a render, each with strength, crop and mask.
 - **LoRAs.** Stack them, set strength, switch each one off. If a LoRA needs a trigger word, the app adds it to the prompt for you.
 - **Real detail, then size.** Face, hand and foot repair, High-res Refine, and Neural or Real-ESRGAN upscaling, up to about 9.4 megapixels (3072 × 3072).
@@ -28,15 +30,14 @@ You build a workflow by connecting nodes: models, prompts, a sampler, detail and
 
 ## Tested phones
 
-| Phone | Chip | 512 × 512 | 1024 × 1024 |
-| --- | --- | ---: | ---: |
-| **Galaxy S26 Ultra** | Snapdragon 8 Elite Gen 5 | 18 s | 37 s |
-| **Galaxy S24+** (US, 12 GB) | Snapdragon 8 Gen 3 | 29 s | 92 s |
+All results here use the 4-step LoRA.
 
-Times are single runs on early versions at 8 steps. Yours will vary.
+| Phone | Chip | 4-step result |
+| --- | --- | --- |
+| **Galaxy S24+** (US, 12 GB) | Snapdragon 8 Gen 3 | Final images of 2304 × 3456 and 3072 × 3072, about 2 to 3½ minutes each to generate |
+| **Galaxy S26 Ultra** | Snapdragon 8 Elite Gen 5 | The app runs. No 4-step time recorded yet |
 
-- **Bigger images take longer.** On the S24+ with 0.8.7, runs that ended as large as 3072 × 3072 took about 2 to 3½ minutes to generate.
-- **The phone gets hot.** The S24+ reached Android's Critical heat level in those runs. The app does not stop at a temperature limit, so take breaks and remove the case.
+- **The phone gets hot.** The S24+ reached Android's Critical heat level in those runs, which used version 0.8.7. The app does not stop at a temperature limit, so take breaks and remove the case.
 - **Not tried on a phone yet:** the new 0.8.9 screens and the High-res Refine workflow. Both pass their PC checks.
 
 **Will it run on mine?** You need Android 12 or newer and one of the two chips above. Other chips are not supported. 12 GB of RAM is the least it has been tested with.
@@ -102,6 +103,47 @@ flowchart LR
 - **Start from 1024 × 1024 or smaller.** 1.5× then 2× from a larger size goes over the app's limit. For a wide picture, 1280 × 704 gives 3840 × 2112.
 - If memory runs low, set tile to 512.
 
+## Advanced Prompt (experimental, but working)
+
+Advanced Prompt is the newest way to write the **positive prompt**. Instead of one long paragraph, you fill in small fields and the node writes the prompt for you. It works today, but it is still being tuned, so fields and results may change between versions. The plain **CLIP Text Encode** node is still there if you prefer one text box.
+
+**How it works**
+
+1. **Subjects tab.** Add a subject for each person or object, up to 16. Each has its own Basics, Appearance, Hair and Clothing fields. Fill in only what matters, because empty fields add nothing.
+2. **Scene tab.** Say what is happening, and refer to subjects by number: `Subject 1 hands a cup to Subject 2`. There are also fields for setting, lighting, camera, mood and image quality.
+3. **Images tab.** Use up to three reference pictures and choose what each one is for, such as only the face or only the clothing of Subject 1.
+4. **Preview tab.** Read the exact prompt that will be sent to the model.
+
+Connect the node to **positive** on the KSampler. Things you do *not* want still go in a separate negative prompt.
+
+**Example.** These fields:
+
+| Field | Text | Weight |
+| --- | --- | ---: |
+| Subject 1, Age | adult | 1.0 |
+| Subject 1, Hair color | silver | 1.0 |
+| Subject 1, Upper body | yellow raincoat | 1.3 |
+| Scene and action | Subject 1 waits at a tram stop in the rain | 1.0 |
+| Lighting | soft evening light | 1.0 |
+
+become this prompt:
+
+```text
+Subject 1 — age – adult, hair color – silver, upper body – (yellow raincoat:1.3)
+Subject 1 waits at a tram stop in the rain
+soft evening light
+```
+
+**Controls**
+
+- **Weight** makes a field count more or less, from 0.1 to 2.0. Small changes such as 1.2 are a good start.
+- **Bypass** switches a field off without deleting its text. **Include** does the same for a whole subject.
+- **Duplicate** copies a subject, and **Character presets** save one to use again.
+- **Expand subject descriptions** repeats a subject's details wherever the scene mentions it. Try it if details land on the wrong person.
+- **Offline scene rewrite** suggests a new wording for the scene. You choose whether to use it.
+
+**Limits.** With several subjects, the model can still mix up details between them. A prompt can hold 65,536 characters, but the model reads at most 8,192 tokens, and very long prompts are slower and use more memory.
+
 ## Examples
 
 These two show a negative prompt at work. Same prompt, same seed 901, 512 × 512, four steps, CFG 1.25, made on a PC with the same model files.
@@ -116,7 +158,6 @@ These two show a negative prompt at work. Same prompt, same seed 901, 512 × 512
 | :---: | --- |
 | <img src="docs/images/lantern-fox-1024.jpg" width="300" alt="Fox with scarf and lantern"> | A detailed wildlife photograph of a red fox wearing a teal knitted scarf sitting beside a small brass lantern in a snow-covered pine forest at dawn, delicate fur, golden rim light, soft shadows, visible texture in the snow.<br><br>1024 × 1024, seed 42, 4 steps, CFG 1.25, PC |
 | <img src="docs/images/cabin.jpg" width="300" alt="Red cabin in snow"> | A photograph of a small red wooden cabin with a green front door among snow-covered pine trees in bright winter sunshine, a blue sky with wispy white clouds, visible texture in the snow, natural colors.<br><br>512 × 512, seed 137, 4 steps, CFG 1.25, PC |
-| <img src="docs/images/phone-first-render-512.jpg" width="300" alt="First phone render"> | The first picture made on the Galaxy S26 Ultra.<br><br>512 × 512, 8 steps, about 19 s including start-up |
 
 ## Nodes
 
