@@ -65,7 +65,7 @@ All results here use the 4-step LoRA.
 
 The app and models are on the [release page](../../releases/latest).
 
-1. Download `Pocket-Graph-Studio-0.8.9.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
+1. Download `Pocket-Graph-Studio-0.8.12.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
 2. On a PC, download the MOSS files into one folder. GitHub limits file size, so the two largest are in parts. Put `join-models.ps1` in that folder and run:
 
    ```powershell
@@ -75,7 +75,7 @@ The app and models are on the [release page](../../releases/latest).
    It joins the parts, checks every SHA-256 and makes a `MOSS-S24` folder with five files (9.5 GB).
 3. Copy the `MOSS-S24` folder to the phone's **Download** folder with a USB cable.
 4. Open the app and choose **Use MOSS-S24 in place**, then pick that folder.
-5. Choose **Menu → Workflow → Import JSON or PNG** and open `PocketGraph-Refine-3072.json`.
+5. Tap **Queue Prompt** to try the workflow that is already open. For larger pictures, choose **Menu → Workflow → Import JSON or PNG** and open `PocketGraph-Refine-3072.json`.
 
 macOS and Linux commands, and the original download links, are in [docs/MODELS.md](docs/MODELS.md).
 
@@ -250,8 +250,6 @@ These two show a negative prompt at work. Same prompt, same seed 901, 512 × 512
 What each one does, and the settings to try first, is in the [user guide](docs/GUIDE.md).
 
 ## What's new in 0.8.12
-
-The source here is 0.8.12. The app on the release page is still 0.8.9, so these are not in that download yet.
 
 - **New default workflow:** 512 × 512, with prompts filled in and a Notes node that explains each step. Face / Hand / Foot Detail is included but off.
 - **History** button beside Queue Prompt, showing the pictures themselves.

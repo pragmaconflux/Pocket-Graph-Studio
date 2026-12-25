@@ -1,6 +1,6 @@
 # Model files
 
-These are the files Pocket Graph Studio 0.8.9 is used with. All except the 18+ LoRA are on the [release page](../../../releases/latest) as copies of the authors' files. Contents are unchanged. Some are renamed or split.
+These are the files Pocket Graph Studio is used with. All except the 18+ LoRA are on the [release page](../../../releases/latest) as copies of the authors' files. Contents are unchanged. Some are renamed or split.
 
 GitHub accepts files up to 2 GiB, so `dit.gguf`, `llm.gguf` and the Huihui encoder are in parts.
 
