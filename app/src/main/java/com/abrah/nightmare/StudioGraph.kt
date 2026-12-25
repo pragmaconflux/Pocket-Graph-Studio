@@ -13,7 +13,7 @@ internal enum class StudioType(
     CLIP("CLIPLoader", "Load Text Encoder", "CLIP", defaults = mapOf("encoder" to "Qwen3.5 9B · Q4_0")),
     VAE("VAELoader", "Load VAE", "VAE", defaults = mapOf("vae" to "MOSS VAE")),
     LORA("LoraLoaderModelOnly", "Load LoRA", "MODEL", listOf("model" to "MODEL"),
-        mapOf("lora" to PocketComfy.SPEED, "strength" to "1.0", "enabled" to "on")),
+        mapOf("lora" to PocketComfy.SPEED, "strength" to "1.0","enabled" to "on","trigger" to "")),
     ADVANCED("StudioAdvancedPrompt","Advanced Prompt","CONDITIONING",
         listOf("clip" to "CLIP","reference" to "IMAGE","reference_2" to "IMAGE","reference_3" to "IMAGE"),
         mapOf("builder" to "","target0" to "s1","target1" to "s1.face","target2" to "s1.clothes")),
@@ -81,8 +81,10 @@ internal data class StudioNode @JvmOverloads constructor(
         StudioType.ADVANCED -> 54f + 27f * kind.inputs.size + 68f
         StudioType.TEXT -> 172f
         StudioType.SAVE,StudioType.PREVIEW -> 265f
-        else -> 54f + 27f * maxOf(kind.inputs.size, if (kind.output.isEmpty()) 0 else 1) + 34f * params.size
+        else -> 54f + 27f * maxOf(kind.inputs.size, if (kind.output.isEmpty()) 0 else 1) + 34f * shown.size
     }
+    // Most LoRAs need no trigger words, so the card only grows when some are set.
+    val shown get() = if(kind==StudioType.LORA && params["trigger"].isNullOrBlank()) params-"trigger" else params
     fun value(name: String) = params.getValue(name)
     val fieldTop get() = 45f + 27f * maxOf(1, kind.inputs.size)
     fun fieldAt(yInCard: Float): String? {
@@ -90,7 +92,7 @@ internal data class StudioNode @JvmOverloads constructor(
         val offset = yInCard - fieldTop
         if (offset < 0 || yInCard >= height - 6) return null
         if (kind == StudioType.TEXT) return "text"
-        return params.keys.elementAtOrNull((offset / 34).toInt())?.takeUnless { it in listOf("model","encoder","vae") }
+        return shown.keys.elementAtOrNull((offset / 34).toInt())?.takeUnless { it in listOf("model","encoder","vae") }
     }
 }
 
@@ -309,6 +311,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         }
         var model = parent(sampler, "model", StudioType.LORA, StudioType.MODEL)
         val adapters = mutableListOf<Pair<String, Double>>()
+        val triggers = mutableListOf<String>()
         val seen = mutableSetOf<String>()
         var speed = 0.0
         while (model.kind == StudioType.LORA) {
@@ -323,6 +326,10 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             require(weight == 0.0 || seen.add(name)) { "This LoRA is already active. Choose another file or turn one copy off." }
             if (name == PocketComfy.SPEED && weight != 0.0) speed = weight
             else if (weight != 0.0) adapters.add(name to weight)
+            if (weight != 0.0) model.params["trigger"]?.takeIf { it.isNotBlank() }?.let {
+                validateField("trigger",it)
+                triggers.add(it)
+            }
             model = parent(model, "model", StudioType.LORA, StudioType.MODEL)
         }
         select(model,"model")
@@ -349,8 +356,20 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             require(parts.size==1 && mix==null && layoutNode==null && rescale.toDouble()==0.0){"Use stock loader slots, no layout or subtraction, and zero rescale. The checkpoint supplies CLIP and VAE."}
             require(algo=="euler" && schedule=="normal" && edge("width")<=1024 && edge("height")<=1024){"Use Euler, normal and up to 1024 px for a CPU checkpoint."}
         }
-        val pos = expandChoices(prompt("positive"),seed)
-        require(pos.isNotBlank()) { "Enter a positive prompt." }
+        val written = expandChoices(prompt("positive"),seed)
+        require(written.isNotBlank()) { "Enter a positive prompt." }
+        val layout=layoutNode?.value("layout").orEmpty()
+        val pos = if(triggers.isEmpty()) written else {
+            val words=triggers.reversed().map { expandChoices(it,seed) }
+            val boxes=MossLayout.read(layout).boxes
+            // A layout pasted as text only keeps its own caption, so the words have to go inside it.
+            val pasted=if(boxes.isEmpty()) MossLayout.parse(written) else null
+            if(pasted==null) withTriggers(written,words,boxes.joinToString("\n") { it.caption })
+            else MossLayout.compile(pasted.first,withTriggers(pasted.second,words,pasted.first.boxes.joinToString("\n") { it.caption }),edge("width"),edge("height"))
+                // It is read again before rendering, so it has to carry the canvas its boxes were placed on.
+                ?.let { it.dropLast(1)+",\"width\":${edge("width")},\"height\":${edge("height")}}" } ?: written
+        }
+        require(pos.length<=StudioPrompt.CHARACTERS) { "The prompt and LoRA trigger words exceed 65,536 characters. Shorten one of them." }
         val prefix = save.value("prefix")
         require(prefix.matches(Regex("[A-Za-z0-9 _-]{1,48}"))) { "Use letters, numbers, spaces, _ or - for the filename." }
         val neg = expandChoices(prompt("negative"),seed)
@@ -359,7 +378,6 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             validateField("amount",value)
             if (neg.isBlank() || cfg>1.0) 0.0 else value.toDouble()
         } ?: 0.0
-        val layout=layoutNode?.value("layout").orEmpty()
         if (layout.isNotBlank()) {
             val parsed=MossLayout.read(layout)
             require(parsed.boxes.size<=64 && MossLayout.compile(parsed,pos,edge("width"),edge("height"))!=null) { "Draw 1–64 boxes or clear the layout." }
@@ -400,6 +418,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 .put("studioGroup",n.group).put("studioTint",n.tint).put("studioWidth",n.width).put("studioExtra",n.extra).put("studioBatch",p["batch"] ?: "1").put("studioRescale",p["rescale"]?:"0").put("studioContinue",p["continuation"]?:"0.45")
                 .put("flags", JSONObject().put("collapsed",n.collapsed).put("pinned",n.pinned)).put("properties", JSONObject().put("Node name for S&R", n.kind.desktop))
                 .put("widgets_values", widgets).put("inputs", JSONArray()).put("outputs", outputs)
+            if(n.kind==StudioType.LORA) o.put("studioTrigger",p["trigger"].orEmpty())
             list.put(o)
             byId[n.id] = o
         }
@@ -434,6 +453,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             when(k) {
                 "builder" -> PromptSheet.read(v)
                 "text","phrase" -> require(v.length<=StudioPrompt.CHARACTERS){StudioPrompt.TOO_LONG}
+                "trigger" -> require(v.length<=TRIGGER_LIMIT){"Keep trigger words under 1,000 characters."}
                 "keepOriginal","pick"->require(v in listOf("on","off"))
                 "device"->require(v in listOf("CPU","GPU test"))
                 "placement"->require(v in listOf("Left","Right","Top","Bottom","Center","Custom"))
@@ -495,7 +515,8 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                     StudioType.CLIP -> loader("encoder",PocketComfy.CLIP)
                     StudioType.VAE -> loader("vae",PocketComfy.VAE)
                     StudioType.LORA -> mapOf("lora" to a.getString(0), "strength" to a.getDouble(1).toString(),
-                        "enabled" to if(o.optInt("mode",0) in listOf(2,4)) "off" else "on")
+                        "enabled" to if(o.optInt("mode",0) in listOf(2,4)) "off" else "on",
+                        "trigger" to o.optString("studioTrigger","").also { validateField("trigger",it) })
                     StudioType.LAYOUT -> mapOf("layout" to a.getString(0))
                     StudioType.SUBTRACT -> mapOf("amount" to a.getString(0))
                     StudioType.TEXT -> mapOf("text" to a.getString(0))

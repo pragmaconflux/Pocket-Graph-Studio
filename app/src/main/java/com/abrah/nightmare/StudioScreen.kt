@@ -262,6 +262,9 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
     var keepRefs by remember { mutableStateOf(emptySet<Int>()) }
     var readingRef by remember { mutableStateOf(false) }
     var invalid by remember { mutableStateOf<String?>(null) }
+    // Trigger words belong to one file. Another LoRA brings its own saved words or none.
+    fun withLora(name:String)=values+mapOf("lora" to name,"enabled" to "on")+
+        if(name==values["lora"]) emptyMap() else mapOf("trigger" to vm.options.getString("trigger-"+name,"").orEmpty().take(TRIGGER_LIMIT))
     val splitPick = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty() && node.kind==StudioType.CLIP) {
             vm.importWeights("encoder",uris.first(),uris) { name -> values=values+("encoder" to name) }
@@ -271,7 +274,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
         if (uri!=null) {
             val key=if(node.kind==StudioType.LORA) "lora" else node.params.keys.first()
             vm.importWeights(key,uri) { name ->
-                values=if(key=="lora") values+mapOf(key to name,"enabled" to "on") else values+(key to name)
+                values=if(key=="lora") withLora(name) else values+(key to name)
             }
         }
     }
@@ -381,7 +384,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                             k=="pick" -> Toggle("Choose areas before redrawing",v=="on",
                                 "Pauses after detection. Untick areas or assign each one to a subject.") { values=values+(k to if(it)"on" else "off") }
                             choices.isNotEmpty() -> StudioChoice(k,v,choices){
-                                values=if(k=="lora") values+mapOf(k to it,"enabled" to "on") else values+(k to it)
+                                values=if(k=="lora") withLora(it) else values+(k to it)
                             }
                             k in listOf("model","encoder","vae") -> {
                                 StudioChoice(k,v,vm.weightOptions(k)) { values=values+(k to it) }
@@ -411,8 +414,8 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                         StudioType.LORA -> {
                             Tools{Tool(if(vm.importing) "Importing…" else "Import .safetensors",enabled=!vm.importing && !vm.busy) {pick.launch(arrayOf("*/*"))}}
                             Hint("Choose a MOSS LoRA and set its strength from −2 to 2. Bypass keeps the wiring and strength. Use one acceleration LoRA at a time.")
-                            val trigger=vm.options.getString("trigger-"+values["lora"],"").orEmpty()
-                            if(trigger.isNotBlank())Note("Trigger · $trigger",blue)
+                            if(values["lora"]!=PocketComfy.SPEED || !values["trigger"].isNullOrBlank())
+                                TriggerWords(values.getValue("lora"),values["trigger"].orEmpty(),values["lora"]!=node.params["lora"],vm) {values=values+("trigger" to it)}
                             if (values["lora"]==PocketComfy.SPEED)
                                 Hint("SFT 4-step · 60K. Start at strength 1.0. Add another LoRA node for a style.",blue)
                         }
@@ -492,6 +495,36 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
     }
 }
 
+@Composable
+private fun TriggerWords(lora:String,words:String,picked:Boolean,vm:StudioEngine,change:(String)->Unit) {
+    val key="trigger-$lora"
+    var saved by remember(lora) { mutableStateOf(vm.options.getString(key,"").orEmpty().trim().take(TRIGGER_LIMIT)) }
+    var stated by remember(lora) { mutableStateOf("") }
+    var required by remember(lora) { mutableStateOf(words.isNotBlank()) }
+    val current by rememberUpdatedState(words)
+    val known=saved.ifEmpty{stated}
+    LaunchedEffect(lora) {
+        stated=vm.statedTrigger(lora)
+        // Only a newly chosen file fills the field. Reopening a node keeps what was set on it.
+        if(picked && !required && saved.isEmpty() && current.isBlank() && stated.isNotEmpty()) {required=true;change(stated)}
+    }
+    Toggle("Requires a trigger word",required,when{
+        required -> ""
+        known.isNotEmpty() -> "This LoRA lists “${if(known.length>40)known.take(39)+"…" else known}”."
+        else -> "Most LoRAs don’t. Its download page says if one is needed."
+    }) {on -> required=on;change(if(on)known else "")}
+    if(!required) return
+    OutlinedTextField(words,{ if(it.length<=TRIGGER_LIMIT) change(it) },Modifier.fillMaxWidth(),
+        label={Text("Required trigger words")},maxLines=4)
+    val typed=words.trim()
+    if(typed.isEmpty()) Note("Enter the exact words, or switch this off.")
+    if(typed!=known) Tools {
+        if(known.isNotEmpty()) Tool("Use “${if(known.length>28)known.take(27)+"…" else known}”",on=typed.isEmpty()) {change(known)}
+        if(typed.isNotEmpty()) Tool("Remember for this LoRA") {vm.options.edit().putString(key,typed).apply();saved=typed}
+    }
+    Hint("Added to the start of the positive prompt while this LoRA is on, unless the prompt already has them. Face, hand and foot detail passes use their own prompts.")
+}
+
 private val narrow=setOf("width","height","batch","seed","after","steps","cfg","strength","confidence","padding","overlap","pixels","radius","tile","scale",
     "x","y","regionWidth","regionHeight")
 
@@ -501,7 +534,7 @@ private fun fieldRows(values:Map<String,String>):List<List<String>> {
     var run=mutableListOf<String>()
     fun flush() { rows.addAll(run.chunked(if(run.size==3 && "after" !in run)3 else 2)); run=mutableListOf() }
     for(k in values.keys) {
-        if(k=="enabled" || k in listOf("x","y","regionWidth","regionHeight") && values["placement"]!="Custom") continue
+        if(k=="enabled" || k=="trigger" || k in listOf("x","y","regionWidth","regionHeight") && values["placement"]!="Custom") continue
         if(k in narrow) run.add(k) else { flush(); rows.add(listOf(k)) }
     }
     flush()

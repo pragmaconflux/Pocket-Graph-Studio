@@ -149,7 +149,7 @@ jobs = [
     host("Check071", *(old / "Studio-Workflows-0.7.0" / n for n in
                        ("01-Neural-GPU-test.json", "02-Real-ESRGAN-original-and-2x.json")), needs=[fixtures]),
     host("Check080"), host("Check081", example, out("081.json"), needs=[example]),
-    *(host(f"Check{n}", example, needs=[example]) for n in ("082", "083", "084", "085", "086", "087")),
+    *(host(f"Check{n}", example, needs=[example]) for n in ("082", "083", "084", "085", "086", "087", "088")),
     host("CheckColdStart"), host("PolicyCheck"), host("TileCheck"),
     host("CheckPocket", home / "Archive/research/comfy-moss.json", out("pocket.json"),
          needs=[home / "Archive/research/comfy-moss.json"]),

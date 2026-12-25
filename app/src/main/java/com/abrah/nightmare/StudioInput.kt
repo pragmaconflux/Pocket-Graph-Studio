@@ -137,7 +137,9 @@ internal object StudioTokens {
         }
         vm.graph.nodes.filter{it.kind==StudioType.LORA && !it.bypassed}.forEach{n->
             val trigger=vm.options.getString("trigger-"+n.value("lora"),"").orEmpty()
-            if(trigger.isNotBlank() && !text.contains(trigger)) Tool("Append · "+trigger){appendText(listOf(text,trigger).filter{it.isNotBlank()}.joinToString(", "))}
+            val automatic=n.params["trigger"].orEmpty()
+            if(automatic.isNotBlank())Note("Added by LoRA #${n.id} · $automatic")
+            else if(trigger.isNotBlank() && !text.contains(trigger)) Tool("Append · "+trigger){appendText(listOf(text,trigger).filter{it.isNotBlank()}.joinToString(", "))}
         }
         val prefs=ctx.getSharedPreferences("studio-prompt-presets",0)
         val names=prefs.all.keys.sorted()

@@ -211,9 +211,10 @@ private fun scan(c:Context,tree:Uri,pack:Boolean=false):List<Found>{
             var photo by remember{mutableStateOf(field("thumb-"))}
             PhotoPicker(photo){photo=it;pref.edit().putString("thumb-"+name,it).apply()}
             OutlinedTextField(notes,{notes=it},Modifier.fillMaxWidth(),label={Text("Description")})
-            if(selected=="lora")OutlinedTextField(trigger,{trigger=it},Modifier.fillMaxWidth(),label={Text("Trigger words")})
+            if(selected=="lora")OutlinedTextField(trigger,{trigger=it},Modifier.fillMaxWidth(),label={Text("Required trigger words")},placeholder={Text("Leave blank if it needs none")})
+            if(selected=="lora")Hint("Turned on and filled in when you pick this LoRA in a Load LoRA node.")
             Tools{
-                Tool("Save details",on=true){pref.edit().putString("notes-"+name,notes).putString("trigger-"+name,trigger).apply();detail=""}
+                Tool("Save details",on=true){pref.edit().putString("notes-"+name,notes).putString("trigger-"+name,trigger.trim().take(TRIGGER_LIMIT)).apply();detail=""}
                 if(i>0)Tool("Remove",enabled=free){remove=name}
             }
         }
@@ -255,7 +256,7 @@ private fun scan(c:Context,tree:Uri,pack:Boolean=false):List<Found>{
                 for(i in 0 until entries.length()){
                     val o=entries.getJSONObject(i)
                     g=g.insertLora(0f,0f)
-                    g=g.replace(g.nodes.last().copy(params=StudioType.LORA.defaults.mapValues{o.getString(it.key)}))
+                    g=g.replace(g.nodes.last().copy(params=StudioType.LORA.defaults.mapValues{o.optString(it.key,it.value)}))
                 }
                 g.compile();vm.change(g);vm.reset++;vm.panel=""
             }catch(e:Exception){warning=e.message.orEmpty()}

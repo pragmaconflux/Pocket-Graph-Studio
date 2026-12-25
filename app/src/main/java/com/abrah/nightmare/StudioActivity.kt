@@ -340,6 +340,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     }
 
     fun weightOptions(key:String) = weights.options(key)
+    suspend fun statedTrigger(lora:String)=withContext(Dispatchers.IO){weights.statedTrigger(lora)}
     fun adapters() = weightOptions("lora")
     fun read(uri: Uri) = viewModelScope.launch {
         try {

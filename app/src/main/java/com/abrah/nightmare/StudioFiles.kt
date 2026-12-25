@@ -23,6 +23,7 @@ internal class StudioFiles(private val context:Context) {
     private fun valid(key:String,name:String) = if(key=="lora") StudioGraph.validAdapter(name)
         else StudioGraph.validPart(key,name)
     private fun files(key:String)=folder(key).listFiles().orEmpty().filter { it.isFile && valid(key,it.name) }
+    fun statedTrigger(name:String)=if(valid("lora",name)) statedTrigger(File(folder("lora"),name)) else ""
     fun options(key:String):List<String> {
         val stock=when(key) {
             "model" -> StudioType.MODEL.defaults.getValue(key)

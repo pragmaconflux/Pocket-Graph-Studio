@@ -357,7 +357,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                     !drag && n != null -> {
                         performClick()
                         val key = n.fieldAt(cursor.y-n.y)
-                        if (n.kind in listOf(StudioType.MODEL,StudioType.CLIP,StudioType.VAE,StudioType.ADVANCED,StudioType.REFERENCE) || key in listOf("photo","mask","text","phrase")) edit(n.id)
+                        if (n.kind in listOf(StudioType.MODEL,StudioType.CLIP,StudioType.VAE,StudioType.ADVANCED,StudioType.REFERENCE) || key in listOf("photo","mask","text","phrase","trigger")) edit(n.id)
                         else if (key=="enabled" && n.kind==StudioType.LORA) vm.change(vm.graph.replace(n.toggleLora()))
                         else if (key=="lora") edit(n.id)
                         else if (key != null && key != "layout" && cursor.x-n.x in 8f..(n.width-8f)) {
@@ -557,7 +557,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                     text(c,k,20f,y+20,0xffb8bcc4.toInt(),14f)
                     text(c,v.replace('\n',' ').let{if(it.length>16)it.take(15)+"…" else it},W-20,y+20,light,14f,true,true)
                 }
-            } else for ((i,field) in n.params.entries.withIndex()) {
+            } else for ((i,field) in n.shown.entries.withIndex()) {
                 val y = top+i*34
                 paint.color = 0xff191b1f.toInt()
                 c.drawRoundRect(10f,y,W-10,y+29,13f,13f,paint)

@@ -124,7 +124,7 @@ class CheckStudio {
             check(a.fieldAt(20)==null,"Title should open node editor");
             if (Set.of(StudioType.MODEL,StudioType.CLIP,StudioType.VAE).contains(a.getKind())) continue;
             int i=0;
-            for (var key : a.getParams().keySet()) {
+            for (var key : a.getShown().keySet()) {
                 check(key.equals(a.fieldAt(a.getFieldTop()+34*i+12)),"Field hit test: "+key);
                 i++;
             }
