@@ -7,16 +7,28 @@
 You build a workflow by connecting nodes: models, prompts, a sampler, detail and upscale steps, then save. The phone's own Snapdragon NPU runs the [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) model. The app has no network permission, so prompts and pictures stay on the phone. There is no account, server or subscription.
 
 - **[Download](../../releases/latest)**: app, models and workflow
-- [User guide](docs/GUIDE.md)
-- [Model files](docs/MODELS.md)
-- [What's new](#whats-new-in-089)
+- **[Test results and pictures](docs/TESTING.md#results)**: speed, heat and memory on a real phone
+- **[User guide](docs/GUIDE.md)**: how to use the app
+- **[Model files](docs/MODELS.md)**: what each file is and where it came from
+- **[What's new](#whats-new-in-089)**: latest changes
 
-| Fox with a scarf and lantern | Red cabin in snow |
+## Sample pictures
+
+You type a description, and the AI model draws it. These two show what the model can do. They were made on a PC using the same model files as the app, so they show picture quality, not phone speed. For pictures made on a phone, see [Tested phones](#tested-phones).
+
+| Fox with a scarf | Red cabin in snow |
 | :---: | :---: |
-| ![Fox in a teal scarf beside a brass lantern](docs/images/lantern-fox-1024.jpg) | ![Red cabin in snow](docs/images/cabin.jpg) |
-| 1024 × 1024, seed 42, 4 steps, CFG 1.25 | 512 × 512, seed 137, 4 steps, CFG 1.25 |
+| <img src="docs/images/lantern-fox-1024.jpg" width="400" alt="Fox in a teal scarf beside a brass lantern"> | <img src="docs/images/cabin.jpg" width="400" alt="Red cabin in snow"> |
+| 1024 × 1024<br>Seed 42 | 512 × 512<br>Seed 137 |
 
-Both were made on a PC with the same model files the phone uses. The prompts are under [Examples](#examples).
+Both used 4 steps and CFG 1.25. The full descriptions are under [Examples](#examples).
+
+**What those settings mean:**
+
+- **Size**, such as 1024 × 1024: the picture's width and height in pixels.
+- **Seed**: the number that sets the random starting point. The same seed and settings let you repeat a picture. A new seed gives a different one.
+- **Steps**: how many passes the model makes to draw the picture. Fewer is faster.
+- **CFG**: how strongly the picture follows your description.
 
 ## What it does
 
@@ -38,10 +50,19 @@ All results here use the 4-step LoRA.
 | Phone | Chip | 4-step result |
 | --- | --- | --- |
 | **Galaxy S24+** (US, 12 GB) | Snapdragon 8 Gen 3 | Final images of 2304 × 3456 and 3072 × 3072, about 2 to 3½ minutes each to generate |
-| **Galaxy S26 Ultra** | Snapdragon 8 Elite Gen 5 | 1024 × 1024 in 46 seconds, 1280 × 1280 in 73 seconds, 1408 × 1408 in 109 seconds. [All sizes](docs/TESTING.md#results) |
+| **Galaxy S26 Ultra** | Snapdragon 8 Elite Gen 5 | 46 seconds for 1024 × 1024. More sizes are below |
 
 - **The phone gets hot.** The S24+ reached Android's Critical heat level in those runs, which used version 0.8.7. The app does not stop at a temperature limit, so take breaks and remove the case.
 - **The S26 Ultra gets hot too.** It also reached Critical heat, with the battery at up to 47.8 °C during back-to-back size tests.
+
+**Made on the S26 Ultra**, with the same description and seed at three sizes:
+
+| 1024 × 1024 | 1280 × 1280 | 1408 × 1408 |
+| :---: | :---: | :---: |
+| <a href="docs/images/size-test/cat-1024.jpg"><img src="docs/images/size-test/cat-1024.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> | <a href="docs/images/size-test/cat-1280.jpg"><img src="docs/images/size-test/cat-1280.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> | <a href="docs/images/size-test/cat-1408.jpg"><img src="docs/images/size-test/cat-1408.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> |
+| 46 seconds | 73 seconds | 109 seconds |
+
+[See all six pictures, the full results, the prompt and the workflow](docs/TESTING.md#results).
 
 **Measure your own phone:** from 0.8.11, the app keeps a results table of times, memory, heat and settings for every run. [docs/TESTING.md](docs/TESTING.md) has the steps.
 
