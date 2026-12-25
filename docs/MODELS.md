@@ -46,7 +46,14 @@ mv vae.safetensors tokenizer.json moss_sft_4step_rank_64_lora.safetensors MOSS-S
 shasum -a 256 MOSS-S24/*
 ```
 
-Compare the output with the table above.
+The app does not need Huihui joined. To make the single file for another app:
+
+```sh
+cat Huihui-0[1-5].part > Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf
+shasum -a 256 Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf
+```
+
+Compare the output with the tables above.
 
 ## Sources and credits
 

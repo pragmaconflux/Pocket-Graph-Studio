@@ -10,7 +10,7 @@ You build a workflow by connecting nodes: models, prompts, a sampler, detail and
 - **[Test results and pictures](docs/TESTING.md#results)**: speed, heat and memory on a real phone
 - **[User guide](docs/GUIDE.md)**: how to use the app
 - **[Model files](docs/MODELS.md)**: what each file is and where it came from
-- **[What's new](#whats-new-in-089)**: latest changes
+- **[What's new](#whats-new-in-0812)**: latest changes
 
 ## Sample pictures
 
@@ -75,7 +75,8 @@ The app and models are on the [release page](../../releases/latest).
    It joins the parts, checks every SHA-256 and makes a `MOSS-S24` folder with five files (9.5 GB).
 3. Copy the `MOSS-S24` folder to the phone's **Download** folder with a USB cable.
 4. Open the app and choose **Use MOSS-S24 in place**, then pick that folder.
-5. Tap **Queue Prompt** to try the workflow that is already open. For larger pictures, choose **Menu → Workflow → Import JSON or PNG** and open `PocketGraph-Refine-3072.json`.
+5. Tap **Queue Prompt** to try the workflow that is already open. Its seed is fixed, so it makes the same picture each time. For a different one, tap **KSampler** and choose **New seed every run**, then **Apply**.
+6. For larger pictures, choose **Menu → Workflow → Import JSON or PNG** and open `PocketGraph-Refine-3072.json`.
 
 macOS and Linux commands, and the original download links, are in [docs/MODELS.md](docs/MODELS.md).
 
@@ -130,7 +131,7 @@ The finished file should be exactly 5,325,940,384 bytes. Its SHA-256 is in [docs
 
 ## The High-res Refine workflow
 
-[`workflows/PocketGraph-Refine-3072.json`](workflows/PocketGraph-Refine-3072.json) is the current workflow. It draws a 1024 image, repairs faces, hands and feet, redraws the picture in tiles at 1536 to add detail, then enlarges it to 3072.
+[`workflows/PocketGraph-Refine-3072.json`](workflows/PocketGraph-Refine-3072.json) is the workflow for large pictures. It is separate from the 512 × 512 one that a new tab opens with, so [import it](#install) first. It draws a 1024 image, repairs faces, hands and feet, redraws the picture in tiles at 1536 to add detail, then enlarges it to 3072.
 
 ```mermaid
 flowchart LR
@@ -291,6 +292,14 @@ What each one does, and the settings to try first, is in the [user guide](docs/G
 - **+ Attach image** adds, connects and names an Image Reference in one tap.
 - **Queue count**, such as 4/5, while several images are waiting.
 - **Smaller popups** for typing a single value.
+
+## What's new in 0.8.11
+
+- **Results table.** Every run records its sizes, settings, times, memory and heat. [How to use and export it](docs/TESTING.md).
+
+## What's new in 0.8.10
+
+- **Clearer help on Face / Hand / Foot Detail:** it is for people, not animals.
 
 ## What's new in 0.8.9
 

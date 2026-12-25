@@ -19,7 +19,7 @@ For Pocket Graph Studio 0.8.12. See the [README](../README.md) for installing.
 3. Tap **Queue Prompt**. You can type a title for the picture in the queue bar.
 4. Pinch the result to zoom. Pictures are saved in **Pictures/PocketGraphStudio**.
 
-A new tab opens with a complete 512 × 512 workflow. Its Notes node explains each step. Tap width or height in **Empty Latent Image** to change the size.
+A new tab opens with a complete 512 × 512 workflow. Its Notes node explains each step. Tap width or height in **Empty Latent Image** to change the size. Its seed is fixed, so running it again unchanged gives the same picture. For a different one, tap **KSampler** and choose **New seed every run**, then **Apply**.
 
 When several images are queued, the Queue button shows how many are still waiting, such as 4/5.
 
@@ -47,7 +47,7 @@ If a LoRA needs a trigger word, turn on **Requires a trigger word**. When the fi
 
 ## Text encoders
 
-The default is Qwen3.5 9B (`llm.gguf`). To try Huihui, open **Load Text Encoder**, import it, select it and tap **Apply**. You can choose the single GGUF, or all five `Huihui-0x.part` files together, without joining them first. Allow about 11 GB of free space. Switch back in the same node at any time.
+The default is Qwen3.5 9B (`llm.gguf`). To try Huihui, open **Load Text Encoder**, import it, select it and tap **Apply**. You can choose the single GGUF, or tap **Import 5 parts** and select all five `Huihui-0x.part` files together, without joining them first. [Why five parts?](../README.md#why-is-huihui-in-five-parts) Allow about 11 GB of free space. Switch back in the same node at any time.
 
 ## Image References
 
@@ -55,7 +55,7 @@ In **Advanced Prompt**, tap **+ Attach image** in a section to add, connect and 
 
 ## Getting a sharp picture
 
-Upscaling alone makes a picture bigger. To add detail, redraw first and enlarge after.
+Upscaling alone makes a picture bigger. To add detail, redraw first and enlarge after. The default workflow has no Refine or Upscale node. Import `PocketGraph-Refine-3072.json` from the [release page](../../../releases/latest), which has them connected.
 
 | Step | Setting | Result from 1024 × 1024 |
 | --- | --- | --- |
