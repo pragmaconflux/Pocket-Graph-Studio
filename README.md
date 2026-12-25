@@ -28,20 +28,22 @@ You build a workflow by connecting nodes: models, prompts, a sampler, detail and
 
 ## Tested phones
 
-| Phone | Chip | What has been run | Result |
-| --- | --- | --- | --- |
-| **Samsung Galaxy S24+** (US Snapdragon, 12 GB) | Snapdragon 8 Gen 3, Hexagon v75 | Studio 0.3.1, 8 steps | 512 px in 29 s, 1024 px in about 92 s |
-| | | Studio 0.8.7, 4 steps with the LoRA | Images completed, about 140 to 205 s each. The phone reached Android's **Critical** heat level |
-| **Samsung Galaxy S26 Ultra** (SM-S948U) | Snapdragon 8 Elite Gen 5, Hexagon v81 | Studio 0.3.1, 8 steps | 512 px in 18 s |
-| | | Classic 0.2.1, 8 steps | 1024 px in 37 s |
+| Phone | Chip | 512 × 512 | 1024 × 1024 |
+| --- | --- | ---: | ---: |
+| **Galaxy S26 Ultra** | Snapdragon 8 Elite Gen 5 | 18 s | 37 s |
+| **Galaxy S24+** (US, 12 GB) | Snapdragon 8 Gen 3 | 29 s | 92 s |
 
-These are single runs from exported logs, with different settings, so they are not a benchmark. Two things have only been checked on a PC so far: the 0.8.9 popup, tab and queue layouts, and the High-res Refine workflow below.
+Times are single runs on early versions at 8 steps. Yours will vary.
 
-**You need** a Snapdragon phone with Hexagon **v75** (SM8650) or **v81** (SM8850) and Android 12 or newer. Other chips are not supported. 12 GB of RAM is the tested minimum. Long renders make the phone hot, and the app does not stop at a temperature limit, so take breaks and keep it out of a case.
+- **Bigger images take longer.** On the S24+ with 0.8.7, runs that ended as large as 3072 × 3072 took about 2 to 3½ minutes to generate.
+- **The phone gets hot.** The S24+ reached Android's Critical heat level in those runs. The app does not stop at a temperature limit, so take breaks and remove the case.
+- **Not tried on a phone yet:** the new 0.8.9 screens and the High-res Refine workflow. Both pass their PC checks.
+
+**Will it run on mine?** You need Android 12 or newer and one of the two chips above. Other chips are not supported. 12 GB of RAM is the least it has been tested with.
 
 ## Install
 
-Everything is on the [release page](../../releases/latest).
+The app and models are on the [release page](../../releases/latest).
 
 1. Download `Pocket-Graph-Studio-0.8.9.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
 2. On a PC, download the MOSS files into one folder. GitHub limits file size, so the two largest are in parts. Put `join-models.ps1` in that folder and run:
