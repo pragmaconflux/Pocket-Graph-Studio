@@ -69,6 +69,34 @@ App 0.8.9, Snapdragon 8 Elite Gen 5, 4 steps with the four-step LoRA, CFG 1.25, 
 
 1152 failed where 1280 and 1408 did not, so one seed cannot show a size limit. On this evidence, 1280 suits everyday use and 1408 suits more detail.
 
+### Prompt and workflow
+
+Workflow: [`size-test-cat-1024.json`](../workflows/size-test-cat-1024.json), taken unchanged from the saved 1024 picture. The six size test pictures have the same workflow except for width and height. To repeat a size, import the file and change those two numbers.
+
+Refine, Upscale and Face / Hand / Foot Detail are bypassed in this file. The 3072 picture's own workflow was not available, so its exact Refine and Upscale settings are not confirmed.
+
+**Positive prompt**, as typed into the Advanced Prompt node:
+
+| Field | Text |
+| --- | --- |
+| Subject 1: gender | Male |
+| Subject 1: age | Adult |
+| Subject 1: race | Orange tabby cat, a real domestic cat |
+| Subject 1: face | green eyes, white whiskers, pink nose, alert ears |
+| Subject 1: skin | lean and athletic, four legs, long striped tail |
+| Scene | Subject 1, an orange tabby cat, is running toward the camera on all four paws, mid-stride, with its front paws off the ground. |
+| Environment | A narrow city alley with brick walls, wet pavement, a few puddles and blurred trash cans in the background. |
+| Light | Warm late afternoon sunlight from behind, with soft shadows and a glowing edge on the fur. |
+| Camera | Low angle at cat height, 85mm lens, fast shutter speed, blurred background. |
+| Mood | Candid wildlife-style photograph, energetic, natural colors. |
+| Quality | Sharp focus on the eyes and face, detailed fur texture. |
+
+**Negative prompt:**
+
+```text
+person, human, human face, human hands, clothes, collar, leash, kitten, second cat, multiple animals, extra legs, missing legs, extra paws, extra tail, two tails, fused legs, deformed paws, twisted body, bad anatomy, deformed face, crossed eyes, uneven eyes, sitting, standing still, lying down, gray fur, black fur, cartoon, anime, painting, illustration, 3d render, plastic fur, smooth fur, blurry cat, out of focus face, low quality, noise, jpeg artifacts, oversaturated, text, watermark, logo, border
+```
+
 ### Refine and Upscale, same phone and day
 
 | Start | Refine 1.5× | Upscale 2× | Result |
