@@ -69,50 +69,43 @@ internal fun prepareReference(src:Bitmap,p:Map<String,String>):Bitmap{
     fun set(k:String,v:String)=change(p+(k to v))
     fun choose(next:String)=change(p+mapOf("photo" to next,"crop" to "0,0,100,100","isolate" to ""))
     if(id.isNotBlank()){
-        Row(verticalAlignment=Alignment.CenterVertically){
-            Text("Lock reference settings",Modifier.weight(1f))
-            Switch(checked=locked,onCheckedChange={set("locked",if(it)"on" else "off")})
-        }
+        Toggle("Lock reference settings",locked){set("locked",if(it)"on" else "off")}
         preview?.let{Image(it.asImageBitmap(),"Prepared reference",Modifier.fillMaxWidth().heightIn(max=206.dp))}
             ?:Text("If the preview stays blank, choose the photo again.",fontSize=12.sp)
     }
     if(!locked){
-        PhotoPicker(id,preview=false,change=::choose)
-        if(id.isNotBlank())TextButton(onClick={choose("")}){Text("Clear image")}
-        Text("Reference strength  ·  ${p["influence"]}")
-        Slider(p.getValue("influence").toFloat(),{set("influence","%.2f".format(Locale.US,it))},valueRange=0f..1.5f)
-        Text("Zero skips this image. A reference can affect the whole result.",fontSize=13.sp)
-        Row(verticalAlignment=Alignment.CenterVertically){
-            Text("Ask to preserve details",Modifier.weight(1f))
-            Switch(p["preserveRef"]=="on",{set("preserveRef",if(it)"on" else "off")})
-        }
-        Text("Adds a prompt hint through Advanced Prompt. Identity may vary.",fontSize=12.sp)
-        if(source!=null)key(id){
-            var crop by remember{mutableStateOf(false)}
-            var mask by remember{mutableStateOf(false)}
-            Row{
-                OutlinedButton(onClick={crop=!crop}){Text(if(crop)"Hide crop" else "Crop")}
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick={mask=!mask}){Text(if(mask)"Hide mask" else "Mask")}
+        var crop by remember(id){mutableStateOf(false)}
+        var mask by remember(id){mutableStateOf(false)}
+        PhotoPicker(id,preview=false,extra={
+            if(source!=null){
+                Tool("Crop",on=crop){crop=!crop}
+                Tool("Mask",on=mask){mask=!mask}
             }
+            if(id.isNotBlank())Tool("Clear image"){choose("")}
+        },change=::choose)
+        Level("Reference strength",p["influence"].orEmpty()){
+            Slider(p.getValue("influence").toFloat(),{set("influence","%.2f".format(Locale.US,it))},it,valueRange=0f..1.5f)
+        }
+        Note("Zero skips this image. A reference can affect the whole result.")
+        Toggle("Ask to preserve details",p["preserveRef"]=="on","Adds a prompt hint through Advanced Prompt. Identity may vary."){set("preserveRef",if(it)"on" else "off")}
+        if(source!=null)key(id){
             if(crop){
                 val a=cropBounds(p.getValue("crop"))
                 for(i in 0..1){
-                    Text((if(i==0)"Left / right" else "Top / bottom")+"   ${a[i]}% – ${a[i+2]}%",fontSize=13.sp)
-                    RangeSlider(value=a[i].toFloat()..a[i+2].toFloat(),onValueChange={r->
+                    Level(if(i==0)"Left / right" else "Top / bottom","${a[i]}% – ${a[i+2]}%"){size->RangeSlider(modifier=size,value=a[i].toFloat()..a[i+2].toFloat(),onValueChange={r->
                         val v=a.toMutableList()
                         v[i]=r.start.toInt()
                         v[i+2]=r.endInclusive.toInt()
                         if(v[i+2]-v[i]>=5)set("crop",v.joinToString(","))
-                    },valueRange=0f..100f)
+                    },valueRange=0f..100f)}
                 }
-                TextButton(onClick={set("crop","0,0,100,100")}){Text("Reset crop")}
+                Tool("Reset crop"){set("crop","0,0,100,100")}
             }
             if(mask){
-                Text("Paint what to keep on the original. Gray hides the rest. Check the cropped preview above.",fontSize=13.sp)
+                Note("Paint what to keep on the original. Gray hides the rest. Check the cropped preview above.")
                 PaintMask(vm,p.getValue("isolate"),source){set("isolate",it)}
             }
         }
     }
-    Text("This workflow remembers a local image. On another device, choose it again.",fontSize=12.sp)
+    Note("This workflow remembers a local image. On another device, choose it again.")
 }

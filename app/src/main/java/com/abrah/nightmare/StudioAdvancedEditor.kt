@@ -32,7 +32,7 @@ private val accent=Color(0xff9dccff)
     Row(Modifier.fillMaxWidth().background(Color(0xff14161a),RoundedCornerShape(12.dp)).padding(3.dp)){
         listOf("Subjects","Scene","Images","Preview").forEachIndexed{i,label->
             val active=current==i
-            Box(Modifier.weight(if(i==0 || i==3)1.15f else 1f).heightIn(min=46.dp)
+            Box(Modifier.weight(if(i==0 || i==3)1.15f else 1f).heightIn(min=40.dp)
                 .background(if(active)Color(0xff354a65) else Color.Transparent,RoundedCornerShape(9.dp))
                 .selectable(active,enabled=enabled,role=Role.Tab){choose(i)},contentAlignment=Alignment.Center){
                 Text(label,fontSize=13.sp,fontWeight=if(active)FontWeight.SemiBold else FontWeight.Normal,
@@ -57,11 +57,11 @@ private val accent=Color(0xff9dccff)
 
 @Composable private fun Fold(label:String,start:Boolean=false,tools:@Composable ()->Unit={},content:@Composable ()->Unit){
     var open by remember{mutableStateOf(start)}
-    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Row(Modifier.fillMaxWidth().background(Color(0xff30343c),RoundedCornerShape(10.dp)).padding(horizontal=8.dp),
             verticalAlignment=Alignment.CenterVertically){
-            Text((if(open)"▾  " else "▸  ")+label,Modifier.weight(1f).clickable{open=!open}.padding(vertical=13.dp),
-                fontSize=15.sp,fontWeight=FontWeight.SemiBold)
+            Text((if(open)"▾  " else "▸  ")+label,Modifier.weight(1f).clickable{open=!open}.padding(vertical=10.dp),
+                fontSize=14.sp,fontWeight=FontWeight.SemiBold)
             tools()
         }
         if(open)content()
@@ -75,23 +75,23 @@ private val accent=Color(0xff9dccff)
     var name by remember{mutableStateOf("")}
     var confirm by remember{mutableStateOf("")}
     Fold("Character presets"){
-        Text("Save or replace this subject’s text and weights. Photos stay on their own nodes.",fontSize=12.sp)
+        Note("Save or replace this subject’s text and weights. Photos stay on their own nodes.")
         OutlinedTextField(name,{name=it.take(48)},label={Text("Preset name")},singleLine=true,modifier=Modifier.fillMaxWidth())
         val k=name.trim()
-        TextButton(enabled=k.isNotBlank() && k !in names && sheet.subject(id).isNotEmpty() && names.size<60,onClick={
+        Tools{Tool("Save Subject $id",enabled=k.isNotBlank() && k !in names && sheet.subject(id).isNotEmpty() && names.size<60){
             prefs.edit().putString(k,JSONObject(sheet.subject(id)).toString()).apply()
             names=(names+k).sorted()
             name=""
-        }){Text("Save Subject $id")}
-        for(title in names)Row{
-            TextButton(modifier=Modifier.weight(1f),onClick={
+        }}
+        for(title in names)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Tool(title,Modifier.weight(1f)){
                 val obj=JSONObject(prefs.getString(title,"{}")!!)
                 apply(sheet.applySubject(id,obj.keys().asSequence().associateWith{obj.getString(it)}))
-            }){Text(title)}
-            TextButton(onClick={
+            }
+            Tool(if(confirm==title)"Confirm" else "Delete",on=confirm==title){
                 if(confirm==title){prefs.edit().remove(title).apply();names=names-title;confirm=""}
                 else confirm=title
-            }){Text(if(confirm==title)"Confirm" else "Delete")}
+            }
         }
     }
 }
@@ -225,7 +225,7 @@ private val accent=Color(0xff9dccff)
         var weight by remember(k){mutableStateOf(false)}
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(3.dp)){
             OutlinedTextField(value,::accept,label={Text(if(sheet.get("off:$k")=="1")"$label · Off" else label)},modifier=Modifier.fillMaxWidth(),minLines=if(k=="scene")3 else 1,maxLines=8)
-            Row(Modifier.horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 if(showRef){
                     binding(k)
                     val skipped=sheet.get("off:$k")=="1"
@@ -235,29 +235,27 @@ private val accent=Color(0xff9dccff)
                             color=if(skipped)Color(0xffffcd90) else accent,fontSize=12.sp)
                     }
                 }
-                TextButton(onClick={weight=!weight}){Text("Weight ×"+sheet.get("w:$k").ifEmpty{"1.0"},fontSize=12.sp)}
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick={weight=!weight},contentPadding=PaddingValues(horizontal=5.dp)){Text((if(weight)"▾ " else "▸ ")+"Weight ×"+sheet.get("w:$k").ifEmpty{"1.0"},fontSize=12.sp)}
             }
-            if(weight)Slider(sheet.get("w:$k").toFloatOrNull()?.coerceIn(.1f,2f)?:1f,{
+            if(weight)Level("$label weight",sheet.get("w:$k").ifEmpty{"1.0"}){Slider(sheet.get("w:$k").toFloatOrNull()?.coerceIn(.1f,2f)?:1f,{
                 set("w:$k", "%.1f".format(java.util.Locale.US,it))
-            },valueRange=.1f..2f,steps=18)
+            },it,valueRange=.1f..2f,steps=18)}
             if(k=="scene") Fold("Scene tools"){
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Text("Subject shortcuts",Modifier.weight(1f))
-                    Switch(sheet.get("shortcuts")!="off",{set("shortcuts",if(it)"" else "off")})
-                }
-                if(sheet.get("shortcuts")!="off")Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    for(i in sheet.ids)OutlinedButton(enabled=sheet.active("s$i"),onClick={
+                Toggle("Subject shortcuts",sheet.get("shortcuts")!="off"){set("shortcuts",if(it)"" else "off")}
+                if(sheet.get("shortcuts")!="off")Tools{
+                    for(i in sheet.ids)Tool("Subject $i",enabled=sheet.active("s$i")){
                         val a=value.selection.min
                         val b=value.selection.max
                         val before=if(value.text.getOrNull(a-1)?.isLetterOrDigit()==true)" " else ""
                         val after=if(value.text.getOrNull(b)?.isWhitespace()==true)"" else " "
                         val token=before+"Subject $i"+after
                         accept(TextFieldValue(value.text.replaceRange(a,b,token),TextRange(a+token.length)))
-                    }){Text("Subject $i")}
+                    }
                 }
                 var draft by remember(value.text){mutableStateOf<String?>(null)}
                 var rewriting by remember{mutableStateOf(false)}
-                TextButton(enabled=!vm.busy && !rewriting && value.text.isNotBlank(),onClick={
+                Tools{Tool(if(rewriting)"Working…" else "Offline scene rewrite",enabled=!vm.busy && !rewriting && value.text.isNotBlank()){
                     val original=value.text
                     rewriting=true
                     scope.launch{
@@ -269,19 +267,15 @@ private val accent=Color(0xff9dccff)
                         }catch(e:Exception){warning="Try rewriting a shorter scene."}
                         finally{rewriting=false}
                     }
-                }){Text(if(rewriting)"Working…" else "Offline scene rewrite")}
+                }}
                 draft?.let{out->
-                    Text(out)
-                    Row{
-                        TextButton(onClick={accept(TextFieldValue(out,TextRange(out.length)));draft=null}){Text("Use rewrite")}
-                        TextButton(onClick={draft=null}){Text("Discard")}
+                    Text(out,fontSize=14.sp)
+                    Tools{
+                        Tool("Use rewrite",on=true){accept(TextFieldValue(out,TextRange(out.length)));draft=null}
+                        Tool("Discard"){draft=null}
                     }
                 }
-                Row(verticalAlignment=Alignment.CenterVertically){
-                    Text("Expand subject descriptions",Modifier.weight(1f))
-                    Switch(sheet.get("expand")=="1",{set("expand",if(it)"1" else "")})
-                }
-                Text("Off keeps numbered mentions. On adds the subject’s details at each mention.",fontSize=12.sp)
+                Toggle("Expand subject descriptions",sheet.get("expand")=="1","Off keeps numbered mentions. On adds the subject’s details at each mention."){set("expand",if(it)"1" else "")}
             }
         }
     }
@@ -290,7 +284,7 @@ private val accent=Color(0xff9dccff)
         .filter{it.toIntOrNull() !in sheet.ids}.distinct().toList()}
     if(missing.isNotEmpty()){
         Text("Scene mentions deleted subjects ("+missing.joinToString()+"). Edit Scene or remove their names.",color=Color(0xffffcd90),fontSize=13.sp)
-        TextButton(onClick={update(sheet.clearMissingMentions())}){Text("Remove missing mentions")}
+        Tools{Tool("Remove missing mentions"){update(sheet.clearMissingMentions())}}
     }
     if(tab==0){
         if(sheet.ids.isEmpty())Text("No subjects. Add one or describe a scene on its own.",color=accent)
@@ -298,9 +292,10 @@ private val accent=Color(0xff9dccff)
             val prefix="s$i"
             Fold("Subject $i"+if(sheet.active(prefix))"" else " · Off",tools={binding(prefix);DeleteSubject(i){remove=i}}){
                 Row(verticalAlignment=Alignment.CenterVertically){
-                    Text("Include",Modifier.weight(1f))
+                    Text("Include",Modifier.padding(end=8.dp),fontSize=14.sp)
                     toggle(prefix)
-                    TextButton(enabled=sheet.canAdd,onClick={update(sheet.add(i))}){Text("Duplicate")}
+                    Spacer(Modifier.weight(1f))
+                    Tool("Duplicate",enabled=sheet.canAdd){update(sheet.add(i))}
                 }
                 Fold("Basics"){
                     for((k,label) in subjectBasics)key(k){field("$prefix.$k",label)}
@@ -317,14 +312,14 @@ private val accent=Color(0xff9dccff)
                 CharacterLibrary(sheet,i,::update)
             }
         }
-        OutlinedButton(enabled=sheet.canAdd,onClick={update(sheet.add())},modifier=Modifier.fillMaxWidth()){Text("+ Add subject")}
+        Tool("+ Add subject",Modifier.fillMaxWidth(),enabled=sheet.canAdd){update(sheet.add())}
     }
     if(tab==1)for((k,label) in sharedFields)key(k){
         Fold(label,k=="scene",{binding(k);toggle(k)}){field(k,label,false)}
     }
     if(tab==2){
-        Text("Tap Ref beside a subject or field to choose a photo. Adjust crop and mask on its Image Reference node.",fontSize=13.sp,color=accent)
-        Text("Up to three images including KSampler inputs. Empty slots are skipped.",fontSize=13.sp)
+        Note("Tap Ref beside a subject or field to choose a photo. Adjust crop and mask on its Image Reference node.",accent)
+        Note("Up to three images including KSampler inputs. Empty slots are skipped.")
         for((i,port) in referencePorts.withIndex()){
             val options=listOf("Disconnected")+sources.map{"#${it.id} ${it.title}"}
             StudioChoice("Image ${i+1}",options.firstOrNull{it.startsWith("#${ins[port]} ")}?:options.first(),options){choice->

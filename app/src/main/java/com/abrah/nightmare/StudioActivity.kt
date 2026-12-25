@@ -74,6 +74,39 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         runCatching { track("$tag "+StudioStats.read(app).line()) }
     }
     @Volatile private var stopped = false
+    internal var picker by mutableStateOf<DetailQuestion?>(null)
+        private set
+    @Volatile private var autoPick=false
+    internal fun pickAll(picks:List<DetailPick>) { autoPick=true;picker?.answer?.complete(picks) }
+    /** Runs on the render thread. Time spent choosing is left out of the timings and the estimate. */
+    private fun choose(source:android.graphics.Bitmap,picks:List<DetailPick>,subjects:List<Int>):List<DetailPick> {
+        if(autoPick)return picks.filter{it.on}
+        val began=android.os.SystemClock.elapsedRealtime()
+        val ratio=minOf(1f,1280f/maxOf(source.width,source.height))
+        val small=if(ratio==1f)source.copy(android.graphics.Bitmap.Config.ARGB_8888,false)
+            else android.graphics.Bitmap.createScaledBitmap(source,maxOf(1,(source.width*ratio).toInt()),maxOf(1,(source.height*ratio).toInt()),true)
+        val ask=DetailQuestion(small,source.width,source.height,picks,subjects,waiting>0)
+        val before=status
+        status="Waiting for you to choose detail areas"
+        picker=ask
+        try {
+            return runBlocking {
+                var result:List<DetailPick>?=null
+                while(result==null) {
+                    check(!stopped){"cancelled"}
+                    result=withTimeoutOrNull(200){ask.answer.await()}
+                }
+                result
+            }
+        } finally {
+            picker=null
+            status=before
+            val spent=android.os.SystemClock.elapsedRealtime()-began
+            waitedMs+=spent
+            startedAt+=spent
+        }
+    }
+    @Volatile private var waitedMs=0L
     private fun monitor() = viewModelScope.launch(Dispatchers.IO) {
         var samples = 0
         while (isActive) {
@@ -474,6 +507,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         }
         if (busy) return
         stopped = false
+        autoPick=false
         busy = true
         LabRuntime.busy(true)
         viewModelScope.launch {
@@ -496,7 +530,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     metrics.sample(StudioStats.read(app))
                     val chain=snapshot.pipeline()
                     val timing=chain.stages.map { it.node.kind.name+it.node.params.filterKeys{k->k in listOf("filter","scale","tile","denoise","detect","target","hands","feet","confidence","sharpen","pixels","device","blend","keepOriginal","preserve")} }
-                    val key="v7-$compact-${chain.guides.size}-${plan.positive.length/2048}-${plan.scheduler}-${timing.hashCode()}-${plan.parts.hashCode()}-${plan.adapters.hashCode()}-${plan.width}-${plan.height}-${plan.steps}-${plan.cfg}-${plan.speed}-${plan.subtraction}"
+                    val key="v8-$compact-${chain.guides.size}-${plan.positive.length/2048}-${plan.scheduler}-${timing.hashCode()}-${plan.parts.hashCode()}-${plan.adapters.hashCode()}-${plan.width}-${plan.height}-${plan.steps}-${plan.cfg}-${plan.speed}-${plan.subtraction}"
                     val count=prefs.getInt(key+"count",0)
                     val mean=prefs.getLong(key,0)
                     etaMs=if (count>=2) mean else 0L
@@ -647,6 +681,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 for((stage,step) in post.withIndex()){
                     check(!stopped){"cancelled"}
                     val began=android.os.SystemClock.elapsedRealtime()
+                    waitedMs=0
                     val n=step.node
                     status=n.title
                     lit=setOf(n.kind)
@@ -680,7 +715,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                             val count=m.groupValues[2].toInt().coerceAtLeast(1)
                             fraction=((m.groupValues[1].toInt()-1).toFloat()/count).coerceIn(0f,1f)
                         }
-                    },{stopped}){partial,completed->
+                    },{stopped},::choose){partial,completed->
                         val now=android.os.SystemClock.elapsedRealtime()
                         if(live && !stopped && now-lastDraft>=800L){
                             lastDraft=now
@@ -703,8 +738,9 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     }
                     if(previousImage!==image)previousImage.recycle()
                     fraction=0f
-                    StudioMetrics.current?.time(n.kind.name,(android.os.SystemClock.elapsedRealtime()-began)/1000.0)
-                    track("Node #${n.id} ${n.kind.name} ${android.os.SystemClock.elapsedRealtime()-began} ms")
+                    val took=android.os.SystemClock.elapsedRealtime()-began-waitedMs
+                    StudioMetrics.current?.time(n.kind.name,took/1000.0)
+                    track("Node #${n.id} ${n.kind.name} $took ms")
                 }
             }finally { BackendIdle.end(); RunLock.release("studio-chain") }
         }

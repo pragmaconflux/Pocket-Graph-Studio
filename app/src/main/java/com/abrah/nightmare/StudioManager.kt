@@ -169,14 +169,16 @@ private fun scan(c:Context,tree:Uri,pack:Boolean=false):List<Found>{
         text={Text(pending.joinToString("\n"){it.first.role+" · "+it.first.name}+"\n\nVerified files are kept if a later file fails.",Modifier.verticalScroll(rememberScrollState()))},
         confirmButton={TextButton(enabled=free,onClick={vm.installPack(pending){tick++};pending=emptyList()}){Text("Verify & import")}},
         dismissButton={TextButton(onClick={pending=emptyList()}){Text("Cancel")}})
-    TextButton(enabled=free,onClick={packPicker.launch(null)}){Text("Install offline model pack…")}
     var query by remember{mutableStateOf("")}
     OutlinedTextField(query,{query=it},singleLine=true,label={Text("Find model, note or trigger")},modifier=Modifier.fillMaxWidth())
-    Button(onClick={scanFolder.launch(null)},enabled=free){Text("Scan model folder")}
-    Text("Import once for all workflows. Keep the five-file MOSS pack with its four-step adapter. Use Load Text Encoder for split files.",fontSize=13.sp)
-    if(vm.importing)LinearProgressIndicator(Modifier.fillMaxWidth()) else if(msg.isNotBlank())Text(msg)
+    Tools{
+        Tool("Scan model folder",on=true,enabled=free){scanFolder.launch(null)}
+        Tool("Install offline model pack…",enabled=free){packPicker.launch(null)}
+    }
+    Hint("Import once for all workflows. Keep the five-file MOSS pack with its four-step adapter. Use Load Text Encoder for split files.")
+    if(vm.importing)LinearProgressIndicator(Modifier.fillMaxWidth()) else if(msg.isNotBlank())Text(msg,fontSize=13.sp)
     for(f in found.filter{it.title.contains(query,true)}){
-        Text(f.title,fontWeight=FontWeight.Medium)
+        Text(f.title,fontSize=14.sp,fontWeight=FontWeight.Medium)
         val keys=when{
             f.title.endsWith(".safetensors",true)->listOf("lora","vae","model")
             f.title in StudioNative.quants->listOf("model")
@@ -184,23 +186,23 @@ private fun scan(c:Context,tree:Uri,pack:Boolean=false):List<Found>{
             f.bytes==StudioEncoder.BYTES->listOf("encoder")
             else->emptyList()
         }
-        if(keys.isEmpty())Text("Unrecognized GGUF. Use Base, Huihui, or a verified SFT K filename.",fontSize=13.sp)
-        Row(Modifier.horizontalScroll(rememberScrollState())){keys.forEach{kind->
-            TextButton(enabled=free,onClick={msg="";vm.importWeights(kind,f.uri){msg="Ready · "+it;selected=kind;tick++}}){Text("Import "+kind)}
+        if(keys.isEmpty())Note("Unrecognized GGUF. Use Base, Huihui, or a verified SFT K filename.")
+        if(keys.isNotEmpty())Tools{keys.forEach{kind->
+            Tool("Import "+kind,enabled=free){msg="";vm.importWeights(kind,f.uri){msg="Ready · "+it;selected=kind;tick++}}
         }}
     }
     HorizontalDivider()
     StudioChoice("Library",selected,listOf("model","encoder","vae","lora")){selected=it}
     if(selected=="encoder" || selected=="model"){
-        Text("Optional · use a complete local "+(if(selected=="model")"Base" else "Huihui")+" GGUF in place. Keep the file on this device. Split files need an import.",fontSize=13.sp)
-        OutlinedButton(enabled=free,onClick={linkPicker.launch(arrayOf("*/*"))}){Text("Verify and link GGUF")}
+        Hint("Optional · use a complete local "+(if(selected=="model")"Base" else "Huihui")+" GGUF in place. Keep the file on this device. Split files need an import.")
+        Tools{Tool("Verify and link GGUF",enabled=free){linkPicker.launch(arrayOf("*/*"))}}
     }
     val names=remember(tick,selected){vm.weightOptions(selected)}
     val visible=names.withIndex().filter{(_,name)->
         query.isBlank() || listOf(name,vm.options.getString("notes-"+name,"").orEmpty(),vm.options.getString("trigger-"+name,"").orEmpty()).any{it.contains(query,true)}
     }
     for((i,name) in visible)key(name){
-        TextButton(onClick={detail=if(detail==name)"" else name}){Text(if(i==0)"$name  ·  Stock" else if(vm.weights.isLinked(selected,name))"$name  ·  Linked" else name)}
+        Tool(if(i==0)"$name  ·  Stock" else if(vm.weights.isLinked(selected,name))"$name  ·  Linked" else name,Modifier.fillMaxWidth(),on=detail==name){detail=if(detail==name)"" else name}
         if(detail==name){
             val pref=vm.options
             fun field(k:String)=pref.getString(k+name,"").orEmpty()
@@ -208,16 +210,16 @@ private fun scan(c:Context,tree:Uri,pack:Boolean=false):List<Found>{
             var trigger by remember{mutableStateOf(field("trigger-"))}
             var photo by remember{mutableStateOf(field("thumb-"))}
             PhotoPicker(photo){photo=it;pref.edit().putString("thumb-"+name,it).apply()}
-            OutlinedTextField(notes,{notes=it},label={Text("Description")})
-            if(selected=="lora")OutlinedTextField(trigger,{trigger=it},label={Text("Trigger words")})
-            Row{
-                TextButton(onClick={pref.edit().putString("notes-"+name,notes).putString("trigger-"+name,trigger).apply();detail=""}){Text("Save details")}
-                if(i>0)TextButton(enabled=free,onClick={remove=name}){Text("Remove")}
+            OutlinedTextField(notes,{notes=it},Modifier.fillMaxWidth(),label={Text("Description")})
+            if(selected=="lora")OutlinedTextField(trigger,{trigger=it},Modifier.fillMaxWidth(),label={Text("Trigger words")})
+            Tools{
+                Tool("Save details",on=true){pref.edit().putString("notes-"+name,notes).putString("trigger-"+name,trigger).apply();detail=""}
+                if(i>0)Tool("Remove",enabled=free){remove=name}
             }
         }
     }
     if(remove.isNotEmpty())AlertDialog(onDismissRequest={remove=""},title={Text("Remove from Studio?")},
-        text={Text("Workflows using $"+"remove will need it again. Your original file stays in place.")},
+        text={Text("Workflows using $remove will need it again. Your original file stays in place.")},
         confirmButton={TextButton(enabled=free,onClick={
             try{vm.weights.remove(selected,remove);tick++;detail="";msg="Removed"}
             catch(e:Exception){msg="Could not remove file."};remove=""
@@ -236,17 +238,17 @@ private fun scan(c:Context,tree:Uri,pack:Boolean=false):List<Found>{
         require(n?.kind==StudioType.MODEL && g.nodes.count{it.kind==StudioType.SAMPLE}==1){"Use a single sampler and a direct LoRA chain."}
         return list.reversed()
     }
-    OutlinedTextField(title,{title=it.take(48)},label={Text("LoRA combination name")})
-    TextButton(enabled=title.isNotBlank(),onClick={
+    OutlinedTextField(title,{title=it.take(48)},Modifier.fillMaxWidth(),label={Text("LoRA combination name")})
+    Tools{Tool("Save current combination",enabled=title.isNotBlank()){
         try{val entries=JSONArray();chain(vm.graph).forEach{entries.put(JSONObject(it.params))}
             require(entries.length()>0){"Connect a LoRA first."}
             val id="stack-"+title.trim()
             prefs.edit().putString(id,entries.toString()).apply();names=(names+id).distinct();title="";warning=""
         }catch(e:Exception){warning=e.message.orEmpty()}
-    }){Text("Save current combination")}
-    Text(warning)
-    names.forEach {id->Row{
-        TextButton(modifier=Modifier.weight(1f),onClick={
+    }}
+    if(warning.isNotBlank())Note(warning,MaterialTheme.colorScheme.error)
+    names.forEach {id->Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        Tool("Apply "+id.drop(6),Modifier.weight(1f)){
             try{var g=vm.graph
                 chain(g).forEach{g=g.remove(it.id)}
                 val entries=JSONArray(prefs.getString(id,"[]")!!)
@@ -257,7 +259,7 @@ private fun scan(c:Context,tree:Uri,pack:Boolean=false):List<Found>{
                 }
                 g.compile();vm.change(g);vm.reset++;vm.panel=""
             }catch(e:Exception){warning=e.message.orEmpty()}
-        }){Text("Apply "+id.drop(6))}
-        TextButton(onClick={prefs.edit().remove(id).apply();names=names-id}){Text("Forget")}
+        }
+        Tool("Forget"){prefs.edit().remove(id).apply();names=names-id}
     }}
 }

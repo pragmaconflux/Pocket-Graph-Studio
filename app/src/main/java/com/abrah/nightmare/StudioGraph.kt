@@ -45,7 +45,7 @@ internal enum class StudioType(
     REFINE("StudioHires","High-res Refine","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("scale" to "1.5","denoise" to "0.28","tile" to "768","filter" to "Smooth","sharpen" to "0","blend" to "1","device" to "CPU","keepOriginal" to "off")),
     PAINT("StudioPaint","Inpaint","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("mask" to "","denoise" to "0.65","tile" to "768","feather" to "6","invert" to "off")),
     EXTEND("StudioExtend","Outpaint","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("side" to "All","pixels" to "128","denoise" to "0.85","tile" to "768","feather" to "8","overlap" to "16","fill" to "Mirror")),
-    DETAIL("StudioDetail","Face / Hand / Foot Detail","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("detect" to "Face","denoise" to "0.32","tile" to "768","target" to "Largest","confidence" to "0.30","padding" to "0.12","feather" to "6","hands" to "0.25","feet" to "0.25")),
+    DETAIL("StudioDetail","Face / Hand / Foot Detail","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("detect" to "Face","denoise" to "0.32","tile" to "768","target" to "Largest","confidence" to "0.30","padding" to "0.12","feather" to "6","hands" to "0.25","feet" to "0.25","pick" to "off")),
     PREVIEW("PreviewImage","Preview Image","",listOf("images" to "IMAGE")),
     SUBJECT("StudioSubject","Subject","CONDITIONING",listOf("positive" to "CONDITIONING"),mapOf("phrase" to "")),
     SCENE("StudioEnvironment","Environment","CONDITIONING",listOf("positive" to "CONDITIONING"),mapOf("phrase" to "")),
@@ -434,7 +434,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             when(k) {
                 "builder" -> PromptSheet.read(v)
                 "text","phrase" -> require(v.length<=StudioPrompt.CHARACTERS){StudioPrompt.TOO_LONG}
-                "keepOriginal"->require(v in listOf("on","off"))
+                "keepOriginal","pick"->require(v in listOf("on","off"))
                 "device"->require(v in listOf("CPU","GPU test"))
                 "placement"->require(v in listOf("Left","Right","Top","Bottom","Center","Custom"))
                 "fillColor"->require(Regex("#[a-fA-F0-9]{6}").matches(v)){"Use a color like #14314A."}

@@ -75,27 +75,27 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
     fun change(action:()->StudioGraph) {
         try {vm.change(action());vm.reset++;dismiss()}catch(e:Exception){vm.notice=e.message;dismiss()}
     }
-    TextButton(onClick={change{vm.graph.toPhoto()}}){Text("Wire image-to-image")}
-    TextButton(onClick={change{vm.graph.nextSampler()}}){Text("Append KSampler · image pass")}
-    TextButton(onClick={change{vm.graph.withDetailer()}}){Text("Auto refine faces, hands and feet")}
     val dest=vm.graph.nodes.singleOrNull{it.kind in sinks}
-    if(dest!=null){
-        val target=if(dest.kind==StudioType.SAVE)StudioType.PREVIEW else StudioType.SAVE
-        TextButton(onClick={change{vm.graph.replace(dest.copy(kind=target,params=target.defaults))}}){Text("Switch to "+target.title)}
+    Heading("Quick setup")
+    Tools{
+        Tool("Wire image-to-image"){change{vm.graph.toPhoto()}}
+        Tool("Append KSampler · image pass"){change{vm.graph.nextSampler()}}
+        Tool("Auto refine faces, hands and feet"){change{vm.graph.withDetailer()}}
+        if(dest!=null){
+            val target=if(dest.kind==StudioType.SAVE)StudioType.PREVIEW else StudioType.SAVE
+            Tool("Switch to "+target.title){change{vm.graph.replace(dest.copy(kind=target,params=target.defaults))}}
+        }
     }
-    HorizontalDivider()
 }
 @Composable internal fun StudioPanel(vm:StudioEngine) {
     val ctx=LocalContext.current
     val close={vm.panel=""}
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Surface(Modifier.padding(14.dp).widthIn(max=640.dp).fillMaxWidth().imePadding(),shape=RoundedCornerShape(18.dp),color=Color(0xff21242a)){
-            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+    PopupCard(close,640) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text(vm.panel,Modifier.weight(1f),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
+                    Text(vm.panel,Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.SemiBold)
                     TextButton(onClick=close){Text("Done")}
                 }
-                Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     when(vm.panel){
                         "Appearance" -> {
                             StudioChoice("Theme",listOf("Slate","Forest","Plum","OLED")[vm.theme],listOf("Slate","Forest","Plum","OLED")){
@@ -106,23 +106,19 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                             StudioChoice("Wire routing",wires[vm.wiring],wires){vm.wiring=wires.indexOf(it);vm.saveStyle()}
                             val accents=listOf("By socket","Accent 1","Accent 2","Accent 3","Accent 4")
                             StudioChoice("Header tint",accents[vm.accent],accents){vm.accent=accents.indexOf(it);vm.saveStyle()}
-                            Text("Corner radius  ${vm.corner.toInt()}")
-                            Slider(vm.corner,{vm.corner=it},valueRange=0f..17f,onValueChangeFinished={vm.saveStyle()})
-                            Text("Node opacity  ${(vm.alpha*100).toInt()}%")
-                            Slider(vm.alpha,{vm.alpha=it},valueRange=.48f..1f,onValueChangeFinished={vm.saveStyle()})
-                            Row(verticalAlignment=Alignment.CenterVertically){Text("Minimap",Modifier.weight(1f));Switch(vm.mini,{vm.mini=it;vm.saveStyle()})}
-                            Row(verticalAlignment=Alignment.CenterVertically){Text("Device stats",Modifier.weight(1f));Switch(vm.showStats,{vm.showStats=it;vm.saveStyle()})}
-                            Row(verticalAlignment=Alignment.CenterVertically){Text("Node list on wide screens",Modifier.weight(1f));Switch(vm.showDock,{vm.showDock=it;vm.saveStyle()})}
-                            Text("Floating preview · ${vm.previewDp.toInt()} dp")
-                            Slider(vm.previewDp,{vm.previewDp=it},onValueChangeFinished={vm.saveStyle()},valueRange=96f..256f)
-                            Row(verticalAlignment=Alignment.CenterVertically){Text("Split long prompts",Modifier.weight(1f));Switch(vm.compact,{vm.compact=it;vm.saveStyle()},enabled=!vm.busy)}
-                            Text("Saves memory beyond 2,048 tokens. Separate blocks lose context across boundaries. Leave off for full attention.",fontSize=13.sp)
+                            Level("Corner radius","${vm.corner.toInt()}"){size->Slider(vm.corner,{vm.corner=it},size,valueRange=0f..17f,onValueChangeFinished={vm.saveStyle()})}
+                            Level("Node opacity","${(vm.alpha*100).toInt()}%"){size->Slider(vm.alpha,{vm.alpha=it},size,valueRange=.48f..1f,onValueChangeFinished={vm.saveStyle()})}
+                            Toggle("Minimap",vm.mini){vm.mini=it;vm.saveStyle()}
+                            Toggle("Device stats",vm.showStats){vm.showStats=it;vm.saveStyle()}
+                            Toggle("Node list on wide screens",vm.showDock){vm.showDock=it;vm.saveStyle()}
+                            Level("Floating preview","${vm.previewDp.toInt()} dp"){size->Slider(vm.previewDp,{vm.previewDp=it},size,onValueChangeFinished={vm.saveStyle()},valueRange=96f..256f)}
+                            Toggle("Split long prompts",vm.compact,"Saves memory beyond 2,048 tokens. Separate blocks lose context across boundaries. Leave off for full attention.",!vm.busy){vm.compact=it;vm.saveStyle()}
                         }
                         "Group"->{
                             val member=vm.graph.nodes.firstOrNull{it.id in vm.selectedIds}
                             var name by remember{mutableStateOf(member?.group.orEmpty())}
                             var tint by remember{mutableIntStateOf(member?.tint?:0)}
-                            OutlinedTextField(name,{name=it.take(40)},singleLine=true,label={Text("Group name")})
+                            OutlinedTextField(name,{name=it.take(40)},Modifier.fillMaxWidth(),singleLine=true,label={Text("Group name")})
                             Row {studioColors.forEachIndexed{i,c->TextButton(onClick={tint=i},modifier=Modifier.width(46.dp)){Text(if(i==tint)"◉" else "●",color=Color(c),fontSize=21.sp)}}}
                             Button(enabled=name.isNotBlank(),onClick={
                                 vm.change(vm.graph.copy(nodes=vm.graph.nodes.map{if(it.id in vm.selectedIds)it.copy(group=name.trim(),tint=tint) else it}))
@@ -131,8 +127,8 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                         }
                         "Queue"->{
                             Text(if(vm.busy)vm.status else "Ready")
-                            if(vm.busy)TextButton(onClick={vm.paused=!vm.paused}){Text(if(vm.paused)"Resume" else "Pause after current image")}
-                            if(vm.queue.isEmpty())Text("No waiting jobs")
+                            if(vm.busy)Tools{Tool(if(vm.paused)"Resume" else "Pause after current image",on=vm.paused){vm.paused=!vm.paused}}
+                            if(vm.queue.isEmpty())Note("No waiting jobs")
                             vm.queue.forEachIndexed{i,g->
                                 val p=g.compile()
                                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -146,8 +142,6 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                         "Models"->Models(vm)
                     }
                 }
-            }
-        }
     }
 }
 
@@ -156,7 +150,7 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
     val sample=runCatching{vm.graph.samplerNode()}.getOrNull()
     val options=listOf("sampler","scheduler","cfg","strength")
     var makeSheet by remember{mutableStateOf(true)}
-    Row(verticalAlignment=Alignment.CenterVertically){Text("Save labeled comparison sheet",Modifier.weight(1f));Switch(makeSheet,{makeSheet=it})}
+    Toggle("Save labeled comparison sheet",makeSheet){makeSheet=it}
     var field by remember{mutableStateOf("sampler")}
     var values by remember{mutableStateOf("euler, heun")}
     var axis by remember{mutableStateOf("None")}
@@ -164,16 +158,16 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
     val loras=vm.graph.nodes.filter{it.kind==StudioType.LORA && !it.bypassed}
     var target by remember{mutableIntStateOf(loras.lastOrNull()?.id?:0)}
     var warning by remember{mutableStateOf("")}
-    Text("Compare one or two settings. Use comma-separated values. Jobs use one seed and run in row order. Up to 16 images.")
-    if(loras.isNotEmpty())TextButton(onClick={field="strength";values="0, 0.5, 0.75, 1";axis="None"}){Text("LoRA sweep · 0 to 1")}
+    Note("Compare one or two settings. Use comma-separated values. Jobs use one seed and run in row order. Up to 16 images.")
+    if(loras.isNotEmpty())Tools{Tool("LoRA sweep · 0 to 1"){field="strength";values="0, 0.5, 0.75, 1";axis="None"}}
     StudioChoice("Rows",field,options){field=it;values=""}
-    OutlinedTextField(values,{values=it},label={Text("Row values")})
+    OutlinedTextField(values,{values=it},Modifier.fillMaxWidth(),label={Text("Row values")})
     StudioChoice("Columns",axis,listOf("None")+options.filter{it!=field}){axis=it;second=""}
-    if(axis!="None")OutlinedTextField(second,{second=it},label={Text("Column values")})
+    if(axis!="None")OutlinedTextField(second,{second=it},Modifier.fillMaxWidth(),label={Text("Column values")})
     if("strength" in listOf(field,axis))StudioChoice("LoRA","#"+target,loras.map{"#${it.id} ${it.value("lora")}"}){target=it.substringBefore(" ").drop(1).toInt()}
-    Text("Examples · euler, heun  /  normal, beta57  /  1, 1.5",fontSize=13.sp)
+    Note("Examples · euler, heun  /  normal, beta57  /  1, 1.5")
     if(warning.isNotBlank())Text(warning,color=MaterialTheme.colorScheme.error)
-    Button(enabled=sample!=null && !vm.busy,onClick={
+    Tools{Tool("Queue comparison",on=true,enabled=sample!=null && !vm.busy){
         try{
             val seed=sample!!.value("seed").toInt().takeIf{it>0}?:42
             val jobs=mutableListOf<StudioGraph>()
@@ -195,6 +189,6 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
             if(makeSheet)vm.submitSheet(jobs,labels,cols.size) else vm.submit(jobs)
             vm.panel=""
         }catch(e:Exception){warning=e.message?:"Check values."}
-    }){Text("Queue comparison")}
-    OutlinedButton(onClick={export.launch("Studio-benchmarks.csv")}){Text("Export benchmark CSV")}
+    }
+    Tool("Export benchmark CSV"){export.launch("Studio-benchmarks.csv")}}
 }

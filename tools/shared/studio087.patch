@@ -1,0 +1,107 @@
+--- a/3rdparty/stable-diffusion.cpp/src/pipeline/image.cpp
++++ b/3rdparty/stable-diffusion.cpp/src/pipeline/image.cpp
+@@ -1,5 +1,6 @@
+ #include "pg_subtract.hpp"
+ #include "pg_studio.hpp"
++#include "../../../../dit/pg_fourstep.hpp"
+ #include "model/diffusion/anima_snapref.hpp"
+ #include "generation.h"
+ 
+@@ -165,9 +166,12 @@
+                     }
+                 }
+ 
++                const bool four_step = !strength_as_noise_level && pg_fourstep::active(plan->sigmas.data(), plan->sigmas.size());
+                 size_t t_enc;
+                 float target_sigma = -1;
+-                if (!strength_as_noise_level) {
++                if (four_step) {
++                    t_enc = 0;  // replaced below
++                } else if (!strength_as_noise_level) {
+                     t_enc = static_cast<size_t>(plan->sample_steps * request->strength);
+                     if (t_enc == static_cast<size_t>(plan->sample_steps)) {
+                         t_enc--;
+@@ -192,9 +196,14 @@
+                     }
+                     t_enc = plan->sample_steps - start_index - 1;
+                 }
+-                LOG_INFO("target t_enc is %zu steps", t_enc);
+                 std::vector<float> sigma_sched;
+-                sigma_sched.assign(plan->sigmas.begin() + plan->sample_steps - t_enc - 1, plan->sigmas.end());
++                if (four_step) {
++                    sigma_sched = pg_fourstep::partial(request->strength);
++                    LOG_INFO("PG_DENOISE4 strength=%.2f start=%.3f steps=%zu", request->strength, sigma_sched[0], sigma_sched.size() - 1);
++                } else {
++                    LOG_INFO("target t_enc is %zu steps", t_enc);
++                    sigma_sched.assign(plan->sigmas.begin() + plan->sample_steps - t_enc - 1, plan->sigmas.end());
++                }
+ 
+                 if (target_sigma > 0 && force_first_sigma && strength_as_noise_level) {
+                     LOG_VERBOSE("force_first_sigma to %.4f (from %.4f)", target_sigma, sigma_sched[0]);
+@@ -1169,7 +1178,8 @@
+                 auto next_noise=sd::randn_like<float>(x_0,sd->rng);
+                 auto take=std::max<size_t>(1,std::min(plan.sigmas.size()-1, size_t(std::ceil((plan.sigmas.size()-1)*pass.denoise))));
+                 std::vector<float> suffix(plan.sigmas.end()-take-1,plan.sigmas.end());
+-                LOG_INFO("PG_LATENT native continuation %zu intervals",take);
++                if(pg_fourstep::active(plan.sigmas.data(),plan.sigmas.size()))suffix=pg_fourstep::partial(pass.denoise);
++                LOG_INFO("PG_LATENT native continuation %zu intervals from %.3f",suffix.size()-1,suffix[0]);
+                 x_0=sd->sample(sd->diffusion_model,true,x_0,std::move(next_noise),
+                       embeds.cond,embeds.uncond,embeds.img_uncond,latents.control_image,
+                       request.control_strength,request.guidance,plan.eta,request.shifted_timestep,
+--- a/dit/DitEngine.cpp
++++ b/dit/DitEngine.cpp
+@@ -395,6 +395,9 @@
+     // stable-diffusion.cpp retains t_enc + 1 intervals after trimming.
+     const int t_enc = static_cast<int>(params->steps * gen.strength);
+     sampling_steps = std::clamp(t_enc + 1, 1, std::max(1, params->steps));
++    const auto& sample = gen.sample_params;
++    if (pg_fourstep::active(sample.custom_sigmas, static_cast<size_t>(std::max(0, sample.custom_sigmas_count))))
++      sampling_steps = static_cast<int>(pg_fourstep::partial(gen.strength).size()) - 1;
+   }
+   g_active = ActiveGeneration{progress, preview, user_data, ctx, false, false,
+                               sampling_steps};
+--- a/dit/pg_fourstep.hpp
++++ b/dit/pg_fourstep.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <cstring>
++#include <vector>
+ 
+ // Per-request only. Other workflows sharing this engine retain the normal scheduler.
+ namespace pg_fourstep {
+@@ -8,10 +9,34 @@
+     const char *slash = std::strrchr(path, '/');
+     return std::strcmp(slash ? slash + 1 : path, "moss_sft_4step_rank_64_lora.safetensors") == 0;
+ }
++inline constexpr float kLevels[] = {1.0f, 0.91f, 0.717f, 0.024f, 0.0f};
++
++inline bool active(const float* sigmas, size_t count) {
++    if (!sigmas || count != 5) return false;
++    for (size_t i = 0; i < 5; ++i) if (sigmas[i] != kLevels[i]) return false;
++    return true;
++}
++
++// Counting whole steps gives denoise only four strengths here: 0.25 to 0.49 all
++// start at 71.7% noise. Start on the model's shift-5 curve instead, the meaning
++// denoise has with the normal scheduler, then finish on the trained levels.
++inline std::vector<float> partial(float denoise) {
++    if (!(denoise < 1.0f)) return {kLevels, kLevels + 5};
++    const float d     = denoise > 0.01f ? denoise : 0.01f;
++    const float start = 5.0f * d / (1.0f + 4.0f * d);
++    std::vector<float> out{start};
++    // Skip a level that sits so close to the start that the step would be wasted.
++    if (start >= 0.97f) out.push_back(kLevels[1]);
++    if (start >= 0.817f) out.push_back(kLevels[2]);
++    if (start >= 0.124f) out.push_back(kLevels[3]);
++    out.push_back(0.0f);
++    return out;
++}
++
+ template<class Sample>
+ inline bool configure(Sample& s, bool euler, bool has_schedule) {
+     if (s.sample_steps != 4 || !euler || has_schedule) return false;
+-    static float levels[] = {1.0f, 0.91f, 0.717f, 0.024f, 0.0f};
++    static float levels[] = {kLevels[0], kLevels[1], kLevels[2], kLevels[3], kLevels[4]};
+     s.custom_sigmas = levels;
+     s.custom_sigmas_count = 5;
+     return true;

@@ -58,7 +58,8 @@ internal fun strokeMask(value:String,w:Int,h:Int):Bitmap {
     return mask
 }
 
-internal fun applyImageStep(c:Context,step:ImageStep,input:Bitmap,report:(String)->Unit,stop:()->Boolean,draft:(Bitmap,Int)->Unit):Bitmap {
+internal fun applyImageStep(c:Context,step:ImageStep,input:Bitmap,report:(String)->Unit,stop:()->Boolean,
+                            choose:(Bitmap,List<DetailPick>,List<Int>)->List<DetailPick>,draft:(Bitmap,Int)->Unit):Bitmap {
     val node=step.node
     if(node.kind in listOf(StudioType.CUTOUT,StudioType.BACKDROP)){
         report("Separating foreground")
@@ -112,7 +113,7 @@ internal fun applyImageStep(c:Context,step:ImageStep,input:Bitmap,report:(String
             }
             require(!LabEdit.extent(it).isEmpty) { "Paint a mask before rendering." }
         }
-        StudioType.DETAIL -> return refineDetails(c,step,input,report,stop)
+        StudioType.DETAIL -> return refineDetails(c,step,input,report,stop,choose)
         else -> Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888)
     }
     val worker=LabEdit(source,p,{report(it)},{stop()})

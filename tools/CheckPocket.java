@@ -38,9 +38,9 @@ class CheckPocket {
             {"3":{"class_type":"KSampler","inputs":{"model":["1",0],"positive":["2",0],"latent_image":["4",0],"seed":42}},
              "1":{"class_type":"UNETLoader","inputs":{"unet_name":"moss_image_sft_int8_convrot.safetensors"}},
              "2":{"class_type":"CLIPTextEncode","inputs":{"text":"a fox"}},
-             "4":{"class_type":"EmptyFlux2LatentImage","inputs":{"width":256,"height":1536}}}
+             "4":{"class_type":"EmptyFlux2LatentImage","inputs":{"width":256,"height":4096}}}
             """;
-        check(bridge.read(api).equals(new PocketComfy.Plan("a fox",512,1024,42)));
+        check(bridge.read(api).equals(new PocketComfy.Plan("a fox",512,2048,42)));
         Files.writeString(Path.of(args[1]), bridge.write(small));
         System.out.println("Passed template, API, size limits, invalid input, socket consistency, Unicode and round-trip checks.");
     }

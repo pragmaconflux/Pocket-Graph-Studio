@@ -68,8 +68,8 @@ import kotlin.math.roundToInt
             finally{vm.importing=false}
         }
     }
-    Text(if(id.isEmpty())"Choose SD 1.5 ControlNet weights in original safetensors format." else "ControlNet · "+id.take(12))
-    OutlinedButton(onClick={pick.launch(arrayOf("*/*"))},enabled=!vm.importing&&!vm.busy){Text(if(vm.importing)"Importing…" else "Import ControlNet")}
+    Note(if(id.isEmpty())"Choose SD 1.5 ControlNet weights in original safetensors format." else "ControlNet · "+id.take(12))
+    Tools{Tool(if(vm.importing)"Importing…" else "Import ControlNet",enabled=!vm.importing&&!vm.busy){pick.launch(arrayOf("*/*"))}}
 }
 @Composable internal fun RegionBounds(value:String,w:Int,h:Int,update:(String)->Unit){
     val layout=remember(value){MossLayout.read(value)}
@@ -79,17 +79,17 @@ import kotlin.math.roundToInt
     val b=layout.boxes[i]
     StudioChoice("Box", (i+1).toString(),layout.boxes.indices.map{(it+1).toString()}){selected=it.toInt()-1}
     var fields by remember(value,i,w,h){mutableStateOf(listOf(w*b.x1,h*b.y1,w*(b.x2-b.x1),h*(b.y2-b.y1)).map{it.roundToInt().toString()})}
-    Row(Modifier.horizontalScroll(rememberScrollState())){
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
         listOf("X","Y","Width","Height").forEachIndexed{j,label->
-            OutlinedTextField(fields[j],{s->if(s.length<=4&&s.all{it.isDigit()})fields=fields.toMutableList().apply{set(j,s)}},Modifier.width(88.dp),label={Text(label)},singleLine=true)
+            OutlinedTextField(fields[j],{s->if(s.length<=4&&s.all{it.isDigit()})fields=fields.toMutableList().apply{set(j,s)}},Modifier.weight(1f),label={Text(label,maxLines=1)},singleLine=true)
         }
     }
-    TextButton(enabled=fields.all{it.toIntOrNull()!=null},onClick={
+    Tools{Tool("Apply pixel bounds",enabled=fields.all{it.toIntOrNull()!=null}){
         val (x,y,width,height)=fields.map{it.toInt()}
         val l=x.coerceIn(0,w-16);val t=y.coerceIn(0,h-16)
         val next=b.copy(x1=l.toDouble()/w,y1=t.toDouble()/h,x2=(l+width.coerceIn(16,w-l)).toDouble()/w,y2=(t+height.coerceIn(16,h-t)).toDouble()/h)
         update(MossLayout.write(layout.copy(boxes=layout.boxes.toMutableList().apply{set(i,next)})))
-    }){Text("Apply pixel bounds")}
+    }}
 }
 
 internal fun nodeCategories(search:String)=StudioType.entries.groupBy{t->
@@ -159,13 +159,13 @@ private fun storePreset(vm:StudioEngine,preset:StudioPreset){
     if(kind.defaults.isEmpty())return
     var name by remember{mutableStateOf("")}
     var open by remember{mutableStateOf(false)}
-    TextButton(onClick={open=!open}){Text("Save as custom node…")}
+    Tools{Tool("Save as custom node…",on=open){open=!open}}
     if(open){
-        OutlinedTextField(name,{name=it.take(48)},label={Text("New preset name")},singleLine=true)
-        TextButton(enabled=name.isNotBlank(),onClick={
+        OutlinedTextField(name,{name=it.take(48)},Modifier.fillMaxWidth(),label={Text("New preset name")},singleLine=true)
+        Tools{Tool("Save local preset",enabled=name.isNotBlank()){
             try{storePreset(vm,StudioPreset(name.trim(),kind,values));open=false;name="";vm.notice="Saved in + Node."}
             catch(e:Exception){vm.notice=e.message?:"Check preset fields."}
-        }){Text("Save local preset")}
+        }}
     }
 }
 internal data class StudioMacro(val title:String,val steps:List<StudioPreset>){
@@ -222,18 +222,18 @@ internal data class StudioMacro(val title:String,val steps:List<StudioPreset>){
         }
     }
     val presets=remember(tick){vm.options.all.filterKeys{it.startsWith("custom-")}.values.mapNotNull{runCatching{StudioPreset.parse(it.toString())}.getOrNull()}.sortedBy{it.title}}
-    if(search.isBlank())TextButton(onClick={pick.launch(arrayOf("*/*"))}){Text("Import custom node JSON…")}
+    if(search.isBlank())Tools{Tool("Import custom node JSON…"){pick.launch(arrayOf("*/*"))}}
     val macros=remember(tick){vm.options.all.filterKeys{it.startsWith("macro-")}.values.mapNotNull{runCatching{StudioMacro.parse(it.toString())}.getOrNull()}}
     for(m in macros.filter{it.title.contains(search,true)}){
-        Row(verticalAlignment=Alignment.CenterVertically){
-            TextButton(modifier=Modifier.weight(1f),onClick={try{vm.change(m.insert(vm.graph));vm.reset++;close()}catch(e:Exception){vm.notice=e.message}}){Text(m.title+" · "+m.steps.size+" nodes")}
-            TextButton(onClick={vm.options.edit().remove("macro-"+m.title).apply();tick++}){Text("Remove")}
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+            Tool(m.title+" · "+m.steps.size+" nodes",Modifier.weight(1f)){try{vm.change(m.insert(vm.graph));vm.reset++;close()}catch(e:Exception){vm.notice=e.message}}
+            Tool("Remove"){vm.options.edit().remove("macro-"+m.title).apply();tick++}
         }
     }
     for(p in presets.filter{(it.title+" "+it.kind.title).contains(search,true)}){
-        Row(verticalAlignment=Alignment.CenterVertically){
-            TextButton(modifier=Modifier.weight(1f),onClick={try{add(p.kind,p.params)}catch(e:Exception){vm.notice=e.message}}){Text(p.title)}
-            TextButton(onClick={vm.options.edit().remove("custom-"+p.title).apply();tick++}){Text("Remove")}
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+            Tool(p.title,Modifier.weight(1f)){try{add(p.kind,p.params)}catch(e:Exception){vm.notice=e.message}}
+            Tool("Remove"){vm.options.edit().remove("custom-"+p.title).apply();tick++}
         }
     }
 }

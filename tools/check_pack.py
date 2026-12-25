@@ -44,6 +44,7 @@ with zipfile.ZipFile(apk) as z:
         speed = b"moss_sft_4step_rank_64_lora.safetensors"
         require(speed in raw and speed in lib and b"PG_SFT4" in lib
                 and struct.pack('<5f',1,.91,.717,.024,0) in lib, 'Missing four-step schedule')
+        require(b'PG_DENOISE4' in lib, 'Missing four-step denoise')
     for row in (root/"tools/studio-detectors.sha256").read_text().splitlines():
         sha,filename=row.split()
         require(hashlib.sha256(z.read("assets/lab/"+Path(filename).name)).hexdigest()==sha,filename)

@@ -206,6 +206,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
         }
         }
         if(vm.panel.isNotEmpty()) StudioPanel(vm)
+        vm.picker?.let { DetailPicker(vm,it) }
         graph.index[actions]?.let { node -> NodeActions(vm,node) { actions=0 } }
         warn?.let { plan ->
             AlertDialog(onDismissRequest={warn=null},title={Text("Experimental resolution")},
@@ -215,24 +216,31 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
         }
         if (library) {
             var search by remember { mutableStateOf("") }
-            AlertDialog(onDismissRequest={library=false},title={Text("Add node")},text={
-                Column {
-                    OutlinedTextField(search,{search=it},label={Text("Search nodes")},singleLine=true)
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        if(search.isEmpty()) Shortcuts(vm){library=false}
-                        CustomNodes(vm,search,{library=false}){kind,params->canvas?.add(kind,params);library=false}
-                        for((group,types) in nodeCategories(search)){
-                            Text(group,Modifier.padding(top=12.dp,bottom=4.dp),fontSize=13.sp,color=Color(0xffb9bec8))
-                            for(t in types){
-                            Text(t.title,Modifier.fillMaxWidth().clickable {
+            PopupCard({library=false}) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("Add node",Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                    TextButton(onClick={library=false}) {Text("Close")}
+                }
+                OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Search nodes")},singleLine=true)
+                Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    if(search.isEmpty()) Shortcuts(vm){library=false}
+                    CustomNodes(vm,search,{library=false}){kind,params->canvas?.add(kind,params);library=false}
+                    for((group,types) in nodeCategories(search)){
+                        Heading(group)
+                        for(pair in types.chunked(2)) Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            for(t in pair) Surface(onClick={
                                 library=false
                                 try { canvas?.add(t) } catch (e:Exception) { vm.notice=e.message }
-                            }.padding(vertical=14.dp),color=Color(StudioCanvas.color(t.output)),fontSize=16.sp)
+                            },modifier=Modifier.weight(1f).fillMaxHeight().heightIn(min=44.dp),shape=RoundedCornerShape(10.dp),color=Color(0xff16171a)) {
+                                Box(Modifier.padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.CenterStart) {
+                                    Text(t.title,color=Color(StudioCanvas.color(t.output)),fontSize=14.sp,lineHeight=18.sp)
+                                }
                             }
+                            if(pair.size==1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
-            }, confirmButton={TextButton(onClick={library=false}) {Text("Close")}})
+            }
         }
         graph.index[selected]?.let { node ->
             key(node.id) { StudioEditor(node,vm) { selected=0 } }
@@ -267,19 +275,34 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
             }
         }
     }
-    Dialog(onDismissRequest={if(!vm.importing) close()},properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Surface(Modifier.fillMaxWidth().widthIn(max=560.dp).padding(16.dp).imePadding(),
-            shape=RoundedCornerShape(20.dp),color=chrome,contentColor=MaterialTheme.colorScheme.onSurface) {
-            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text("#${node.id}    ${node.title}",color=Color(StudioCanvas.color(node.kind.output)),fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+    @Composable fun entry(k:String,modifier:Modifier) {
+        val v=values.getValue(k)
+        val choices=fieldOptions(k,vm)
+        if(choices.isNotEmpty()) Box(modifier) { StudioChoice(k,v,choices) { values=values+(k to it) } }
+        else OutlinedTextField(v,{ s -> if (s.length<=32768) values=values+(k to s) },modifier,label={Text(k,maxLines=1)},singleLine=true,
+            keyboardOptions=KeyboardOptions(keyboardType=when(k){
+                "steps","seed" -> KeyboardType.Number
+                "cfg","amount" -> KeyboardType.Decimal
+                else -> KeyboardType.Text
+            }))
+    }
+    PopupCard({if(!vm.importing) close()},color=chrome) {
                 val advanced=node.kind==StudioType.ADVANCED
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("#${node.id}  ${node.title}",Modifier.weight(1f),color=Color(StudioCanvas.color(node.kind.output)),fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+                    if(!advanced) values["enabled"]?.let { state ->
+                        Text(if(state=="on") "Enabled" else "Bypassed",Modifier.padding(end=8.dp),fontSize=13.sp)
+                        Switch(checked=state=="on",onCheckedChange={on -> values=values+("enabled" to if(on)"on" else "off")},
+                            modifier=Modifier.semantics{contentDescription="Node enabled"})
+                    }
+                }
                 if(advanced)PromptTabs(promptTab,!readingRef){promptTab=it}
                 val scroll=key(promptTab){rememberScrollState()}
-                Column(Modifier.weight(1f,fill=advanced).verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f,fill=advanced).verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     if(node.kind==StudioType.DETAIL){
-                        Text("Refines detected areas one at a time. A single enabled subject supplies its own descriptions. With multiple subjects, Studio uses neutral detail prompts.",fontSize=13.sp)
+                        Hint("Refines detected areas one at a time. A single enabled subject supplies its own descriptions. With multiple subjects, Studio uses neutral detail prompts.")
                         if(values["detect"] in listOf(DETAIL_ALL,"Feet"))
-                            Text("Feet are estimated from the clearest person’s knees and ankles. Uncertain areas are skipped.",fontSize=13.sp,color=blue)
+                            Hint("Feet are estimated from the clearest person’s knees and ankles. Uncertain areas are skipped.",blue)
                     }
                     if(advanced) {
                         AdvancedEditor(node,vm,values,ins,pending,{pending=it},{readingRef=it},promptTab,deleteRefs,
@@ -289,45 +312,59 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                             }){next,links->values=next;ins=links;invalid=null}
                     } else if(node.kind==StudioType.REFERENCE) {
                         ReferenceEditor(vm,values){values=it}
-                    } else for ((k,v) in values) {
+                    } else for (row in fieldRows(values)) {
+                        if(row.size>1) {
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                                for(k in row) entry(k,Modifier.weight(if(k=="seed")1.5f else 1f))
+                            }
+                            continue
+                        }
+                        val k = row.single()
+                        val v = values.getValue(k)
                         val choices = fieldOptions(k,vm)
                         when {
                             k=="rescale" || k=="continuation" -> {
                                 if(k=="rescale" || vm.graph.index[ins["latent_image"]]?.kind==StudioType.SAMPLE){
-                                    Text((if(k=="rescale")"CFG rescale" else "Latent continuation denoise")+" · "+v)
-                                    Slider(v.toFloatOrNull()?:0f,{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},valueRange=(if(k=="rescale")0f else .01f)..1f)
-                                    if(k=="rescale")Text("Above CFG 1, try 0.35 to reduce blown highlights. Zero keeps the original guidance.",fontSize=13.sp)
+                                    Level(if(k=="rescale")"CFG rescale" else "Latent continuation denoise",v) {
+                                        Slider(v.toFloatOrNull()?:0f,{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},it,valueRange=(if(k=="rescale")0f else .01f)..1f)
+                                    }
+                                    if(k=="rescale")Hint("Above CFG 1, try 0.35 to reduce blown highlights. Zero keeps the original guidance.")
                                 }
                             }
                             k=="hands" || k=="feet" -> if(values["detect"]==DETAIL_ALL){
-                                Text(k.replaceFirstChar{it.uppercase()}+" · "+if(v.toFloatOrNull()==0f)"Off" else v)
-                                Slider((v.toFloatOrNull()?:.25f).coerceIn(0f,1f),{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},valueRange=0f..1f,steps=99)
+                                Level(k.replaceFirstChar{it.uppercase()}+" denoise",if(v.toFloatOrNull()==0f)"Off" else v) {
+                                    Slider((v.toFloatOrNull()?:.25f).coerceIn(0f,1f),{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},it,valueRange=0f..1f,steps=99)
+                                }
                             }
                             k=="denoise" -> {
-                                Text((if(values["detect"]==DETAIL_ALL)"Face denoise · " else "Denoise · ")+v)
-                                Slider((v.toFloatOrNull()?:.45f).coerceIn(.01f,1f),{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},valueRange=.01f..1f,steps=98)
-                                Text("Lower values stay closer to the original. Higher values redraw more of it.",fontSize=13.sp)
+                                Level(if(values["detect"]==DETAIL_ALL)"Face denoise" else "Denoise",v) {
+                                    Slider((v.toFloatOrNull()?:.45f).coerceIn(.01f,1f),{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},it,valueRange=.01f..1f,steps=98)
+                                }
+                                Hint("Lower values stay closer to the original. Higher values redraw more of it.")
                             }
                             k=="amount" -> {
-                                Text("Subtract · "+v)
-                                Slider((v.toFloatOrNull()?:0f).coerceIn(0f,1f),{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},valueRange=0f..1f,steps=99)
-                                Row{for(x in listOf("0","0.10","0.15","0.25"))TextButton(modifier=Modifier.weight(1f),onClick={values=values+(k to x)}){Text(if(x=="0")"Off" else x)}}
+                                Level("Subtract",v) {
+                                    Slider((v.toFloatOrNull()?:0f).coerceIn(0f,1f),{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},it,valueRange=0f..1f,steps=99)
+                                }
+                                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){for(x in listOf("0","0.10","0.15","0.25"))
+                                    Tool(if(x=="0")"Off" else x,Modifier.weight(1f),on=v.toDoubleOrNull()==x.toDouble()){values=values+(k to x)}}
                             }
                             k=="control" -> ControlSelector(v,vm){values=values+(k to it)}
-                            k in listOf("x","y","regionWidth","regionHeight") && values["placement"]!="Custom" -> Unit
                             k=="feather" -> {
-                                Text("Feather · $v px")
-                                Slider(v.toFloatOrNull()?:6f,{values=values+(k to it.toInt().toString())},valueRange=0f..128f,steps=127)
+                                Level("Feather","$v px") {
+                                    Slider(v.toFloatOrNull()?:6f,{x->values=values+(k to x.toInt().toString())},it,valueRange=0f..128f,steps=127)
+                                }
                             }
                             k=="device" && (vm.graph.index[ins["upscale_model"]]?.params?.get("upscaler")?:values["filter"])!="Neural" -> Unit
                             k=="blend" && (vm.graph.index[ins["upscale_model"]]?.params?.get("upscaler")?:values["filter"]) !in listOf("Neural","Real-ESRGAN") -> Unit
                             k in listOf("influence","threshold","sharpen","blend","preserve","edge","softness") -> {
-                                Text((when(k){"blend"->"Neural strength";"preserve"->"Preserve original composition";"edge"->"Foreground threshold";else->k.replaceFirstChar{it.uppercase()}})+" · "+v)
-                                Slider(v.toFloatOrNull()?:0f,{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},valueRange=0f..(if(k=="influence")1.5f else 1f))
+                                Level(when(k){"blend"->"Neural strength";"preserve"->"Preserve original composition";"edge"->"Foreground threshold";else->k.replaceFirstChar{it.uppercase()}},v) {
+                                    Slider(v.toFloatOrNull()?:0f,{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},it,valueRange=0f..(if(k=="influence")1.5f else 1f))
+                                }
                             }
                             k=="photo" -> PhotoPicker(v) {values=values+(k to it)}
                             k=="mask" -> PaintMask(vm,v) {values=values+(k to it)}
-                            k=="text" || k=="phrase" -> PromptInput(v,vm) {values=values+(k to it)}
+                            k=="text" || k=="phrase" -> PromptInput(v,vm,{if(node.kind==StudioType.TEXT) PromptPresets(v) { values=values+(k to it) }}) {values=values+(k to it)}
                             k == "layout" -> {
                                 val size = vm.graph.unroute().let {g->
                                     var src=runCatching{g.mainSampler()}.getOrNull()
@@ -336,72 +373,56 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                                 }
                                 val w = size?.params?.get("width")?.toIntOrNull()?.coerceIn(512,2048) ?: 512
                                 val h = size?.params?.get("height")?.toIntOrNull()?.coerceIn(512,2048) ?: 512
-                                Text("Draw a box for each subject, then describe it. The positive prompt describes the whole scene.",fontSize=13.sp)
-                                Row(Modifier.horizontalScroll(rememberScrollState())){
-                                    for(mode in listOf("Columns","Rows","Snap 16 px"))TextButton(onClick={values=values+(k to alignRegions(v,w,h,mode))}){Text(mode)}
-                                }
+                                Hint("Draw a box for each subject, then describe it. The positive prompt describes the whole scene.")
+                                Tools{for(mode in listOf("Columns","Rows","Snap 16 px"))Tool(mode){values=values+(k to alignRegions(v,w,h,mode))}}
                                 RegionBounds(v,w,h){values=values+(k to it)}
                                 com.abrah.nightmare.canvas.MossLayoutPanel(v,w,h) { values = values + (k to it) }
                             }
-                            k=="enabled" -> Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                Text(if(v=="on") "Enabled" else "Bypassed",Modifier.weight(1f))
-                                Switch(checked=v=="on",onCheckedChange={on -> values=values+(k to if(on)"on" else "off")})
-                            }
+                            k=="pick" -> Toggle("Choose areas before redrawing",v=="on",
+                                "Pauses after detection. Untick areas or assign each one to a subject.") { values=values+(k to if(it)"on" else "off") }
                             choices.isNotEmpty() -> StudioChoice(k,v,choices){
                                 values=if(k=="lora") values+mapOf(k to it,"enabled" to "on") else values+(k to it)
                             }
                             k in listOf("model","encoder","vae") -> {
                                 StudioChoice(k,v,vm.weightOptions(k)) { values=values+(k to it) }
-                                Text(when(k) {
+                                Hint(when(k) {
                                     "model" -> "MOSS SFT or Base. Experimental CPU options include verified SFT Q4_K_M / Q5_K_M and complete SD 1.x, SD 2.x, SDXL, SSD-1B, Vega or SDXS safetensors. For SD use stock loader slots and bypass MOSS LoRAs. CLIP and VAE come from the checkpoint."
                                     "encoder" -> "Qwen3.5 9B Q4_0 or Huihui i1-Q4_0. Both prompts must use the same encoder."
                                     else -> "MOSS VAE with the same tensor layout as the S24 pack."
-                                },fontSize=14.sp)
+                                })
                                 if (k=="encoder" && vm.importing) {
                                     Text(if(vm.encoderPart>0) "Checking Huihui part ${vm.encoderPart} of 5…" else "Opening encoder…",color=blue)
                                 } else {
-                                    OutlinedButton(enabled=!vm.importing && !vm.busy,onClick={pick.launch(arrayOf("*/*"))}) {
-                                        Text(if(vm.importing) "Checking file…" else if(k=="vae") "Import .safetensors" else "Import model file")
+                                    Tools {
+                                        Tool(if(vm.importing) "Checking file…" else if(k=="vae") "Import .safetensors" else "Import model file",
+                                            enabled=!vm.importing && !vm.busy) {pick.launch(arrayOf("*/*"))}
+                                        if(k=="encoder") Tool("Import 5 parts",enabled=!vm.busy) {splitPick.launch(arrayOf("*/*"))}
                                     }
                                     if(k=="encoder") {
-                                        OutlinedButton(enabled=!vm.busy,onClick={splitPick.launch(arrayOf("*/*"))}) { Text("Import 5 parts") }
-                                        Text("For a split transfer, select all five Huihui .part files together. Tap Apply after verification.",fontSize=13.sp)
+                                        Hint("For a split transfer, select all five Huihui .part files together. Tap Apply after verification.")
                                     }
                                 }
-                                Text("Imports are stored once on this phone and available in every workflow. Alternate models are experimental.",fontSize=13.sp)
+                                Hint("Imports are stored once on this phone and available in every workflow. Alternate models are experimental.")
                             }
-                            else -> OutlinedTextField(v,{ s -> if (s.length<=32768) values=values+(k to s) },
-                                modifier=Modifier.fillMaxWidth(),label={Text(k)},singleLine=k!="text",
-                                minLines=if (k=="text") 5 else 1, maxLines=if(k=="text") 12 else 1,
-                                keyboardOptions=KeyboardOptions(keyboardType=when(k){
-                                    "steps","seed" -> KeyboardType.Number
-                                    "cfg","amount" -> KeyboardType.Decimal
-                                    else -> KeyboardType.Text
-                                }))
+                            else -> entry(k,Modifier.fillMaxWidth())
                         }
                     }
                     when (node.kind) {
-                        StudioType.TEXT -> PromptPresets(values.getValue("text")) { values=values+("text" to it) }
                         StudioType.LORA -> {
-                            OutlinedButton(enabled=!vm.importing && !vm.busy,onClick={pick.launch(arrayOf("*/*"))}) {
-                                Text(if(vm.importing) "Importing…" else "Import .safetensors")
-                            }
-                            Text("Choose a MOSS LoRA and set its strength from −2 to 2. Bypass keeps the wiring and strength. Use one acceleration LoRA at a time.",fontSize=13.sp)
+                            Tools{Tool(if(vm.importing) "Importing…" else "Import .safetensors",enabled=!vm.importing && !vm.busy) {pick.launch(arrayOf("*/*"))}}
+                            Hint("Choose a MOSS LoRA and set its strength from −2 to 2. Bypass keeps the wiring and strength. Use one acceleration LoRA at a time.")
                             val trigger=vm.options.getString("trigger-"+values["lora"],"").orEmpty()
-                            if(trigger.isNotBlank())Text("Trigger · $trigger",color=blue)
+                            if(trigger.isNotBlank())Note("Trigger · $trigger",blue)
                             if (values["lora"]==PocketComfy.SPEED)
-                                Text("SFT 4-step · 60K. Start at strength 1.0. Add another LoRA node for a style.",fontSize=13.sp,color=blue)
+                                Hint("SFT 4-step · 60K. Start at strength 1.0. Add another LoRA node for a style.",blue)
                         }
-                        StudioType.SUBTRACT -> Text("At CFG 1 this subtracts negative embeddings. Above 1, Studio keeps your amount but switches to standard negative guidance.",fontSize=13.sp)
+                        StudioType.SUBTRACT -> Hint("At CFG 1 this subtracts negative embeddings. Above 1, Studio keeps your amount but switches to standard negative guidance.")
                         StudioType.SAMPLE -> {
-                            TextButton(onClick={values=values+mapOf("seed" to "0","after" to "randomize")}) {
-                                Text("Use a new seed every run")
-                            }
-                            Text(when {
+                            Note(when {
                                 values["seed"]=="0" -> "Studio will pick a random seed for the next image."
                                 values["after"]=="fixed" -> "Fixed repeats the seed. Unchanged settings can return a cached image."
                                 else -> "Studio uses the displayed seed first, then changes it for the next image."
-                            },fontSize=13.sp)
+                            })
                             val modelName=vm.graph.unroute().let{g->
                                 var source=g.index[g.index[node.id]?.ins?.get("model")]
                                 repeat(64){if(source?.kind==StudioType.LORA)source=g.index[source?.ins?.get("model")]}
@@ -414,26 +435,26 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                                 base->mapOf("steps" to "8","cfg" to "1","rescale" to "0")
                                 else->emptyMap()
                             }
-                            TextButton(onClick={values=values+StudioGraph.fourSettings+preset}){
-                                Text(when{classic->"SD checkpoint · 20 steps · CFG 6";base->"Base speed adapter · 8 steps · CFG 1";else->"Four-step settings · CFG 1.25"})
+                            Tools {
+                                Tool("New seed every run",on=values["seed"]=="0" && values["after"]=="randomize") {values=values+mapOf("seed" to "0","after" to "randomize")}
+                                Tool(when{classic->"SD checkpoint · 20 steps · CFG 6";base->"Base adapter · 8 steps · CFG 1";else->"Four-step · CFG 1.25"}) {values=values+StudioGraph.fourSettings+preset}
                             }
-                            if(classic)Text("CPU experiment. Bypass all LoRAs and use a 512 px first test.",fontSize=13.sp)
-                            else if(base)Text("Use the dedicated Base eight-step LoRA with this preset.",fontSize=13.sp)
-                            else Text("For reference conditioning, wire Load Image to reference on the first sampler. For latent passes, keep the same schedule and prompt.",fontSize=13.sp)
+                            if(classic)Hint("CPU experiment. Bypass all LoRAs and use a 512 px first test.")
+                            else if(base)Hint("Use the dedicated Base eight-step LoRA with this preset.")
+                            else Hint("For reference conditioning, wire Load Image to reference on the first sampler. For latent passes, keep the same schedule and prompt.")
                             if(!classic && !base)
-                            Text("Euler · normal uses 1 → 0.91 → 0.717 → 0.024 → 0 with the SFT speed LoRA. CFG 1 is fastest. Above 1, standard guidance handles negatives and bypasses subtraction.",fontSize=13.sp)
-                            if(!classic && !base && (values["cfg"]?.toDoubleOrNull()?:1.0)>1.5)Text("Bright areas may lose detail with the speed LoRA. Try CFG 1.25.",color=Color(0xffffc183),fontSize=13.sp)
+                            Hint("Euler · normal uses 1 → 0.91 → 0.717 → 0.024 → 0 with the SFT speed LoRA. CFG 1 is fastest. Above 1, standard guidance handles negatives and bypasses subtraction.")
+                            if(!classic && !base && (values["cfg"]?.toDoubleOrNull()?:1.0)>1.5)Hint("Bright areas may lose detail with the speed LoRA. Try CFG 1.25.",Color(0xffffc183))
                         }
-                        StudioType.UPSCALE,StudioType.REFINE->Text("KeepOriginal saves the original and the processed PNG. Turn it off to save just the final image. Neural runs an offline 3× model in tiles and fits the requested scale. A model loader overrides Filter. GPU test is for Neural only. Real-ESRGAN runs on CPU.",fontSize=13.sp)
-                        StudioType.REGION->Text("Describe one subject per region. Custom coordinates are percentages of the canvas.",fontSize=13.sp)
-                        StudioType.BACKDROP->Text("Connect Load Image to background or enter a solid hex color. The photo is center-cropped to fill.",fontSize=13.sp)
-                        StudioType.ENCODE->Text("Denoise changes how much is regenerated. Preserve blends the source back in after rendering.",fontSize=13.sp)
-                        StudioType.SAVE -> Text("Saves a PNG in Pictures/PocketGraphStudio. Result opens your last image.",fontSize=13.sp)
+                        StudioType.UPSCALE,StudioType.REFINE->Hint("KeepOriginal saves the original and the processed PNG. Turn it off to save just the final image. Neural runs an offline 3× model in tiles and fits the requested scale. A model loader overrides Filter. GPU test is for Neural only. Real-ESRGAN runs on CPU.")
+                        StudioType.REGION->Hint("Describe one subject per region. Custom coordinates are percentages of the canvas.")
+                        StudioType.BACKDROP->Hint("Connect Load Image to background or enter a solid hex color. The photo is center-cropped to fill.")
+                        StudioType.ENCODE->Hint("Denoise changes how much is regenerated. Preserve blends the source back in after rendering.")
+                        StudioType.SAVE -> Hint("Saves a PNG in Pictures/PocketGraphStudio. Result opens your last image.")
                         else -> Unit
                     }
                     if (node.kind.inputs.isNotEmpty() && (!advanced || promptTab==2)) {
-                        HorizontalDivider()
-                        Text(if(advanced)"Text encoder" else "Connections",fontWeight=FontWeight.SemiBold)
+                        Heading(if(advanced)"Text encoder" else "Connections")
                         for ((name,type) in node.kind.inputs) {
                             if(node.kind==StudioType.ADVANCED && name!="clip")continue
                             val choices = listOf("Disconnected") + vm.graph.nodes.filter { it.id!=node.id && it.kind.output==type }
@@ -446,7 +467,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                     }
                     if(!advanced || promptTab==3)SaveNodePreset(node.kind,values,vm)
                 }
-                invalid?.let { Text(it,color=MaterialTheme.colorScheme.error,maxLines=3,overflow=TextOverflow.Ellipsis) }
+                invalid?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=13.sp,maxLines=3,overflow=TextOverflow.Ellipsis) }
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                     if(!advanced)TextButton(enabled=!vm.importing,onClick={vm.change(vm.graph.remove(node.id)); close()}) {Text("Delete",color=Color(0xffffa6a6))}
                     Spacer(Modifier.weight(1f))
@@ -468,9 +489,23 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                         } catch(e:Exception) { invalid=e.message }
                     }) {Text("Apply")}
                 }
-            }
-        }
     }
+}
+
+private val narrow=setOf("width","height","batch","seed","after","steps","cfg","strength","confidence","padding","overlap","pixels","radius","tile","scale",
+    "x","y","regionWidth","regionHeight")
+
+/** Short values share a row. Other fields keep the full width. */
+private fun fieldRows(values:Map<String,String>):List<List<String>> {
+    val rows=mutableListOf<List<String>>()
+    var run=mutableListOf<String>()
+    fun flush() { rows.addAll(run.chunked(if(run.size==3 && "after" !in run)3 else 2)); run=mutableListOf() }
+    for(k in values.keys) {
+        if(k=="enabled" || k in listOf("x","y","regionWidth","regionHeight") && values["placement"]!="Custom") continue
+        if(k in narrow) run.add(k) else { flush(); rows.add(listOf(k)) }
+    }
+    flush()
+    return rows
 }
 
 @Composable
@@ -478,7 +513,7 @@ internal fun StudioChoice(title: String,value:String,options:List<String>,choose
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().background(Color(0xff16171a),RoundedCornerShape(9.dp)).clickable {open=true}
-            .padding(13.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            .heightIn(min=40.dp).padding(horizontal=12.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(title,fontSize=13.sp,color=Color.LightGray)
             Text(value,Modifier.weight(1f),fontSize=14.sp,color=blue)
             Text("▾")

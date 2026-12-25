@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 
 // Separate from diagnostics, workflow metadata and prompt fragments.
@@ -40,26 +41,24 @@ internal object StudioHistory {
 
 @Composable internal fun PromptHistory(text:String,choose:(String)->Unit){
     val c=LocalContext.current
-    var show by remember{mutableStateOf(false)}
     var tick by remember{mutableIntStateOf(0)}
-    TextButton(onClick={show=!show}){Text(if(show)"Hide saved prompts" else "History & favorites")}
-    if(!show)return
     val enabled=remember(tick){StudioHistory.enabled(c)}
     val stars=remember(tick){StudioHistory.read(c,"stars")}
-    Row{
-        Checkbox(enabled,{StudioHistory.enable(c,it);tick++})
-        Text("Keep recent prompts on this device. Turning this off clears recents.",Modifier.padding(top=8.dp))
-    }
     val full=stars.size>=20 || stars.sumOf{it.length}+text.length>300000
-    TextButton(enabled=text.isNotBlank() && (!full||text in stars),onClick={StudioHistory.star(c,text);tick++}){
-        Text(if(text in stars)"★ Remove favorite" else if(full)"Favorites full · remove one first" else "☆ Favorite current prompt")
-    }
+    Toggle("Keep recent prompts",enabled,"Stored on this device. Turning this off clears recents."){StudioHistory.enable(c,it);tick++}
+    Tool(if(text in stars)"★ Remove favorite" else if(full)"Favorites full · remove one first" else "☆ Favorite current prompt",
+        enabled=text.isNotBlank() && (!full||text in stars)){StudioHistory.star(c,text);tick++}
     val recents=remember(tick){StudioHistory.read(c,"recent")}
-    Column(Modifier.fillMaxWidth().heightIn(max=260.dp).verticalScroll(rememberScrollState())){
-        for(entry in (stars+recents).distinct()){
-            Row{
-                TextButton(onClick={choose(entry);show=false},modifier=Modifier.weight(1f)){Text(entry.take(152),maxLines=3)}
-                if(entry in stars)TextButton(onClick={StudioHistory.star(c,entry);tick++}){Text("Unstar")}
+    val entries=(stars+recents).distinct()
+    if(entries.isEmpty())Note("No saved prompts yet.")
+    Column(Modifier.fillMaxWidth().heightIn(max=260.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+        for(entry in entries){
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                Surface(onClick={choose(entry)},modifier=Modifier.weight(1f).heightIn(min=40.dp),color=androidx.compose.ui.graphics.Color(0xff16171a),
+                    shape=androidx.compose.foundation.shape.RoundedCornerShape(10.dp)){
+                    Text(entry.take(152),Modifier.padding(horizontal=10.dp,vertical=8.dp),maxLines=3,fontSize=13.sp,lineHeight=17.sp)
+                }
+                if(entry in stars)Tool("Unstar"){StudioHistory.star(c,entry);tick++}
             }
         }
     }

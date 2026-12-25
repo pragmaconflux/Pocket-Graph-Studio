@@ -21,7 +21,10 @@ internal fun StudioGraph.detailSheet(sampler:StudioNode):PromptSheet? {
 }
 
 // Match descriptions by the positive input. Never guess which person a box belongs to.
-internal fun detailText(sheet:PromptSheet?,part:String,seed:Int):String{
+internal fun detailText(sheet:PromptSheet?,part:String,seed:Int):String=
+    detailText(sheet,part,seed,detailSubjects(sheet).singleOrNull()?:0)
+
+internal fun detailText(sheet:PromptSheet?,part:String,seed:Int,subject:Int):String{
     val fields=when(part){
         "Face" -> listOf("age","gender","race","face","skin","color","length","style")
         "Hand" -> listOf("hands","skin")
@@ -32,8 +35,7 @@ internal fun detailText(sheet:PromptSheet?,part:String,seed:Int):String{
         "Hand" -> "Detail of the same hand. Preserve the gesture, visible fingers, grip and occlusion. Natural joints and fingernails."
         else -> "Detail of the same foot and ankle. Preserve the pose, orientation and existing footwear. Natural contours."
     }
-    val subject=sheet?.ids?.singleOrNull{sheet.active("s$it")}
-    val description=if(subject==null) "" else fields.mapNotNull{k->
+    val description=if(sheet==null || subject !in detailSubjects(sheet)) "" else fields.mapNotNull{k->
         val value=sheet.phrase("s$subject.$k")
         if(value.isBlank())null else traits.getValue(k)+": "+value
     }.joinToString(", ")
@@ -138,7 +140,8 @@ internal fun detailMask(a:DetailArea,crop:DetailCrop,pad:Float,feather:Int,faces
     }
 }
 
-internal fun refineDetails(c:Context,step:ImageStep,source:Bitmap,report:(String)->Unit,stop:()->Boolean):Bitmap{
+internal fun refineDetails(c:Context,step:ImageStep,source:Bitmap,report:(String)->Unit,stop:()->Boolean,
+                           choose:(Bitmap,List<DetailPick>,List<Int>)->List<DetailPick>):Bitmap{
     val node=step.node
     val plan=checkNotNull(step.settings)
     val pad=node.value("padding").toFloat()
@@ -147,10 +150,18 @@ internal fun refineDetails(c:Context,step:ImageStep,source:Bitmap,report:(String
     report("Locating details")
     val all=detectDetails(c,source,node,stop)
     val faces=all.filter{it.kind=="Face"}
-    val sheet=step.detailSheet.takeIf{faces.size<=1}
-    val selected=selectDetails(all,node.value("target")).sortedBy{when(it.kind){"Face"->0;"Hand"->1;else->2}}
-    val jobs=selected.mapNotNull{area->detailCrop(area,source.width,source.height,pad)?.let{area to it}}
-    val counts=listOf("Face","Hand","Feet").joinToString(" "){name->name+"="+jobs.count{it.first.kind==name}}
+    val sheet=step.detailSheet
+    val usable=all.filter{detailCrop(it,source.width,source.height,pad)!=null}
+    val ask=node.value("pick")=="on" && usable.isNotEmpty()
+    val offered=detailPicks(if(ask)usable else all,node.value("target"),sheet)
+    val selected=if(ask)choose(source,offered,detailSubjects(sheet)) else offered.filter{it.on}
+    check(!stop()){"cancelled"}
+    if(ask && selected.isEmpty()){
+        report("Detailer skipped · no areas chosen")
+        return source
+    }
+    val jobs=selected.sortedBy{kindOrder(it.area.kind)}.mapNotNull{pick->detailCrop(pick.area,source.width,source.height,pad)?.let{pick to it}}
+    val counts=listOf("Face","Hand","Feet").joinToString(" "){name->name+"="+jobs.count{it.first.area.kind==name}}
     report("Detailer $counts · $edge px")
     if(jobs.isEmpty()){
         report("Detailer skipped · no clear target")
@@ -162,14 +173,15 @@ internal fun refineDetails(c:Context,step:ImageStep,source:Bitmap,report:(String
     try{
         for((index,job) in jobs.withIndex()){
             worker.check()
-            val (a,crop)=job
+            val (pick,crop)=job
+            val a=pick.area
             val label="${a.kind} ${index+1}/${jobs.size}"
             val pixels=detailMask(a,crop,pad,feather,faces)
             if(pixels.none{(it and 255)>0})continue
             val start=android.os.SystemClock.elapsedRealtime()
             val (x,y,side)=crop
             val size=edge
-            val prompt=detailText(sheet,a.kind,plan.seed)
+            val prompt=detailText(sheet,a.kind,plan.seed,pick.subject)
             val strength=detailStrength(node,a.kind)
             report("$label · $size px")
             val scratch=mutableListOf<Bitmap>()

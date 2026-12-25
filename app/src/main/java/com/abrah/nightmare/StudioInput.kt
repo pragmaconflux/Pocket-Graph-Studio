@@ -49,15 +49,15 @@ internal object StudioTokens {
     val caption=when{
         classic->"Checkpoint CLIP"
         vm.busy->"Count after render"
-        count==null->"Qwen token count pending or unavailable"
-        else->"$count / ${StudioPrompt.TOKENS} tokens incl. template"
+        count==null->"Token count pending"
+        else->"$count / ${StudioPrompt.TOKENS} tokens"
     }
-    Text("$caption · ${text.length} / ${StudioPrompt.CHARACTERS} characters",fontSize=12.sp,
+    Text("$caption · ${text.length} / ${StudioPrompt.CHARACTERS} chars",fontSize=12.sp,lineHeight=16.sp,
         color=if(warning.isEmpty())MaterialTheme.colorScheme.onSurface else Color(0xffffbd86))
     if(warning.isNotEmpty())Text(warning,color=Color(0xffffbd86),fontSize=12.sp)
 }
 
-@Composable internal fun PromptInput(text:String,vm:StudioEngine,onText:(String)->Unit){
+@Composable internal fun PromptInput(text:String,vm:StudioEngine,extra:@Composable ()->Unit={},onText:(String)->Unit){
     val ctx=LocalContext.current
     var input by remember{mutableStateOf(TextFieldValue(text))}
     LaunchedEffect(text){if(input.text!=text)input=TextFieldValue(text,TextRange(text.length))}
@@ -71,15 +71,14 @@ internal object StudioTokens {
     var thinking by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     var power by remember{mutableFloatStateOf(1.2f)}
-    var more by remember{mutableStateOf(false)}
-    OutlinedTextField(input,{accept(it)},modifier=Modifier.fillMaxWidth(),minLines=6,maxLines=16,label={Text("Prompt")},isError=overflow)
+    var panel by remember{mutableStateOf("")}
+    OutlinedTextField(input,{accept(it)},modifier=Modifier.fillMaxWidth(),minLines=5,maxLines=16,label={Text("Prompt")},isError=overflow)
     if(overflow)Text(StudioPrompt.TOO_LONG,color=MaterialTheme.colorScheme.error)
     PromptMeter(input.text,vm)
-    PromptHistory(input.text,::appendText)
     var rewrite by remember(text){mutableStateOf<String?>(null)}
     var rewriteRange by remember{mutableStateOf(TextRange.Zero)}
-    Row(verticalAlignment=Alignment.CenterVertically){
-        TextButton(enabled=text.isNotBlank() && !thinking && !vm.busy,onClick={
+    Tools{
+        Tool(if(thinking)"Working…" else if(input.selection.collapsed)"AI rewrite" else "Rewrite selection",enabled=text.isNotBlank() && !thinking && !vm.busy){
             val original=input.text
             val r=input.selection.let{if(it.collapsed)TextRange(0,original.length) else it}
             rewrite=null
@@ -92,22 +91,13 @@ internal object StudioTokens {
                 catch(e:Exception){vm.notice=if(e is IllegalArgumentException)e.message else "Offline rewrite failed. Try a short selection."}
                 finally{thinking=false}
             }
-        }){Text(if(thinking)"Working…" else if(input.selection.collapsed)"AI rewrite" else "Rewrite selection")}
-        if(!input.selection.collapsed)TextButton(onClick={
+        }
+        if(!input.selection.collapsed)Tool("Move to front"){
             val r=input.selection
             val phrase=text.substring(r.min,r.max).trim()
             if(phrase.isNotEmpty())appendText(phrase+", "+text.removeRange(r.min,r.max).trimStart(' ',','))
-        }){Text("Move to front")}
-    }
-    rewrite?.let{candidate->
-        Text(candidate)
-        Row{
-            TextButton(onClick={appendText(text.replaceRange(rewriteRange.min,rewriteRange.max,candidate));rewrite=null}){Text("Use rewrite")}
-            TextButton(onClick={rewrite=null}){Text("Discard")}
         }
-    }
-    Row(verticalAlignment=Alignment.CenterVertically){
-        TextButton(enabled=text.isNotBlank() && !thinking && !vm.busy,onClick={
+        Tool("Suggest",enabled=text.isNotBlank() && !thinking && !vm.busy){
             val original=text
             thinking=true
             scope.launch{
@@ -115,42 +105,53 @@ internal object StudioTokens {
                     if(input.text==original)ideas=found
                 }catch(e:Exception){vm.notice="No offline suggestions available."}finally{thinking=false}
             }
-        }){Text(if(thinking)"Matching…" else "Offline AI suggestions")}
-        TextButton(onClick={more=!more}){Text(if(more)"Hide helper" else "Prompt helper")}
+        }
+        Tool("Helper",on=panel=="helper"){panel=if(panel=="helper")"" else "helper"}
+        Tool("History & favorites",on=panel=="history"){panel=if(panel=="history")"" else "history"}
+        extra()
     }
-    for(idea in ideas) OutlinedButton(onClick={appendText(text.trimEnd()+", "+idea)}){
-        Text("+ "+idea)
+    rewrite?.let{candidate->
+        Surface(color=Color(0xff16171a),shape=RoundedCornerShape(10.dp)){
+            Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text(candidate,fontSize=14.sp)
+                Tools{
+                    Tool("Use rewrite",on=true){appendText(text.replaceRange(rewriteRange.min,rewriteRange.max,candidate));rewrite=null}
+                    Tool("Discard"){rewrite=null}
+                }
+            }
+        }
     }
-    if(more){
+    if(ideas.isNotEmpty())Tools{for(idea in ideas)Tool("+ "+idea){appendText(text.trimEnd()+", "+idea)}}
+    if(panel=="history")PromptHistory(input.text){appendText(it);panel=""}
+    if(panel=="helper"){
         val selected=input.selection
         val start=selected.min;val end=selected.max
-        Text("Select words to weight them. Choices like {dawn|dusk} follow the seed. Braces with no | stay as written.",fontSize=13.sp)
+        Note("Select words to weight them. Choices like {dawn|dusk} follow the seed. Braces with no | stay as written.")
         Row(verticalAlignment=Alignment.CenterVertically){
-            Slider(power,{power=it},Modifier.weight(1f),valueRange=.1f..2f,steps=18)
+            Slider(power,{power=it},Modifier.weight(1f).height(34.dp).padding(end=10.dp),valueRange=.1f..2f,steps=18)
             val amount="%.1f".format(java.util.Locale.ROOT,power)
-            TextButton(enabled=start<end && end<=text.length,onClick={
+            Tool("Weight "+amount,enabled=start<end && end<=text.length){
                 val next=text.replaceRange(start,end,"("+text.substring(start,end)+":"+amount+")")
                 appendText(next)
-            }){ Text("Weight "+amount) }
+            }
         }
         vm.graph.nodes.filter{it.kind==StudioType.LORA && !it.bypassed}.forEach{n->
             val trigger=vm.options.getString("trigger-"+n.value("lora"),"").orEmpty()
-            if(trigger.isNotBlank() && !text.contains(trigger)) TextButton(onClick={appendText(listOf(text,trigger).filter{it.isNotBlank()}.joinToString(", "))}){Text("Append · "+trigger)}
+            if(trigger.isNotBlank() && !text.contains(trigger)) Tool("Append · "+trigger){appendText(listOf(text,trigger).filter{it.isNotBlank()}.joinToString(", "))}
         }
         val prefs=ctx.getSharedPreferences("studio-prompt-presets",0)
         val names=prefs.all.keys.sorted()
         if(names.isNotEmpty())StudioChoice("Append fragment","Select",names){name->
             appendText(listOf(text,prefs.getString(name,"").orEmpty()).filter{it.isNotBlank()}.joinToString(", "))
         }
-        var enabled by remember{mutableStateOf(listOf<String>())}
-        Text("Offline suggestions · tap to append",fontSize=13.sp)
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
+        Heading("Tap to append")
+        Tools{
             for(phrase in listOf("soft side lighting","natural texture","shallow depth of field","clean background","balanced composition"))
-                TextButton(onClick={appendText(listOf(text.trim(),phrase).filter{it.isNotEmpty()}.joinToString(", "))}){Text(phrase)}
+                Tool(phrase){appendText(listOf(text.trim(),phrase).filter{it.isNotEmpty()}.joinToString(", "))}
         }
     }
 }
-@Composable internal fun PhotoPicker(key:String,preview:Boolean=true,change:(String)->Unit){
+@Composable internal fun PhotoPicker(key:String,preview:Boolean=true,extra:@Composable ()->Unit={},change:(String)->Unit){
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
     var reading by remember{mutableStateOf(false)}
@@ -164,23 +165,25 @@ internal object StudioTokens {
         value=if(!preview)null else withContext(Dispatchers.IO){runCatching{ BitmapFactory.decodeFile(imageFile(c,key).path,BitmapFactory.Options().apply{inSampleSize=2}) }.getOrNull()}
     }
     image?.let{Image(it.asImageBitmap(),"Input photo",Modifier.fillMaxWidth().heightIn(max=220.dp))}
-    Button(enabled=!reading,onClick={open.launch(arrayOf("image/*"))}){Text(if(reading)"Reading…" else "Choose photo")}
-    Text(error.ifBlank{"A local copy up to 2048 px stays on this device."},fontSize=12.sp)
+    Tools{
+        Tool(if(reading)"Reading…" else "Choose photo",enabled=!reading,on=key.isBlank()){open.launch(arrayOf("image/*"))}
+        extra()
+    }
+    if(error.isNotBlank())Note(error,MaterialTheme.colorScheme.error) else Note("A local copy up to 2048 px stays on this device.")
 }
 
 @Composable internal fun PaintMask(vm:StudioEngine,raw:String,reference:android.graphics.Bitmap?=null,edit:(String)->Unit){
     val c=LocalContext.current
     val photo=vm.graph.nodes.firstOrNull{it.kind==StudioType.PHOTO}
     val b=reference?:remember(photo,vm.preview){photo?.let{runCatching{readPhoto(c,it)}.getOrNull()}?:vm.preview}
-    if(b==null){Text("Run the first pass or choose a Load Image photo before painting.");return}
+    if(b==null){Text("Run the first pass or choose a Load Image photo before painting.",fontSize=13.sp);return}
     var erase by remember{mutableStateOf(false)}
     var brush by remember{mutableFloatStateOf(700f)}
     var shape by remember{mutableStateOf("")}
     val redo=remember{mutableStateListOf<String>()}
-    Row{
-        for((id,label) in listOf("" to "Brush","R" to "Box","O" to "Oval")){
-            TextButton(onClick={shape=id},enabled=shape!=id){Text(label)}
-        }
+    Tools{
+        for((id,label) in listOf("" to "Brush","R" to "Box","O" to "Oval"))Tool(label,on=shape==id){shape=id}
+        Tool(if(erase)"Erasing" else "Eraser",on=erase){erase=!erase}
     }
     var points by remember{mutableStateOf("")}
     Box(Modifier.fillMaxWidth().heightIn(max=320.dp).aspectRatio(b.width.toFloat()/b.height).background(Color.Black)){
@@ -206,19 +209,10 @@ internal object StudioTokens {
             }
         })
     }
-    Row(verticalAlignment=Alignment.CenterVertically){
-        Text(if(erase)"Erase mask" else "Paint mask",Modifier.weight(1f))
-        TextButton(onClick={erase=!erase}){Text(if(erase)"Switch to brush" else "Use eraser")}
-    }
-    Row(verticalAlignment=Alignment.CenterVertically){
-        if(shape==""){
-            Text("%.1f%%".format(brush/100f))
-            Slider(brush,{brush=it},Modifier.weight(1f),valueRange=100f..2500f)
-        }
-    }
-    Row{
-        TextButton(enabled=raw.isNotEmpty(),onClick={redo.add(raw);edit(raw.substringBeforeLast(';',""))}){Text("Undo")}
-        TextButton(enabled=redo.isNotEmpty(),onClick={edit(redo.removeAt(redo.lastIndex))}){Text("Redo")}
-        TextButton(onClick={redo.clear();edit("")}){Text("Clear")}
+    if(shape=="")Level("Brush size","%.1f%%".format(brush/100f)){Slider(brush,{brush=it},it,valueRange=100f..2500f)}
+    Tools{
+        Tool("Undo",enabled=raw.isNotEmpty()){redo.add(raw);edit(raw.substringBeforeLast(';',""))}
+        Tool("Redo",enabled=redo.isNotEmpty()){edit(redo.removeAt(redo.lastIndex))}
+        Tool("Clear"){redo.clear();edit("")}
     }
 }

@@ -175,7 +175,7 @@ internal data class StudioField(val id:Int, val key:String, val x:Float, val y:F
 internal fun fieldOptions(k: String, vm: StudioEngine): List<String> = when(k) {
     "device" -> listOf("CPU","GPU test")
     "placement" -> listOf("Left","Right","Top","Bottom","Center","Custom")
-    "keepOriginal" -> listOf("off","on")
+    "keepOriginal","pick" -> listOf("off","on")
     "scale" -> listOf("1","1.5","2","3","4")
     "tile" -> listOf("512","768","1024")
     "filter" -> listOf("Neural","Real-ESRGAN","Smooth","Pixel")
