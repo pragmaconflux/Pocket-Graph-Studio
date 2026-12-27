@@ -1,0 +1,214 @@
+package com.abrah.nightmare
+
+import androidx.compose.foundation.layout.fillMaxSize
+import com.abrah.nightmare.ui.NightmareTheme
+import com.abrah.nightmare.ui.UltraFixDialog
+import com.abrah.nightmare.ui.UpscalePicker
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.abrah.nightmare.canvas.Result
+import com.abrah.nightmare.canvas.ResultGroup
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** ⭐ UltraFix (`UltraFix.kt`): Local Dream's numbers, the size rules, and the two surfaces. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w411dp-h891dp-xxhdpi")
+class UltraFixTest {
+
+    /** ⚠ Local Dream's `ultrafixDenoiseStrength`, exactly: (denoise − 0.5) / steps, clamped. */
+    @Test
+    fun theStrengthIsLocalDreams() {
+        assertEquals(0.35, UltraFix.strength(4, 10), 1e-9)
+        assertEquals(0.0, UltraFix.strength(0, 10), 1e-9)
+        assertEquals(0.95, UltraFix.strength(20, 10), 1e-9)
+        assertEquals(0.0, UltraFix.strength(3, 0), 1e-9)
+    }
+
+    @Test
+    fun sizesSnapToEightAndTilesFollowTheFamily() {
+        assertEquals(2048 to 1528, UltraFix.snap(2050, 1535))
+        assertEquals(512, UltraFix.tileFor(Family.SD15))
+        assertEquals(1024, UltraFix.tileFor(Family.SDXL))
+        assertNull(UltraFix.tileFor(Family.ZIMAGE))
+        assertNull(UltraFix.tileFor(Family.SD15_SWAP))
+    }
+
+    @get:org.junit.Rule
+    val fastIdle = FastIdle()
+
+    @get:org.junit.Rule
+    val rule = androidx.compose.ui.test.junit4.createComposeRule()
+
+    /**
+     * ⚠⚠ The WHOLE SCREEN, dialogs included: an `AlertDialog` is a window of its own, and the
+     * composable capture recorded a blank page for both of these — a golden that passed while
+     * showing nothing (2026-10-09).
+     */
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
+    /** ⭐ Hires fix ([SdSampler.HIRES]) is offered where UltraFix can run: SD 1.5 / SDXL, not inpaint, not Swap. */
+    @Test
+    fun hiresFixIsOnTheSd15AndSdxlSamplersOnly() {
+        fun has(t: String) = NODE_TYPES[t]!!.widgets.any { it.name == SdSampler.HIRES }
+        assertEquals(true, has("sd15.sample"))
+        assertEquals(true, has("sdxl.sample"))
+        for (t in listOf("sd15.inpaint", "sdxl.inpaint", "sd15swap.sample", "sdxlswap.sample", "anima.sample")) {
+            assertEquals(t, false, has(t))
+        }
+    }
+
+    /** ⭐ Enlarge ×2 ([SdSampler.ENLARGE]) is on every sampler Hires fix is not — one of the two, never both. */
+    @Test
+    fun everySamplerHasHiresFixOrEnlargeNeverBoth() {
+        for (t in NODE_TYPES.values.filterIsInstance<SdSampler>()) {
+            val names = t.widgets.map { it.name }
+            assertEquals(t.name, 1, names.count { it == SdSampler.HIRES || it == SdSampler.ENLARGE })
+        }
+        assertEquals(true, NODE_TYPES["sd15.inpaint"]!!.widgets.any { it.name == SdSampler.ENLARGE })
+    }
+
+    private fun shoot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+        rule.setContent {
+            NightmareTheme(darkTheme = true) {
+                androidx.compose.material3.Surface(androidx.compose.ui.Modifier.fillMaxSize()) { content() }
+            }
+        }
+        rule.waitForIdle()
+        com.github.takahirom.roborazzi.captureScreenRoboImage(goldenPath(this, name))
+    }
+
+    @Test
+    fun theDialog() = shoot("ultrafix-dialog") {
+        UltraFixDialog(UltraFix.Params(), onConfirm = {}, onDismiss = {})
+    }
+
+    /** ⭐ A 4096² picture: no scale fits, Use is dimmed — and UltraFix is still offered. */
+    @Test
+    fun theChooserOffersUltraFixOnAPictureTooBigToEnlarge() = shoot("upscale-picker-ultrafix") {
+        UpscalePicker(upscalers = emptyList(), onPick = { _, _ -> }, onInstall = {}, onDismiss = {}, width = 4096, height = 4096, onUltraFix = {})
+    }
+
+    private fun buttonRows() = testUpscaleButtonRows()
+
+    /**
+     * ⭐ GitHub #189: exactly the two buttons, each a split button (Use or the download, then a joined dropdown).
+     * Realistic runs Remacri (installed, chosen in Settings), Anime its built-in, not downloaded yet: its row offers the
+     * download. Each names its model.
+     */
+    @Test
+    fun theChooserShowsTheTwoButtons() = shoot("upscale-picker-buttons") {
+        UpscalePicker(
+            upscalers = buttonRows(),
+            onPick = { _, _ -> }, onInstall = {}, onDismiss = {}, width = 512, height = 512,
+            onChooseUpscaler = { _, _ -> },
+        )
+    }
+
+    /** ⭐ GitHub #195: the same chooser for a selection says how many pictures, and offers no UltraFix. */
+    @Test
+    fun theChooserForASelectionNamesTheCount() = shoot("upscale-picker-batch") {
+        UpscalePicker(
+            upscalers = buttonRows(),
+            onPick = { _, _ -> }, onInstall = {}, onDismiss = {},
+            onChooseUpscaler = { _, _ -> }, batchCount = 12,
+        )
+    }
+
+    /**
+     * ⭐ GitHub #189: the joined dropdown opens the models of THAT button and a pick writes the preference through
+     * [onChooseUpscaler] (the one Settings writes); the main part still upscales with the BUTTON's id.
+     */
+    @Test
+    fun theDropdownPicksAModelForItsButton() {
+        val picked = mutableListOf<Pair<UpscaleSlot, String>>()
+        val used = mutableListOf<Pair<String, Int>>()
+        rule.setContent {
+            NightmareTheme(darkTheme = true) {
+                UpscalePicker(
+                    upscalers = buttonRows(), onPick = { id, s -> used += id to s }, onInstall = {}, onDismiss = {},
+                    onChooseUpscaler = { slot, id -> picked += slot to id },
+                )
+            }
+        }
+        rule.waitForIdle()
+        // One dropdown per button: Anime (built-in, UltraSharp) and Realistic (built-in, Remacri, UltraSharp).
+        val parts = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("choose the model for", substring = true))
+        assertEquals(2, parts.fetchSemanticsNodes().size)
+        // The dropdown part is a 48dp touch target.
+        parts[0].assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        // The second dropdown belongs to the Realistic button: pick UltraSharp from it.
+        parts[1].performClick()
+        rule.waitForIdle()
+        rule.onNode(androidx.compose.ui.test.hasText("UltraSharp 4x", substring = true) and androidx.compose.ui.test.hasClickAction()).performClick()
+        assertEquals(listOf(UpscaleSlot.REALISTIC to "upscaler_ultrasharp"), picked)
+        // The main part of the Realistic button still uses the button id.
+        rule.onAllNodes(androidx.compose.ui.test.hasText("Use") and androidx.compose.ui.test.hasClickAction())[0].performClick()
+        assertEquals(listOf("upscaler_realistic" to com.abrah.nightmare.UpscaleNode.NATIVE_SCALE), used)
+    }
+
+    /**
+     * ⭐ GitHub #195: long-press selects, the new action opens the chooser for the SELECTION (in grid order) and Use
+     * hands those pictures, the button and the scale to [onUpscaleSelected]. While a batch runs, the notice says
+     * "n of m" and Cancel stops it.
+     */
+    @Test
+    fun upscaleSelectedAsksOnceAndHandsOverTheSelection() {
+        val items = (0 until 4).map { Result(id = "r$it", savedAt = 100L - it, seed = "$it", model = null, prompt = "p$it", width = 512, height = 512) }
+        val thumb = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+        val got = mutableListOf<Triple<List<String>, String, Int>>()
+        var cancelled = 0
+        var batch by androidx.compose.runtime.mutableStateOf<Pair<Int, Int>?>(null)
+        rule.setContent {
+            NightmareTheme(darkTheme = true) {
+                com.abrah.nightmare.ui.ResultsScreen(
+                    groups = items.map { ResultGroup(null, listOf(it)) }, results = items,
+                    thumbnailFor = { thumb }, onOpenFlow = {}, onView = { _, _ -> }, onDelete = {}, onDiskBytes = 0,
+                    selected = setOf("r2", "r0"),
+                    upscalers = buttonRows(),
+                    onUpscaleSelected = { picked, id, s -> got += Triple(picked.map { it.id }, id, s) },
+                    upscaling = batch?.let { "Remacri 4x" }, upscaleBatch = batch, onCancelUpscaleBatch = { cancelled++ },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("upscale the selected pictures").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Upscale 2 pictures").assertExists()
+        rule.onAllNodes(androidx.compose.ui.test.hasText("Use") and androidx.compose.ui.test.hasClickAction())[0].performClick()
+        // Grid order (r0 before r2), the Anime row is first and not installed, so the first Use is Realistic's.
+        assertEquals(listOf(Triple(listOf("r0", "r2"), "upscaler_realistic", com.abrah.nightmare.UpscaleNode.NATIVE_SCALE)), got)
+        batch = 3 to 12
+        rule.waitForIdle()
+        rule.onNodeWithText("Upscaling 3 of 12 with Remacri 4x", substring = true).assertExists()
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals(1, cancelled)
+    }
+}
+
+/** ⭐ The two upscale buttons as the app builds them ([HarnessViewModel.upscaleButtonRows]), Realistic on Remacri; shared by the dialog tests. */
+internal fun testUpscaleButtonRows(): List<com.abrah.nightmare.ui.UpscalerRow> {
+    val remacri = UpscalerCatalog.byId("upscaler_remacri")!!
+    val anime = UpscalerCatalog.byId("upscaler_anime")!!
+    // ⭐ What Settings' chooser offers behind each button ([com.abrah.nightmare.ui.upscalerChoiceOptions]): installed
+    // ones and the ones this phone has a build of.
+    val all = UpscalerCatalog.ALL.map { com.abrah.nightmare.ui.UpscalerRow(it, it.builds.first(), installed = it.id == remacri.id || it.id == "upscaler_realistic") }
+    return listOf(
+        com.abrah.nightmare.ui.UpscalerRow(anime, anime.builds.first(), installed = false, slot = UpscaleSlot.ANIME,
+            choices = com.abrah.nightmare.ui.upscalerChoiceOptions(UpscaleSlot.ANIME, all)),
+        com.abrah.nightmare.ui.UpscalerRow(remacri, remacri.builds.first(), installed = true, slot = UpscaleSlot.REALISTIC,
+            choices = com.abrah.nightmare.ui.upscalerChoiceOptions(UpscaleSlot.REALISTIC, all)),
+    )
+}

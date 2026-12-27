@@ -1,0 +1,11 @@
+Offline models in Pocket Graph Studio 0.5.4
+
+sr.onnx is the ONNX Model Zoo super-resolution-10 sub-pixel convolutional network.
+https://github.com/onnx/models/tree/main/validated/vision/super_resolution/sub_pixel_cnn_2016
+https://huggingface.co/onnxmodelzoo/super-resolution-10
+
+mini.onnx and vocab.txt are from sentence-transformers/all-MiniLM-L6-v2.
+https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
+The packaged graph is onnx/model_qint8_arm64.onnx.
+Studio uses it to rank optional phrases locally. vectors.bin contains embeddings for phrases.txt.
+See Apache-2.0.txt and the linked project documentation.

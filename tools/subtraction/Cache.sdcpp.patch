@@ -1,0 +1,45 @@
+--- a/src/conditioning/nm_cond_cache.hpp
++++ b/src/conditioning/nm_cond_cache.hpp
+@@ -59,6 +59,8 @@
+                         Compute&& compute,
+                         BytesOf&& bytes_of,
+                         Result* result = nullptr) {
++        // Respect a smaller budget on hits and bypasses too.
++        trim(cfg.max_bytes, cfg.max_entries);
+         if (!cfg.enabled || !cacheable) {
+             if (!cfg.enabled) {
+                 clear();
+@@ -77,14 +79,13 @@
+         Cond cond   = compute();
+         misses_++;
+         if (result) *result = Result::MISS;
+-        size_t size = bytes_of(cond) + key.size();
+-        if (size <= cfg.max_bytes && cfg.max_entries > 0) {
++        const size_t payload = bytes_of(cond);
++        if (cfg.max_entries && payload <= cfg.max_bytes && key.size() <= cfg.max_bytes - payload) {
++            const size_t size = payload + key.size();
++            // Free retired embeddings before allocating the cached copy.
++            trim(cfg.max_bytes - size, cfg.max_entries - 1);
+             lru_.push_front(Entry{key, cond, size});
+             bytes_ += size;
+-            while (!lru_.empty() && (bytes_ > cfg.max_bytes || lru_.size() > cfg.max_entries)) {
+-                bytes_ -= lru_.back().bytes;
+-                lru_.pop_back();
+-            }
+         }
+         return cond;
+     }
+@@ -99,6 +100,13 @@
+     uint64_t misses() const { return misses_; }
+ 
+ private:
++    void trim(size_t limit, size_t entries) {
++        while (!lru_.empty() && (bytes_ > limit || lru_.size() > entries)) {
++            bytes_ -= lru_.back().bytes;
++            lru_.pop_back();
++        }
++    }
++
+     struct Entry {
+         std::string key;
+         Cond cond;

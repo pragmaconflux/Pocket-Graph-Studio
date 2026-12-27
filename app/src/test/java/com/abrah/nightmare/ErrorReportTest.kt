@@ -1,0 +1,219 @@
+package com.abrah.nightmare
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * ⭐⭐⭐ **The error report a user shares** ([ErrorReport]) — that it carries the
+ * evidence, and that it never carries the prompt (the user's call, 2026-10-01).
+ *
+ * ⚠ The `Req Rcvd` line is the backend's real format (`main.cpp`'s request log).
+ */
+class ErrorReportTest {
+
+    /** ⭐ GitHub #88: byte-level BPE tokens ARE the prompt, so the list goes whether or not the prompt is known. */
+    @Test
+    fun theTokenListIsLeftOut() {
+        val bpe = """12.0ms [ DEBUG ] [dit] bpe_tokenizer.cpp:208 - googlesplit prompt "1girl, smile" to 89 tokens ["1", "Ġgirl", ",", "Ġsmile"]"""
+        for (known in listOf(emptyList(), listOf("1girl, smile"))) {
+            val out = ErrorReport.redact(bpe, known)
+            assertFalse(out, out.contains("girl"))
+            assertFalse(out, out.contains("smile"))
+            assertTrue(out, out.contains("to 89 tokens [***]"))
+            assertTrue(out, out.contains("bpe_tokenizer.cpp:208"))
+        }
+        val t5 = ErrorReport.redact("""t5_unigram_tokenizer.cpp:336 - split prompt "a red fox" to tokens ["▁a", "▁red", "▁fox"]""", emptyList())
+        assertFalse(t5, t5.contains("fox"))
+        val parse = ErrorReport.redact("""6103.4ms [ INFO ] [dit] conditioner.hpp:1742 - parse 'a red fox' to [['a red fox', 1], ]""", emptyList())
+        assertFalse(parse, parse.contains("fox"))
+        assertTrue(parse, parse.contains("conditioner.hpp:1742"))
+        // A prompt with a newline: its tail lands on its own line with the list after it.
+        val spill = ErrorReport.redact("""second line" to 12 tokens ["second", "Ġline"]""", emptyList())
+        assertFalse(spill, spill.contains("Ġline"))
+        // ⚠ The controls: an ordinary line naming a parse, or a token count, is left alone.
+        val other = "lora.hpp:980 - failed to parse 'x.safetensors'"
+        assertEquals(other, ErrorReport.redact(other, emptyList()))
+        val count = "llm.hpp:392 - llm: num_layers = 28, 512 tokens"
+        assertEquals(count, ErrorReport.redact(count, emptyList()))
+    }
+
+    @Before
+    fun clean() = BackendProcess.output.clear()
+
+    private val prompt = "一张充满生活电影感的成年男女双人插画，9:16竖构图，超清"
+    private val negative = "blurry, low quality, distorted"
+
+    private fun facts(tail: List<String>, exit: BackendProcess.Exit? = null) = ErrorReport.Facts(
+        message = "generate: generate failed http -1. The backend stopped",
+        nowMs = 10_000L,
+        version = "1.6.068 (168)",
+        device = "Xiaomi 25010PN30C",
+        android = "15 (API 35)",
+        chip = "SM8750 · HTP v79",
+        ramTotal = 16_000_000_000L,
+        ramAvailable = 9_000_000_000L,
+        storageFree = 50_000_000_000L,
+        model = "darkBeast [darkbeast] · ZIMAGE · dit",
+        modelFiles = listOf("dit.safetensors" to 6_000_000_000L),
+        backendRunning = false,
+        backendExit = exit,
+        backendTail = tail,
+        appLog = listOf("run  prompt  cached · ${prompt.take(14)}…"),
+        failure = ErrorReport.Failure(9_000L, "java.io.EOFException\n\tat okio.RealBufferedSource"),
+    )
+
+    @Test
+    fun theBackendsRequestLineLosesBothPrompts() {
+        val line = "Req Rcvd: P:$prompt NP:$negative S:8 CFG:1 Seed:1312268168 Size:768x1344"
+        val out = ErrorReport.redact(line, emptyList())
+        assertFalse(out, out.contains(prompt))
+        assertFalse(out, out.contains(negative))
+        assertTrue("the rest is evidence and stays: $out", out.contains("S:8 CFG:1 Seed:1312268168 Size:768x1344"))
+    }
+
+    /** ⚠ A prompt with a newline spills onto lines with no marker on them. */
+    @Test
+    fun aMultiLinePromptIsRemovedWhereverItSpills() {
+        val twoLines = "first line of a long prompt\nsecond line, also private"
+        val out = listOf("Req Rcvd: P:first line of a long prompt", "second line, also private NP: S:8")
+            .map { ErrorReport.redact(it, listOf(twoLines)) }
+        out.forEach { assertFalse(it, it.contains("private") || it.contains("long prompt")) }
+        assertTrue(out[1], out[1].contains("S:8"))
+    }
+
+    /** ⭐ The user, 2026-12-19: a run that did not fail has a full log, never an "error:" line. */
+    @Test
+    fun aRunThatDidNotFailHasNoErrorLine() {
+        val ok = ErrorReport.render(facts(emptyList()).copy(message = null), listOf(prompt))
+        assertTrue(ok, ok.startsWith("Nightmare full log\n"))
+        assertFalse(ok, ok.lines().any { it.startsWith("error:") })
+        val failed = ErrorReport.render(facts(emptyList()), listOf(prompt))
+        assertTrue(failed, failed.startsWith("Nightmare error report\n"))
+        assertTrue(failed, "error: generate: generate failed http -1" in failed)
+    }
+
+    /** ⭐ A log kept with a result by an older version, in any language, reads as the full log it is; a new one is untouched. */
+    @Test
+    fun anOlderKeptLogLosesItsErrorLine() {
+        val ok = ErrorReport.render(facts(listOf("error: a backend line stays")).copy(message = null), emptyList())
+        for (said in listOf("A report of this run (it did not fail)", "本次运行的报告（没有出错）")) {
+            val old = ErrorReport.render(facts(listOf("error: a backend line stays")).copy(message = said), emptyList())
+            assertEquals(ok, ErrorReport.asFullLog(old))
+        }
+        assertEquals(ok, ErrorReport.asFullLog(ok))
+    }
+
+    /** ⚠⚠ The run log CLIPS a prompt with `…`; an exact match would miss it. */
+    @Test
+    fun aClippedPromptInTheRunLogIsRemoved() {
+        val out = ErrorReport.redact("prompt  cached · ${prompt.take(14)}…  done", listOf(prompt))
+        assertFalse(out, out.contains(prompt.take(12)))
+        assertTrue(out, out.endsWith("done"))
+    }
+
+    @Test
+    fun theReportCarriesTheEvidenceAndNoPrompt() {
+        val text = ErrorReport.render(
+            facts(
+                tail = listOf(
+                    "exec: libstable_diffusion_core.so --type zimage",
+                    "Req Rcvd: P:$prompt NP:$negative S:8 CFG:1",
+                    "   900.0ms [ ERROR ] [dit] ggml.c:123  - GGML_ASSERT failed",
+                    "[exited 134]",
+                ),
+                exit = BackendProcess.Exit(134, 8_000L, byApp = false, pid = 1),
+            ),
+            listOf(prompt, negative),
+        )
+        assertFalse(text, text.contains(prompt.take(12)))
+        assertFalse(text, text.contains(negative))
+        assertTrue(text, text.contains("GGML_ASSERT failed"))
+        assertTrue(text, text.contains("java.io.EOFException"))
+        assertTrue(text, text.contains("SIGABRT"))
+        assertTrue(text, text.contains("dit.safetensors"))
+        assertTrue(text, text.contains("16.00 GB total"))
+    }
+
+    /** ⭐ Walkthrough 1.6.424, item 8: GitHub or Play, beside the version. */
+    @Test
+    fun theHeaderNamesTheBuild() {
+        assertTrue(ErrorReport.render(facts(emptyList()).copy(store = ErrorReport.storeName(play = false)), emptyList()).contains("app: 1.6.068 (168) · GitHub build\n"))
+        assertTrue(ErrorReport.render(facts(emptyList()).copy(store = ErrorReport.storeName(play = true)), emptyList()).contains("app: 1.6.068 (168) · Google Play build\n"))
+    }
+
+    /** ⭐ Item 7: a picture run says its mode, engine, memory and whether its decode was done again. */
+    @Test
+    fun aPictureRunSaysWhatItUsed() {
+        val part = RunFacts.Part(
+            "Krea 2", "NPU INT8", listOf("1024x1024", "8 steps", "seed 42"), modelId = "krea2", engine = "dit-engine-abi111-fuse173",
+            memory = listOf("streamed, 6.5 GiB at a time"), backend = true, dit = true,
+        )
+        val text = ErrorReport.render(facts(listOf("exec: x")).copy(run = RunFacts.Snapshot(listOf(part))), emptyList())
+        assertTrue(text, text.contains("Krea 2 [krea2] · NPU INT8 · 1024x1024 · 8 steps · seed 42"))
+        assertTrue(text, text.contains("engine: dit-engine-abi111-fuse173"))
+        assertTrue(text, text.contains("memory: streamed, 6.5 GiB at a time"))
+        assertTrue(text, text.contains("decode check: nothing to redo"))
+        assertTrue("the backend ran it, so its log is this run's", text.contains("exec: x"))
+        val again = ErrorReport.render(
+            facts(emptyList()).copy(run = RunFacts.Snapshot(listOf(part), decodeCheck = "krea2 1024x1024: static in 60 cells")), emptyList(),
+        )
+        assertTrue(again, again.contains("decode check: krea2 1024x1024: static in 60 cells"))
+    }
+
+    /** ⚠ A song's report named the last PICTURE model and carried that model's backend log, with nothing of the music engine's. */
+    @Test
+    fun aSongsReportCarriesTheMusicEngineAndNotThePictureModels() {
+        val song = RunFacts.Part("ACE-Music V1 Flash", "NPU", listOf("30 s", "15 steps"), engine = "flash-ci-1")
+        val text = ErrorReport.render(
+            facts(listOf("exec: libstable_diffusion_core.so --type krea2")).copy(
+                model = "ACE-Music V1 Flash",
+                run = RunFacts.Snapshot(listOf(song), engineLog = listOf("[ace_music.placement] lm -> HTP0 (Hexagon)", "we left the city before the dawn")),
+            ),
+            listOf("we left the city before the dawn\nthe windows open"),
+        )
+        assertTrue(text, text.contains("[ace_music.placement] lm -> HTP0 (Hexagon)"))
+        assertTrue(text, text.contains("backend: not used by this run"))
+        assertFalse(text, text.contains("--type krea2"))
+        assertFalse("no decode check on a song", text.contains("decode check"))
+        assertFalse("the lyrics stay on the phone", text.contains("left the city"))
+    }
+
+    // ---- the backend's exit, which is all an lmkd kill leaves ---------------
+
+    @Test
+    fun signalsAreNamed() {
+        assertTrue(BackendProcess.describeExit(137)!!.contains("memory"))
+        assertTrue(BackendProcess.describeExit(134)!!.contains("SIGABRT"))
+        assertTrue(BackendProcess.describeExit(139)!!.contains("SIGSEGV"))
+        assertTrue(BackendProcess.describeExit(132)!!.contains("CPU instruction"))
+        assertEquals("killed by signal 1", BackendProcess.describeExit(129))
+        assertNull(BackendProcess.describeExit(0))
+    }
+
+    /** ⚠ [BackendProcess.stop]'s own kill is not a crash and must not read as one. */
+    @Test
+    fun anExitTheAppAskedForExplainsNothing() {
+        assertNull(BackendProcess.exitMeaning(BackendProcess.Exit(137, 0L, byApp = true, pid = 1)))
+        assertTrue(BackendProcess.exitMeaning(BackendProcess.Exit(137, 0L, byApp = false, pid = 1))!!.contains("memory"))
+    }
+
+    /**
+     * ⚠⚠ The root cause is the newest LAUNCH's first error. The buffer spans
+     * launches, and an earlier launch's error used to be reported for this one.
+     */
+    @Test
+    fun anEarlierLaunchesErrorIsNotThisOnes() {
+        listOf(
+            "exec: first launch",
+            "   1.0ms [ ERROR ] [dit] a.cpp:1  - the old failure",
+            "[exited 1]",
+            "exec: second launch",
+            "   2.0ms [ ERROR ] [dit] b.cpp:2  - the new failure",
+        ).forEach { BackendProcess.output.addFirst(it) }
+        assertEquals("the new failure", BackendProcess.failureReason())
+    }
+}

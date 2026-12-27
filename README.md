@@ -1,0 +1,342 @@
+<p align="center"><img src="icon.png" width="120" alt="Pocket Graph Studio icon"></p>
+
+# Pocket Graph Studio
+
+**A ComfyUI-style node editor that makes images on your phone, with no internet connection.**
+
+You build a workflow by connecting nodes: models, prompts, a sampler, detail and upscale steps, then save. The phone's own Snapdragon NPU runs the [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) model. The app has no network permission, so prompts and pictures stay on the phone. There is no account, server or subscription.
+
+- **[Download](../../releases/latest)**: app, models and workflow
+- **[Test results and pictures](docs/TESTING.md#results)**: speed, heat and memory on a real phone
+- **[User guide](docs/GUIDE.md)**: how to use the app
+- **[Model files](docs/MODELS.md)**: what each file is and where it came from
+- **[What's new](#whats-new-in-0812)**: latest changes
+
+## Sample pictures
+
+You type a description, and the AI model draws it. **These were made on a Galaxy S26 Ultra**, with the same description and seed at three sizes. The time is how long the phone took.
+
+| 1024 × 1024 | 1280 × 1280 | 1408 × 1408 |
+| :---: | :---: | :---: |
+| <a href="docs/images/size-test/cat-1024.jpg"><img src="docs/images/size-test/cat-1024.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> | <a href="docs/images/size-test/cat-1280.jpg"><img src="docs/images/size-test/cat-1280.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> | <a href="docs/images/size-test/cat-1408.jpg"><img src="docs/images/size-test/cat-1408.jpg" width="260" alt="Orange tabby cat running down a wet brick alley"></a> |
+| 46 seconds | 73 seconds | 109 seconds |
+
+All three used seed 170593567, 4 steps and CFG 1.25. [See all six sizes, the full results, the prompt and the workflow](docs/TESTING.md#results).
+
+**What those settings mean:**
+
+- **Size**, such as 1024 × 1024: the picture's width and height in pixels.
+- **Seed**: the number that sets the random starting point. The same seed and settings let you repeat a picture. A new seed gives a different one.
+- **Steps**: how many passes the model makes to draw the picture. Fewer is faster.
+- **CFG**: how strongly the picture follows your description.
+
+## What it does
+
+- **Node editor for touch.** Drag, pinch, wire, group, lock, collapse and bypass. Nodes snap to a grid and to each other's sizes. Undo and redo, mouse and keyboard shortcuts.
+- **Workflow tabs.** Up to eight open at once, each with its own undo history.
+- **Four-step images.** The included speed LoRA cuts a render to four sampling steps.
+- **Structured prompts (experimental, but working).** [Advanced Prompt](#advanced-prompt-experimental-but-working) describes each person or object separately, plus the scene, light and camera.
+- **Image references.** Up to three active pictures can guide a render, each with strength, crop and mask.
+- **LoRAs.** Stack them, set strength, switch each one off. If a LoRA needs a trigger word, the app adds it to the prompt for you.
+- **Real detail, then size.** Face, hand and foot repair, High-res Refine, and Neural or Real-ESRGAN upscaling, up to about 9.4 megapixels (3072 × 3072).
+- **Editing.** Image to image, inpaint, outpaint, regional prompts, pose, background removal and replacement.
+- **Queue.** Batches, seed control, progress preview, a count of images still waiting, image titles and saved PNGs that reopen as a workflow.
+- **History.** See your past pictures, compare two, and reopen the workflow behind any of them.
+- **Ready to run.** A new tab opens with a complete 512 × 512 workflow and a Notes node that explains it.
+- **Import and export.** Studio JSON, PNGs saved by the app, and supported ComfyUI MOSS workflows. It does not run arbitrary ComfyUI custom nodes.
+
+## Tested phones
+
+All results here use the 4-step LoRA.
+
+| Phone | Chip | 4-step result |
+| --- | --- | --- |
+| **Galaxy S24+** (US, 12 GB) | Snapdragon 8 Gen 3 | Final images of 2304 × 3456 and 3072 × 3072, about 2 to 3½ minutes each to generate |
+| **Galaxy S26 Ultra** | Snapdragon 8 Elite Gen 5 | 46 seconds for 1024 × 1024. See the [sample pictures](#sample-pictures) |
+
+- **The phone gets hot.** The S24+ reached Android's Critical heat level in those runs, which used version 0.8.7. The app does not stop at a temperature limit, so take breaks and remove the case.
+- **The S26 Ultra gets hot too.** It also reached Critical heat, with the battery at up to 47.8 °C during back-to-back size tests.
+
+**Measure your own phone:** from 0.8.11, the app keeps a results table of times, memory, heat and settings for every run. [docs/TESTING.md](docs/TESTING.md) has the steps.
+
+**Will it run on mine?** You need Android 12 or newer and one of the two chips above. Other chips are not supported. 12 GB of RAM is the least it has been tested with.
+
+## Install
+
+The app and models are on the [release page](../../releases/latest).
+
+1. Download `Pocket-Graph-Studio-0.8.12.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
+2. On a PC, download the MOSS files into one folder. GitHub limits file size, so the two largest are in parts. Put `join-models.ps1` in that folder and run:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\join-models.ps1
+   ```
+
+   It joins the parts, checks every SHA-256 and makes a `MOSS-S24` folder with five files (9.5 GB).
+3. Copy the `MOSS-S24` folder to the phone's **Download** folder with a USB cable.
+4. Open the app and choose **Use MOSS-S24 in place**, then pick that folder.
+5. Tap **Queue Prompt** to try the workflow that is already open. Its seed is fixed, so it makes the same picture each time. For a different one, tap **KSampler** and choose **New seed every run**, then **Apply**.
+6. For larger pictures, choose **Menu → Workflow → Import JSON or PNG** and open `PocketGraph-Refine-3072.json`.
+
+macOS and Linux commands, and the original download links, are in [docs/MODELS.md](docs/MODELS.md).
+
+## Models used
+
+| File | What it is | Format | Size |
+| --- | --- | --- | ---: |
+| `dit.gguf` | MOSS-Image SFT diffusion model | GGUF, Q4_0 | 3.22 GB |
+| `llm.gguf` | Qwen3.5 9B text encoder (default) | GGUF, Q4_0 | 5.38 GB |
+| `vae.safetensors` | MOSS VAE | safetensors | 250 MB |
+| `tokenizer.json` | MOSS tokenizer | JSON | 20 MB |
+| `moss_sft_4step_rank_64_lora.safetensors` | Four-step speed LoRA, strength 1.0 | safetensors | 595 MB |
+| `Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf` | Optional alternate text encoder | GGUF, Q4_0 | 5.33 GB |
+| `Snapshot-Photo-v15.safetensors` | Optional phone-photo style LoRA, trigger `photo` | safetensors | 159 MB |
+| `MOSS-Image-NSFW-Uncensored-LoRA-ComfyUI.safetensors` | Optional **adult-content (18+)** LoRA, trigger `moss_xvstyle`. Not hosted here: [Hugging Face page](https://huggingface.co/axiomofmind/Moss-image-nsfw-uncensored-lora) | safetensors | 74 MB |
+
+The first five are the required pack. The other three are optional. All except the 18+ LoRA are on the [release page](../../releases/latest). All of them were published by their authors under Apache-2.0. [Sources, checksums and credits](docs/MODELS.md).
+
+### Why is Huihui in five parts?
+
+`Huihui-01.part` to `Huihui-05.part` are **one file cut into five pieces**: `Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf`. GitHub does not accept files over 2 GiB, and this one is 5.33 GB. Think of one film split across five discs.
+
+- **You need all five.** One part does nothing by itself. They are not five models or five quality levels.
+- **Nothing is lost.** Joined in order, they are byte for byte the same as the original file.
+
+**Is it required?** No. Huihui is an optional replacement for the standard text encoder, the part that reads your prompt. It has its refusal training removed. It does not write prompts for you, and its effect on pictures is experimental.
+
+**Use it in Pocket Graph Studio.** You do not need to join anything:
+
+1. Download all five parts from the [release page](../../releases/latest) to your phone. Allow about 11 GB of free space.
+2. Open the **Load Text Encoder** node and tap **Import 5 parts**.
+3. Select all five files together. The app checks each part and joins them for you.
+4. When the check finishes, make sure Huihui is selected, then tap **Apply**. To go back, choose the standard encoder in the same node.
+
+If the app says a part is missing, ended early or differs, download that part again, then select all five again.
+
+**Use it in another app**, such as PocketPal or LM Studio. Those need the single `.gguf`, not the parts. Download **i1-Q4_0** from [Hugging Face](https://huggingface.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF), or join the parts yourself in the folder that holds them.
+
+Windows Command Prompt:
+
+```bat
+copy /b Huihui-01.part+Huihui-02.part+Huihui-03.part+Huihui-04.part+Huihui-05.part Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf
+```
+
+macOS or Linux:
+
+```sh
+cat Huihui-0[1-5].part > Huihui-Qwen3.5-9B-abliterated.i1-Q4_0.gguf
+```
+
+The finished file should be exactly 5,325,940,384 bytes. Its SHA-256 is in [docs/MODELS.md](docs/MODELS.md).
+
+## The High-res Refine workflow
+
+[`workflows/PocketGraph-Refine-3072.json`](workflows/PocketGraph-Refine-3072.json) is the workflow for large pictures. It is separate from the 512 × 512 one that a new tab opens with, so [import it](#install) first. It draws a 1024 image, repairs faces, hands and feet, redraws the picture in tiles at 1536 to add detail, then enlarges it to 3072.
+
+```mermaid
+flowchart LR
+  M[Load Diffusion Model] --> L[Load LoRA<br/>4-step]
+  C[Load Text Encoder] --> P[Advanced Prompt]
+  C --> N[Negative prompt]
+  R[3 Image References<br/>optional] --> P
+  L --> K[KSampler<br/>4 steps, CFG 1.25]
+  P --> K
+  N --> K
+  S[Empty Latent<br/>1024 × 1024] --> K
+  K --> D[VAE Decode]
+  V[Load VAE] --> D
+  D --> F[Face / Hand / Foot<br/>Detail]
+  F --> H[High-res Refine<br/>1.5×, denoise 0.28]
+  H --> U[Upscale Image<br/>Neural 2×]
+  U --> O[Save Image<br/>3072 × 3072]
+```
+
+- **Refine** uses scale 1.5, denoise 0.28, tile 768 and the Neural filter. Raise denoise toward 0.35 for more new detail, or lower it if things change too much.
+- **It is slow.** Refine redraws nine tiles. Find a picture you like first: long-press Refine and choose **Bypass**, then fix the seed and turn it back on.
+- **Keep Original** is on for Refine, so you also get the 1024 picture to compare. Turn it off to save only the final image.
+- **Start from 1024 × 1024 or smaller.** 1.5× then 2× from a larger size goes over the app's limit. For a wide picture, 1280 × 704 gives 3840 × 2112.
+- If memory runs low, set tile to 512.
+
+## Advanced Prompt (experimental, but working)
+
+Advanced Prompt is the newest way to write the **positive prompt**. Instead of one long paragraph, you fill in small fields and the node writes the prompt for you. It works today, but it is still being tuned, so fields and results may change between versions. The plain **CLIP Text Encode** node is still there if you prefer one text box.
+
+**How it works**
+
+1. **Subjects tab.** Add a subject for each person or object, up to 16. Each has its own Basics, Appearance, Hair and Clothing fields. Fill in only what matters.
+2. **Scene tab.** Say what is happening, and refer to subjects by number: `Subject 1 hands a cup to Subject 2`. There are also fields for setting, lighting, camera, mood and image quality.
+3. **Images tab.** Use up to three reference pictures and choose what each one is for, such as only the face or only the clothing of Subject 1.
+4. **Preview tab.** Read the exact prompt that will be sent to the model.
+
+Connect the node to **positive** on the KSampler. Things you do *not* want still go in a separate negative prompt.
+
+**Example.** These fields:
+
+| Field | Text | Weight |
+| --- | --- | ---: |
+| Subject 1, Age | adult | 1.0 |
+| Subject 1, Hair color | silver | 1.0 |
+| Subject 1, Upper body | yellow raincoat | 1.3 |
+| Scene and action | Subject 1 waits at a tram stop in the rain | 1.0 |
+| Lighting | soft evening light | 1.0 |
+
+become this prompt:
+
+```text
+Subject 1 — age – adult, hair color – silver, upper body – (yellow raincoat:1.3)
+Subject 1 waits at a tram stop in the rain
+soft evening light
+```
+
+### Leaving a field blank
+
+A blank field is skipped completely. Neither its name nor any text goes into the prompt. For example, leave **Headwear** blank and the prompt says nothing about headwear. Leave every field blank and that subject gets no description.
+
+Blank means "not mentioned", not "none". The model can still add a hat by itself. To keep hats out, put `hat, headwear` in the negative prompt and set CFG above 1.
+
+### Height and body shape
+
+These are in **Appearance**, next to Body type. Type plain words.
+
+| Field | Examples |
+| --- | --- |
+| Height | tall, 5 ft 4 in, a head shorter than Subject 2 |
+| Breast size | small, medium, large |
+| Butt size | small, round, wide |
+
+- **Height shows best next to something**, such as a second person or a doorway. Alone in the frame, a subject has nothing to be measured against.
+- **Keep Body type in agreement.** "Very slim" and "large" in different fields can pull the picture both ways.
+
+### Animals, creatures and humanoids
+
+A subject does not have to be a person. The field names are written for people, but you can type anything in them. Three tips:
+
+- **Use Race for what it is**, such as `orange tabby cat` or `silver robot`. The app has no separate species field.
+- **Leave out what does not fit.** An animal usually needs no Hair or Clothing. Put fur, scales or metal in **Skin**.
+- **Say it again in Scene and action**, such as `Subject 1, an orange tabby cat, is running`. This helps make clear what Subject 1 is.
+
+**Animal**, based on the cat in the [sample pictures](#sample-pictures):
+
+| Field | What to type |
+| --- | --- |
+| Race | orange tabby cat, a real domestic cat |
+| Facial features | green eyes, white whiskers, pink nose |
+| Body type | lean, four legs, one long striped tail |
+| Skin | short orange striped fur |
+| Hands, Feet, Hair, Clothing | Leave blank |
+| Scene and action | Subject 1, an orange tabby cat, is running toward the camera on all four paws |
+
+**Non-human creature**, such as a dragon:
+
+| Field | What to type |
+| --- | --- |
+| Race | green dragon |
+| Facial features | long snout, amber eyes, two curved horns |
+| Body type | large, four legs, two wings, long tail |
+| Skin | overlapping green scales |
+| Hands, Feet, Hair, Clothing | Leave blank |
+| Scene and action | Subject 1, a green dragon, is resting on a rocky cliff with its wings folded |
+
+**Humanoid**, such as a robot, elf or cat person:
+
+| Field | What to type |
+| --- | --- |
+| Race | humanoid robot |
+| Facial features | smooth face plate, glowing blue eyes |
+| Body type | tall and slim, two arms, two legs, standing upright |
+| Skin | brushed silver metal panels |
+| Hands | metal hands with five fingers |
+| Hair | Leave blank for a robot, or fill it in for an elf |
+| Upper body | long brown coat |
+| Scene and action | Subject 1, a humanoid robot, is walking through a busy market |
+
+The dragon and robot are starting points and have not been tested on a phone.
+
+**Matching negatives.** For an animal, try `person, human hands, clothes, extra legs, two tails`. For a humanoid, leave out words such as `person` and `clothes`, because they can work against what you want.
+
+**Bypass Face / Hand / Foot Detail for animals and creatures.** That node looks for human features and can mistake a paw or snout for one.
+
+### Controls
+
+- **Weight** makes a field count more or less, from 0.1 to 2.0. Small changes such as 1.2 are a good start.
+- **On/off switches** turn off a field, a section or a whole subject without deleting its text.
+- **+ Attach image** adds an Image Reference node, connects it and opens the photo picker. The node is named after its section, such as Headwear reference. Sections that only take words, such as lighting and mood, do not have this button.
+- **Duplicate** copies a subject, and **Character presets** save one to use again.
+- **Expand subject descriptions** repeats a subject's details wherever the scene mentions it. Try it if details land on the wrong person.
+- **Offline scene rewrite** suggests a new wording for the scene. You choose whether to use it.
+
+**Limits.** With several subjects, the model can still mix up details between them. A prompt can hold 65,536 characters, but the model reads at most 8,192 tokens, and very long prompts are slower and use more memory.
+
+## Examples
+
+These two show a negative prompt at work. Same prompt, same seed 901, 512 × 512, four steps, CFG 1.25, made on a PC with the same model files.
+
+| No negative prompt | Negative: `red flowers, roses, red petals` |
+| :---: | :---: |
+| ![Flowers without a negative prompt](docs/images/flowers.jpg) | ![Flowers with a negative prompt](docs/images/flowers-negative.jpg) |
+
+> A still life photograph of a bouquet of flowers in a blue ceramic vase on a wooden table next to a sunlit window, natural colors, detailed petals, soft shadows.
+
+| Example | Prompt |
+| :---: | :---: |
+| <img src="docs/images/lantern-fox-1024.jpg" width="300" alt="Fox with scarf and lantern"> | A detailed wildlife photograph of a red fox wearing a teal knitted scarf sitting beside a small brass lantern in a snow-covered pine forest at dawn, delicate fur, golden rim light, soft shadows, visible texture in the snow.<br><br>1024 × 1024, seed 42, 4 steps, CFG 1.25, PC |
+| <img src="docs/images/cabin.jpg" width="300" alt="Red cabin in snow"> | A photograph of a small red wooden cabin with a green front door among snow-covered pine trees in bright winter sunshine, a blue sky with wispy white clouds, visible texture in the snow, natural colors.<br><br>512 × 512, seed 137, 4 steps, CFG 1.25, PC |
+
+## Nodes
+
+| Group | Nodes |
+| --- | --- |
+| Loaders | Load Diffusion Model, Load Text Encoder, Load VAE, Load LoRA, Load Image, Load Upscale Model |
+| Prompts | Advanced Prompt, CLIP Text Encode, MOSS Layout Prompt, Negative Subtract, Regional Prompt, Subject, Environment, Lighting, Camera |
+| Sampling | Empty Latent Image, KSampler (up to eight chained), VAE Decode |
+| Reference and pose | Image Reference, Reference Strength, OpenPose Body, Apply ControlNet (SD 1.5) |
+| Editing | Image to Image, Inpaint, Outpaint, Remove Background, Replace Background |
+| Detail and size | Face / Hand / Foot Detail, High-res Refine, Upscale Image, Sharpen Detail |
+| Output and wiring | Preview Image, Save Image, Reroute |
+| Notes | Notes |
+
+What each one does, and the settings to try first, is in the [user guide](docs/GUIDE.md).
+
+## What's new in 0.8.12
+
+- **New default workflow:** 512 × 512, with prompts filled in and a Notes node that explains each step. Face / Hand / Foot Detail is included but off.
+- **History** button beside Queue Prompt, showing the pictures themselves.
+- **On/off switches** for each Advanced Prompt section and field.
+- **+ Attach image** adds, connects and names an Image Reference in one tap.
+- **Queue count**, such as 4/5, while several images are waiting.
+- **Smaller popups** for typing a single value.
+
+## What's new in 0.8.11
+
+- **Results table.** Every run records its sizes, settings, times, memory and heat. [How to use and export it](docs/TESTING.md).
+
+## What's new in 0.8.10
+
+- **Clearer help on Face / Hand / Foot Detail:** it is for people, not animals.
+
+## What's new in 0.8.9
+
+- **Popup buttons stay on screen.** Delete is on the left, Cancel and Apply on the right, always in the last row.
+- **Tabs** for open workflows.
+- **Image titles**, before a run or afterwards.
+- **Smaller popups** for single settings, and a tidier queue section.
+- **New workflow** with High-res Refine already connected.
+
+## Build it yourself
+
+Windows, JDK 21, Android SDK platform 35 and build tools 34.0.0.
+
+```powershell
+.\tools\build-pocket.ps1 -Offline
+python tools\check_all.py --quick
+```
+
+The native engine, Qualcomm libraries and detector models are **not in the source tree**, because they have their own licences. A clean clone therefore does not build by itself. The matching files are all inside the release APK, which is a ZIP: copy its `lib/arm64-v8a` files to `app/src/main/jniLibs/arm64-v8a` and any missing files under `assets` to `app/src/main/assets`. Those files match the ones used for this release, but the route has not been tried on a second PC. You also need your own signing key, and an APK signed with a different key cannot update the released one.
+
+`backend/`, `backend-patches/`, `engines/`, `guide/` and `docs/BUILDING.md` come from the original project and describe Nightmare Mobile. Studio's own engine changes are in `tools/shared/`.
+
+## Credits and licence
+
+Pocket Graph Studio is a modified version of **[Nightmare Mobile](https://github.com/AbrahamPaulJ/nightmare-mobile/tree/8d02947f57363411141b45df4e123d5a6f1cd819)** by Abraham Paul Jaison, which builds on [Local Dream](https://github.com/xororz/local-dream) by xororz. It is not affiliated with or endorsed by either project, ComfyUI, OpenMOSS, Samsung or Qualcomm.
+
+The code is under [CC BY-NC 4.0](LICENSE): credit the authors, and no commercial use. The app includes third-party libraries and models under their own terms, listed in [NOTICE](NOTICE). The model files keep their own licences.

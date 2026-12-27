@@ -1,0 +1,2033 @@
+{
+ "lora": {
+  "final_linear_video": [
+   3072,
+   128
+  ],
+  "layers.0.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.0.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.0.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.0.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.0.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.0.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.1.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.1.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.1.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.1.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.1.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.1.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.10.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.10.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.10.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.10.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.10.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.10.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.11.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.11.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.11.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.11.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.11.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.11.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.12.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.12.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.12.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.12.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.12.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.12.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.13.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.13.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.13.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.13.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.13.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.13.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.14.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.14.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.14.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.14.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.14.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.14.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.15.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.15.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.15.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.15.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.15.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.15.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.16.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.16.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.16.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.16.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.16.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.16.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.17.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.17.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.17.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.17.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.17.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.17.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.18.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.18.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.18.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.18.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.18.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.18.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.19.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.19.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.19.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.19.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.19.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.19.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.2.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.2.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.2.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.2.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.2.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.2.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.20.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.20.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.20.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.20.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.20.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.20.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.21.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.21.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.21.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.21.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.21.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.21.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.22.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.22.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.22.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.22.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.22.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.22.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.23.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.23.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.23.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.23.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.23.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.23.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.24.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.24.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.24.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.24.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.24.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.24.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.25.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.25.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.25.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.25.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.25.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.25.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.26.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.26.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.26.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.26.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.26.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.26.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.27.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.27.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.27.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.27.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.27.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.27.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.28.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.28.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.28.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.28.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.28.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.28.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.29.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.29.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.29.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.29.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.29.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.29.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.3.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.3.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.3.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.3.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.3.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.3.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.30.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.30.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.30.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.30.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.30.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.30.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.31.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.31.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.31.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.31.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.31.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.31.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.32.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.32.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.32.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.32.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.32.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.32.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.33.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.33.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.33.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.33.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.33.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.33.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.34.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.34.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.34.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.34.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.34.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.34.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.35.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.35.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.35.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.35.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.35.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.35.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.36.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.36.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.36.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.36.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.36.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.36.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.37.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.37.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.37.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.37.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.37.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.37.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.38.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.38.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.38.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.38.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.38.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.38.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.39.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.39.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.39.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.39.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.39.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.39.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.4.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.4.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.4.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.4.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.4.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.4.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.40.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.40.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.40.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.40.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.40.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.40.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.41.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.41.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.41.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.41.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.41.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.41.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.5.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.5.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.5.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.5.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.5.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.5.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.6.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.6.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.6.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.6.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.6.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.6.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.7.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.7.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.7.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.7.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.7.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.7.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.8.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.8.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.8.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.8.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.8.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.8.proj.v": [
+   3072,
+   3072
+  ],
+  "layers.9.proj.ffn_down": [
+   8192,
+   3072
+  ],
+  "layers.9.proj.ffn_up_gate": [
+   3072,
+   16384
+  ],
+  "layers.9.proj.k": [
+   3072,
+   3072
+  ],
+  "layers.9.proj.o": [
+   3072,
+   3072
+  ],
+  "layers.9.proj.q": [
+   3072,
+   3072
+  ],
+  "layers.9.proj.v": [
+   3072,
+   3072
+  ],
+  "shared_block_modulation": [
+   3072,
+   18432
+  ],
+  "text_embedder.blocks.0.ffn_down": [
+   8192,
+   3072
+  ],
+  "text_embedder.blocks.0.ffn_gate": [
+   3072,
+   8192
+  ],
+  "text_embedder.blocks.0.ffn_up": [
+   3072,
+   8192
+  ],
+  "text_embedder.blocks.0.proj": [
+   3072,
+   3072
+  ],
+  "text_embedder.blocks.0.qkv": [
+   3072,
+   9216
+  ],
+  "text_embedder.blocks.1.ffn_down": [
+   8192,
+   3072
+  ],
+  "text_embedder.blocks.1.ffn_gate": [
+   3072,
+   8192
+  ],
+  "text_embedder.blocks.1.ffn_up": [
+   3072,
+   8192
+  ],
+  "text_embedder.blocks.1.proj": [
+   3072,
+   3072
+  ],
+  "text_embedder.blocks.1.qkv": [
+   3072,
+   9216
+  ],
+  "text_embedder.proj": [
+   4096,
+   3072
+  ],
+  "time_embedding.0": [
+   256,
+   3072
+  ],
+  "time_embedding.2": [
+   3072,
+   3072
+  ],
+  "video_embedder": [
+   128,
+   3072
+  ],
+  "video_head_modulation": [
+   3072,
+   6144
+  ]
+ },
+ "vae": {
+  "bn.num_batches_tracked": [],
+  "bn.running_mean": [
+   128
+  ],
+  "bn.running_var": [
+   128
+  ],
+  "decoder.conv_in.bias": [
+   384
+  ],
+  "decoder.conv_in.weight": [
+   384,
+   32,
+   3,
+   3
+  ],
+  "decoder.conv_norm_out.bias": [
+   96
+  ],
+  "decoder.conv_norm_out.weight": [
+   96
+  ],
+  "decoder.conv_out.bias": [
+   3
+  ],
+  "decoder.conv_out.weight": [
+   3,
+   96,
+   3,
+   3
+  ],
+  "decoder.mid_block.attentions.0.group_norm.bias": [
+   384
+  ],
+  "decoder.mid_block.attentions.0.group_norm.weight": [
+   384
+  ],
+  "decoder.mid_block.attentions.0.to_k.bias": [
+   384
+  ],
+  "decoder.mid_block.attentions.0.to_k.weight": [
+   384,
+   384
+  ],
+  "decoder.mid_block.attentions.0.to_out.0.bias": [
+   384
+  ],
+  "decoder.mid_block.attentions.0.to_out.0.weight": [
+   384,
+   384
+  ],
+  "decoder.mid_block.attentions.0.to_q.bias": [
+   384
+  ],
+  "decoder.mid_block.attentions.0.to_q.weight": [
+   384,
+   384
+  ],
+  "decoder.mid_block.attentions.0.to_v.bias": [
+   384
+  ],
+  "decoder.mid_block.attentions.0.to_v.weight": [
+   384,
+   384
+  ],
+  "decoder.mid_block.resnets.0.conv1.bias": [
+   384
+  ],
+  "decoder.mid_block.resnets.0.conv1.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.mid_block.resnets.0.conv2.bias": [
+   384
+  ],
+  "decoder.mid_block.resnets.0.conv2.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.mid_block.resnets.0.norm1.bias": [
+   384
+  ],
+  "decoder.mid_block.resnets.0.norm1.weight": [
+   384
+  ],
+  "decoder.mid_block.resnets.0.norm2.bias": [
+   384
+  ],
+  "decoder.mid_block.resnets.0.norm2.weight": [
+   384
+  ],
+  "decoder.mid_block.resnets.1.conv1.bias": [
+   384
+  ],
+  "decoder.mid_block.resnets.1.conv1.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.mid_block.resnets.1.conv2.bias": [
+   384
+  ],
+  "decoder.mid_block.resnets.1.conv2.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.mid_block.resnets.1.norm1.bias": [
+   384
+  ],
+  "decoder.mid_block.resnets.1.norm1.weight": [
+   384
+  ],
+  "decoder.mid_block.resnets.1.norm2.bias": [
+   384
+  ],
+  "decoder.mid_block.resnets.1.norm2.weight": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.0.conv1.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.0.conv1.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.0.resnets.0.conv2.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.0.conv2.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.0.resnets.0.norm1.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.0.norm1.weight": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.0.norm2.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.0.norm2.weight": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.1.conv1.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.1.conv1.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.0.resnets.1.conv2.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.1.conv2.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.0.resnets.1.norm1.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.1.norm1.weight": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.1.norm2.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.1.norm2.weight": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.2.conv1.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.2.conv1.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.0.resnets.2.conv2.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.2.conv2.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.0.resnets.2.norm1.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.2.norm1.weight": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.2.norm2.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.resnets.2.norm2.weight": [
+   384
+  ],
+  "decoder.up_blocks.0.upsamplers.0.conv.bias": [
+   384
+  ],
+  "decoder.up_blocks.0.upsamplers.0.conv.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.1.resnets.0.conv1.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.0.conv1.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.1.resnets.0.conv2.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.0.conv2.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.1.resnets.0.norm1.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.0.norm1.weight": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.0.norm2.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.0.norm2.weight": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.1.conv1.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.1.conv1.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.1.resnets.1.conv2.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.1.conv2.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.1.resnets.1.norm1.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.1.norm1.weight": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.1.norm2.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.1.norm2.weight": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.2.conv1.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.2.conv1.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.1.resnets.2.conv2.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.2.conv2.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.1.resnets.2.norm1.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.2.norm1.weight": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.2.norm2.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.resnets.2.norm2.weight": [
+   384
+  ],
+  "decoder.up_blocks.1.upsamplers.0.conv.bias": [
+   384
+  ],
+  "decoder.up_blocks.1.upsamplers.0.conv.weight": [
+   384,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.2.resnets.0.conv1.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.0.conv1.weight": [
+   192,
+   384,
+   3,
+   3
+  ],
+  "decoder.up_blocks.2.resnets.0.conv2.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.0.conv2.weight": [
+   192,
+   192,
+   3,
+   3
+  ],
+  "decoder.up_blocks.2.resnets.0.conv_shortcut.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.0.conv_shortcut.weight": [
+   192,
+   384,
+   1,
+   1
+  ],
+  "decoder.up_blocks.2.resnets.0.norm1.bias": [
+   384
+  ],
+  "decoder.up_blocks.2.resnets.0.norm1.weight": [
+   384
+  ],
+  "decoder.up_blocks.2.resnets.0.norm2.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.0.norm2.weight": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.1.conv1.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.1.conv1.weight": [
+   192,
+   192,
+   3,
+   3
+  ],
+  "decoder.up_blocks.2.resnets.1.conv2.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.1.conv2.weight": [
+   192,
+   192,
+   3,
+   3
+  ],
+  "decoder.up_blocks.2.resnets.1.norm1.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.1.norm1.weight": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.1.norm2.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.1.norm2.weight": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.2.conv1.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.2.conv1.weight": [
+   192,
+   192,
+   3,
+   3
+  ],
+  "decoder.up_blocks.2.resnets.2.conv2.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.2.conv2.weight": [
+   192,
+   192,
+   3,
+   3
+  ],
+  "decoder.up_blocks.2.resnets.2.norm1.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.2.norm1.weight": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.2.norm2.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.resnets.2.norm2.weight": [
+   192
+  ],
+  "decoder.up_blocks.2.upsamplers.0.conv.bias": [
+   192
+  ],
+  "decoder.up_blocks.2.upsamplers.0.conv.weight": [
+   192,
+   192,
+   3,
+   3
+  ],
+  "decoder.up_blocks.3.resnets.0.conv1.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.0.conv1.weight": [
+   96,
+   192,
+   3,
+   3
+  ],
+  "decoder.up_blocks.3.resnets.0.conv2.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.0.conv2.weight": [
+   96,
+   96,
+   3,
+   3
+  ],
+  "decoder.up_blocks.3.resnets.0.conv_shortcut.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.0.conv_shortcut.weight": [
+   96,
+   192,
+   1,
+   1
+  ],
+  "decoder.up_blocks.3.resnets.0.norm1.bias": [
+   192
+  ],
+  "decoder.up_blocks.3.resnets.0.norm1.weight": [
+   192
+  ],
+  "decoder.up_blocks.3.resnets.0.norm2.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.0.norm2.weight": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.1.conv1.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.1.conv1.weight": [
+   96,
+   96,
+   3,
+   3
+  ],
+  "decoder.up_blocks.3.resnets.1.conv2.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.1.conv2.weight": [
+   96,
+   96,
+   3,
+   3
+  ],
+  "decoder.up_blocks.3.resnets.1.norm1.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.1.norm1.weight": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.1.norm2.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.1.norm2.weight": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.2.conv1.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.2.conv1.weight": [
+   96,
+   96,
+   3,
+   3
+  ],
+  "decoder.up_blocks.3.resnets.2.conv2.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.2.conv2.weight": [
+   96,
+   96,
+   3,
+   3
+  ],
+  "decoder.up_blocks.3.resnets.2.norm1.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.2.norm1.weight": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.2.norm2.bias": [
+   96
+  ],
+  "decoder.up_blocks.3.resnets.2.norm2.weight": [
+   96
+  ],
+  "encoder.conv_in.bias": [
+   128
+  ],
+  "encoder.conv_in.weight": [
+   128,
+   3,
+   3,
+   3
+  ],
+  "encoder.conv_norm_out.bias": [
+   512
+  ],
+  "encoder.conv_norm_out.weight": [
+   512
+  ],
+  "encoder.conv_out.bias": [
+   64
+  ],
+  "encoder.conv_out.weight": [
+   64,
+   512,
+   3,
+   3
+  ],
+  "encoder.down_blocks.0.downsamplers.0.conv.bias": [
+   128
+  ],
+  "encoder.down_blocks.0.downsamplers.0.conv.weight": [
+   128,
+   128,
+   3,
+   3
+  ],
+  "encoder.down_blocks.0.resnets.0.conv1.bias": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.0.conv1.weight": [
+   128,
+   128,
+   3,
+   3
+  ],
+  "encoder.down_blocks.0.resnets.0.conv2.bias": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.0.conv2.weight": [
+   128,
+   128,
+   3,
+   3
+  ],
+  "encoder.down_blocks.0.resnets.0.norm1.bias": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.0.norm1.weight": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.0.norm2.bias": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.0.norm2.weight": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.1.conv1.bias": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.1.conv1.weight": [
+   128,
+   128,
+   3,
+   3
+  ],
+  "encoder.down_blocks.0.resnets.1.conv2.bias": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.1.conv2.weight": [
+   128,
+   128,
+   3,
+   3
+  ],
+  "encoder.down_blocks.0.resnets.1.norm1.bias": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.1.norm1.weight": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.1.norm2.bias": [
+   128
+  ],
+  "encoder.down_blocks.0.resnets.1.norm2.weight": [
+   128
+  ],
+  "encoder.down_blocks.1.downsamplers.0.conv.bias": [
+   256
+  ],
+  "encoder.down_blocks.1.downsamplers.0.conv.weight": [
+   256,
+   256,
+   3,
+   3
+  ],
+  "encoder.down_blocks.1.resnets.0.conv1.bias": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.0.conv1.weight": [
+   256,
+   128,
+   3,
+   3
+  ],
+  "encoder.down_blocks.1.resnets.0.conv2.bias": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.0.conv2.weight": [
+   256,
+   256,
+   3,
+   3
+  ],
+  "encoder.down_blocks.1.resnets.0.conv_shortcut.bias": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.0.conv_shortcut.weight": [
+   256,
+   128,
+   1,
+   1
+  ],
+  "encoder.down_blocks.1.resnets.0.norm1.bias": [
+   128
+  ],
+  "encoder.down_blocks.1.resnets.0.norm1.weight": [
+   128
+  ],
+  "encoder.down_blocks.1.resnets.0.norm2.bias": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.0.norm2.weight": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.1.conv1.bias": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.1.conv1.weight": [
+   256,
+   256,
+   3,
+   3
+  ],
+  "encoder.down_blocks.1.resnets.1.conv2.bias": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.1.conv2.weight": [
+   256,
+   256,
+   3,
+   3
+  ],
+  "encoder.down_blocks.1.resnets.1.norm1.bias": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.1.norm1.weight": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.1.norm2.bias": [
+   256
+  ],
+  "encoder.down_blocks.1.resnets.1.norm2.weight": [
+   256
+  ],
+  "encoder.down_blocks.2.downsamplers.0.conv.bias": [
+   512
+  ],
+  "encoder.down_blocks.2.downsamplers.0.conv.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.down_blocks.2.resnets.0.conv1.bias": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.0.conv1.weight": [
+   512,
+   256,
+   3,
+   3
+  ],
+  "encoder.down_blocks.2.resnets.0.conv2.bias": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.0.conv2.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.down_blocks.2.resnets.0.conv_shortcut.bias": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.0.conv_shortcut.weight": [
+   512,
+   256,
+   1,
+   1
+  ],
+  "encoder.down_blocks.2.resnets.0.norm1.bias": [
+   256
+  ],
+  "encoder.down_blocks.2.resnets.0.norm1.weight": [
+   256
+  ],
+  "encoder.down_blocks.2.resnets.0.norm2.bias": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.0.norm2.weight": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.1.conv1.bias": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.1.conv1.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.down_blocks.2.resnets.1.conv2.bias": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.1.conv2.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.down_blocks.2.resnets.1.norm1.bias": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.1.norm1.weight": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.1.norm2.bias": [
+   512
+  ],
+  "encoder.down_blocks.2.resnets.1.norm2.weight": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.0.conv1.bias": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.0.conv1.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.down_blocks.3.resnets.0.conv2.bias": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.0.conv2.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.down_blocks.3.resnets.0.norm1.bias": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.0.norm1.weight": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.0.norm2.bias": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.0.norm2.weight": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.1.conv1.bias": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.1.conv1.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.down_blocks.3.resnets.1.conv2.bias": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.1.conv2.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.down_blocks.3.resnets.1.norm1.bias": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.1.norm1.weight": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.1.norm2.bias": [
+   512
+  ],
+  "encoder.down_blocks.3.resnets.1.norm2.weight": [
+   512
+  ],
+  "encoder.mid_block.attentions.0.group_norm.bias": [
+   512
+  ],
+  "encoder.mid_block.attentions.0.group_norm.weight": [
+   512
+  ],
+  "encoder.mid_block.attentions.0.to_k.bias": [
+   512
+  ],
+  "encoder.mid_block.attentions.0.to_k.weight": [
+   512,
+   512
+  ],
+  "encoder.mid_block.attentions.0.to_out.0.bias": [
+   512
+  ],
+  "encoder.mid_block.attentions.0.to_out.0.weight": [
+   512,
+   512
+  ],
+  "encoder.mid_block.attentions.0.to_q.bias": [
+   512
+  ],
+  "encoder.mid_block.attentions.0.to_q.weight": [
+   512,
+   512
+  ],
+  "encoder.mid_block.attentions.0.to_v.bias": [
+   512
+  ],
+  "encoder.mid_block.attentions.0.to_v.weight": [
+   512,
+   512
+  ],
+  "encoder.mid_block.resnets.0.conv1.bias": [
+   512
+  ],
+  "encoder.mid_block.resnets.0.conv1.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.mid_block.resnets.0.conv2.bias": [
+   512
+  ],
+  "encoder.mid_block.resnets.0.conv2.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.mid_block.resnets.0.norm1.bias": [
+   512
+  ],
+  "encoder.mid_block.resnets.0.norm1.weight": [
+   512
+  ],
+  "encoder.mid_block.resnets.0.norm2.bias": [
+   512
+  ],
+  "encoder.mid_block.resnets.0.norm2.weight": [
+   512
+  ],
+  "encoder.mid_block.resnets.1.conv1.bias": [
+   512
+  ],
+  "encoder.mid_block.resnets.1.conv1.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.mid_block.resnets.1.conv2.bias": [
+   512
+  ],
+  "encoder.mid_block.resnets.1.conv2.weight": [
+   512,
+   512,
+   3,
+   3
+  ],
+  "encoder.mid_block.resnets.1.norm1.bias": [
+   512
+  ],
+  "encoder.mid_block.resnets.1.norm1.weight": [
+   512
+  ],
+  "encoder.mid_block.resnets.1.norm2.bias": [
+   512
+  ],
+  "encoder.mid_block.resnets.1.norm2.weight": [
+   512
+  ],
+  "post_quant_conv.bias": [
+   32
+  ],
+  "post_quant_conv.weight": [
+   32,
+   32,
+   1,
+   1
+  ],
+  "quant_conv.bias": [
+   64
+  ],
+  "quant_conv.weight": [
+   64,
+   64,
+   1,
+   1
+  ]
+ }
+}

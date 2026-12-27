@@ -1,0 +1,265 @@
+package com.abrah.nightmare
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * ⭐ The 8s Gen 4 / 8s Gen 3 grey (then noisy) picture: HMX off there since 1.6.193 (the CPU decode of 1.6.185 gave
+ * noise), a way to test the NPU on demand, and the engine's own reading of the NPU kept for the report.
+ */
+class NoHmxChipTest {
+
+    private fun caps(soc: String) = DeviceProbe.Caps(arch = 73, vtcmMb = 8, measured = false, soc = soc)
+
+    @Test
+    fun theTwoSChipsRunWithHmxOffAndThe8Gen2DoesNot() {
+        assertTrue(caps("SM8735").ditNoHmx)
+        assertTrue(caps("SM8635").ditNoHmx)
+        // ⚠ The control: the 8 Gen 2 runs the same v73 skel clean.
+        assertFalse(caps("SM8550").ditNoHmx)
+        val zit = ModelCatalog.byId("z_image_turbo")!!
+        assertTrue(zit.noHmxOn(caps("SM8735")))
+        assertFalse(zit.noHmxOn(caps("SM8550")))
+    }
+
+    @Test
+    fun irisKeepsHmxButIsOfferedTheTestAndWanIsNotOffered() {
+        // ⚠ Iris ABORTS with HMX off (BF16 rows, `dsp-rsp NO-SUPPORT`): it keeps HMX, and gets the test.
+        val iris = ModelCatalog.byId("iris_3b_turbo")!!
+        assertFalse(iris.noHmxOn(caps("SM8735")))
+        assertTrue(iris.npuTestOn(caps("SM8735")))
+        assertFalse(iris.npuTestOn(caps("SM8550")))
+        assertFalse(ModelCatalog.WAN22.noHmxOn(caps("SM8635")))
+    }
+
+    @Test
+    fun irisIsNotOfferedOnTheTwoSChips() {
+        // ⭐ Noise in every leg of an 8s Gen 4's ⋮ Test the NPU, and an abort with HMX off: no build there.
+        val iris = ModelCatalog.byId("iris_3b_turbo")!!
+        assertTrue(iris.chipBlocked(caps("SM8735")))
+        assertTrue(iris.chipBlocked(caps("SM8635")))
+        assertNull(iris.buildFor(caps("SM8735")))
+        // ⚠ The controls: the 8 Gen 2 keeps it, and the other DiT models stay offered on the two chips.
+        assertFalse(iris.chipBlocked(caps("SM8550")))
+        assertTrue(iris.buildFor(caps("SM8550")) != null)
+        val zit = ModelCatalog.byId("z_image_turbo")!!
+        assertFalse(zit.chipBlocked(caps("SM8735")))
+        assertTrue(zit.buildFor(caps("SM8735")) != null)
+    }
+
+    /** ⭐ The 8 Gen 1 (v69, engine `dit/034`): HVX only by design, so the HMX-off launch, and no NPU test to offer. */
+    @Test
+    fun theEightGenOneRunsHvxOnlyWithNoNpuTest() {
+        fun v69(soc: String) = DeviceProbe.Caps(arch = 69, vtcmMb = 8, measured = false, soc = soc)
+        for (soc in listOf("SM8450", "SM8475")) {
+            assertTrue(soc, v69(soc).ditNoHmx)
+            assertTrue(soc, ModelCatalog.byId("anima_turbo_1_1")!!.noHmxOn(v69(soc)))
+            assertFalse(soc, ModelCatalog.byId("anima_turbo_1_1")!!.npuTestOn(v69(soc)))
+            assertTrue(soc, ModelCatalog.byId("anima_turbo_1_2b")!!.noHmxOn(v69(soc)))
+            assertFalse(soc, ModelCatalog.byId("anima_turbo_1_2b")!!.npuTestOn(v69(soc)))
+            assertTrue(soc, ModelCatalog.byId("iris_3b_turbo")!!.chipBlocked(v69(soc)))
+        }
+    }
+
+    /**
+     * ⭐ Item 68d: any v69, not only the two in the table. A 7+ Gen 2 measures v69 with 4 MB of VTCM; an unlisted v69
+     * part number that was measured gets the same launch. An unknown chip at the v68 floor does not.
+     */
+    @Test
+    fun everyV69RunsWithHmxOffWhateverItsName() {
+        assertTrue(DeviceProbe.Caps(arch = 69, vtcmMb = 4, measured = true, soc = "SM7475").ditNoHmx)
+        assertTrue(DeviceProbe.Caps(arch = 69, vtcmMb = 4, measured = true, soc = "SM7999").ditNoHmx)
+        assertTrue(ModelCatalog.byId("anima_turbo_1_1")!!.noHmxOn(DeviceProbe.Caps(arch = 69, vtcmMb = 4, measured = true, soc = "SM7999")))
+        assertFalse(DeviceProbe.Caps(arch = 68, vtcmMb = 2, measured = false, soc = "unknown").ditNoHmx)
+        assertFalse(DeviceProbe.Caps(arch = 73, vtcmMb = 8, measured = true, soc = "SM8550").ditNoHmx)
+        assertFalse(DeviceProbe.Caps(arch = 79, vtcmMb = 8, measured = true, soc = "SM8750").ditNoHmx)
+    }
+
+    @Test
+    fun theLaunchTurnsHmxOffByGgmlsOwnSwitch() {
+        // ⚠ The leg that came back with a picture on both chips set exactly this ([BlankDiagnosis.LEGS] `no_hmx`).
+        val leg = BlankDiagnosis.LEGS.first { it.id == "no_hmx" }
+        assertEquals(mapOf(BackendProcess.NO_HMX_KEY to "0"), leg.env)
+    }
+
+    @Test
+    fun theDecodeLegsKeepTheDecodeOnTheNpu() {
+        // ⭐ Every leg after the parts tests the NPU decode, so none may set the device spec.
+        val decode = listOf("no_hmx", "cpu_conv", "cpu_group_norm", "cpu_pad")
+        val legs = BlankDiagnosis.LEGS.associateBy { it.id }
+        for (id in decode) {
+            val leg = legs[id] ?: error("missing leg $id")
+            assertNull(id, leg.env["NM_DIT_BACKEND"])
+        }
+        assertEquals("CONV_2D.*|IM2COL", legs.getValue("cpu_conv").env[BlankDiagnosis.OPFILTER_ADD])
+    }
+
+    @Test
+    fun theEnginesNpuLinesAreKept() {
+        // ⚠ The real lines, from a v75 report (1.6.175).
+        assertEquals(
+            "arch" to "v75",
+            BackendProcess.engineNpuLine("   784.7ms [  INFO ] [dit] util.cpp:628  - ggml-hex: Hexagon Arch version v75"),
+        )
+        assertEquals(
+            "hwinfo" to "threads 4, hvx 4, hmx 1, vtcm 8 MB",
+            BackendProcess.engineNpuLine("   821.3ms [  INFO ] [dit] util.cpp:628  - ggml-hex: HTP0 hwinfo: threads 4, hvx 4, hmx 1, vtcm 8 MB"),
+        )
+        assertNull(BackendProcess.engineNpuLine("   784.7ms [  INFO ] [dit] util.cpp:628  - ggml-hex: device 0: HTP0 (phys=0, virt=0, domain=cdsp:3)"))
+        // ⭐ Engine `dit/030`'s self-test line (its format, `ggml-hexagon.cpp`).
+        assertEquals(
+            "hmx" to "HMX self-test WRONG (zeros), rel-err 1.0000, out/ref 0.000, max-err 41.2",
+            BackendProcess.engineNpuLine("   830.0ms [  INFO ] [dit] util.cpp:628  - ggml-hex: HTP0 HMX self-test: WRONG (zeros), rel-err 1.0000, out/ref 0.000, max-err 41.2"),
+        )
+    }
+
+    /**
+     * ⭐ Engine `dit/105` (GitHub #105): a failed HMX lock ends the launch before the self-test's own line, so its line
+     * stands in for it, as a FAILED self-test (HMX off from now on), with the lock's and the power-up's codes kept.
+     */
+    @Test
+    fun aFailedHmxLockIsAFailedSelfTest() {
+        val kv = BackendProcess.engineNpuLine("   901.2ms [ ERROR ] [dit] util.cpp:631  - ggml-hex: HTP0 HMX lock failed: 0x0000000e (HMX power rc 0xfffffffd)")!!
+        assertEquals("hmx", kv.first)
+        assertEquals("HMX self-test FAILED (HMX lock failed: 0x0000000e (HMX power rc 0xfffffffd))", kv.second)
+        assertTrue(DeviceProbe.hmxSelfTestFailed(kv.second))
+    }
+
+    /**
+     * ⭐ GitHub #104: a dead NPU process or a refused batch, in dit/105's words, is the trial's end; the 1.6.307 log's own
+     * lines (the engine waiting) are not, nor is a healthy launch.
+     */
+    @Test
+    fun aDeadNpuProcessIsSeenInTheLaunchLog() {
+        assertTrue(BackendProcess.npuProcessFailed(listOf("[ ERROR ] [dit] util.cpp:631  - ggml-hex: HTP0 the NPU process stopped (dspqueue error 0x00000068): no reply will come")))
+        assertTrue(BackendProcess.npuProcessFailed(listOf("[ ERROR ] [dit] util.cpp:631  - ggml-hex: HTP0 dspcall : dsp-rsp MMAP-FAILED")))
+        assertTrue(BackendProcess.npuProcessFailed(listOf("[ ERROR ] [dit] util.cpp:631  - ggml-hex: HTP0 dspcall : dsp-rsp VTCM-ACQUIRE-FAILED")))
+        assertFalse(BackendProcess.npuProcessFailed(listOf(
+            "  2785.9ms [  INFO ] [dit] ggml_runner.cpp:946  - qwen3 executing segment 1/1: graph",
+            "  2784.5ms [  INFO ] [dit] util.cpp:628  - ggml-hex: rpcmem_alloc2 not found, falling back to rpcmem_alloc",
+        )))
+    }
+
+    /**
+     * ⭐ The user's call (2026-10-19): a WRONG or FAILED self-test turns HMX off on this phone; ok and "skipped"
+     * (a launch with HMX already off) do not. The two SM8735 reports' line is the first case.
+     */
+    @Test
+    fun aFailedSelfTestTurnsHmxOff() {
+        assertTrue(DeviceProbe.hmxSelfTestFailed("HMX self-test WRONG (zeros), rel-err 1.0000, out/ref 0.000, max-err 22"))
+        assertTrue(DeviceProbe.hmxSelfTestFailed("HMX self-test WRONG, rel-err 0.4100"))
+        assertTrue(DeviceProbe.hmxSelfTestFailed("HMX self-test FAILED"))
+        assertFalse(DeviceProbe.hmxSelfTestFailed("HMX self-test ok, rel-err 0.0003"))
+        assertFalse(DeviceProbe.hmxSelfTestFailed("HMX self-test skipped (HMX off)"))
+    }
+
+    /**
+     * ⭐⭐ Engine `dit/115` (1.6.394): the 8s Gen 3 / 8s Gen 4 keep the INT8 matrix unit instead of none, the decode still on
+     * the CPU; back to HMX off once the int8 self-test failed on the phone, and always below v73 (no HMX) and where the
+     * chip has fp16 HMX (nothing to replace). ⚠ Append-only: one row per chip and state, never an edited row.
+     */
+    @Test
+    fun theSChipsLaunchOnInt8HmxUntilItsSelfTestFails() {
+        val i8 = mapOf(
+            BackendProcess.W8A8_KEY to "1", BackendProcess.I8ONLY_KEY to "1", "NM_DIT_BACKEND" to BlankDiagnosis.CPU_VAE,
+        )
+        // ⭐ The FLUX.2 decoder runs on the INT8 unit too (engine dit/178): nothing sends it to the CPU.
+        val i8All = mapOf(BackendProcess.W8A8_KEY to "1", BackendProcess.I8ONLY_KEY to "1")
+        val off = mapOf(BackendProcess.NO_HMX_KEY to "0", "NM_DIT_BACKEND" to BlankDiagnosis.CPU_VAE)
+        val anima = ModelCatalog.byId("anima_turbo_1_1")!!
+        val moss = ModelCatalog.byId("moss_image")!!
+        val zit = ModelCatalog.byId("z_image_turbo")!!
+        data class Case(val what: String, val spec: ModelSpec, val caps: DeviceProbe.Caps, val i8Bad: Boolean, val env: Map<String, String>)
+        val cases = listOf(
+            Case("8s Gen 4, Anima", anima, caps("SM8735"), false, i8),
+            Case("8s Gen 3, MOSS (TG-037)", moss, caps("SM8635"), false, i8All),
+            Case("8s Gen 4, Klein 4B (the same decoder)", ModelCatalog.byId("flux2_klein_4b")!!, caps("SM8735"), false, i8All),
+            Case("8s Gen 4, Z-Image", zit, caps("SM8735"), false, i8),
+            Case("8s Gen 3 after a failed int8 self-test", moss, caps("SM8635"), true, off),
+            Case("8 Gen 1 (v69: no HMX at all)", anima, DeviceProbe.Caps(arch = 69, vtcmMb = 8, measured = false, soc = "SM8450"), false, off),
+            Case("7+ Gen 2 (v69, measured)", anima, DeviceProbe.Caps(arch = 69, vtcmMb = 4, measured = true, soc = "SM7475"), false, off),
+            Case("8 Gen 2 (fp16 HMX right)", anima, caps("SM8550"), false, emptyMap()),
+            // ⚠ This row said "nothing set" until 2026-12-19, when the user made Auto INT8 there ([DitRoute.autoInt8]); never I8ONLY.
+            Case("S25 (v79)", moss, DeviceProbe.Caps(arch = 79, vtcmMb = 8, measured = true, soc = "SM8750"), false, mapOf(BackendProcess.W8A8_KEY to "1")),
+            Case("Wan on an 8s Gen 4 (not offered)", ModelCatalog.WAN22, caps("SM8735"), false, emptyMap()),
+            Case("Iris on an 8s Gen 4 (blocked)", ModelCatalog.byId("iris_3b_turbo")!!, caps("SM8735"), false, emptyMap()),
+        )
+        try {
+            for (c in cases) {
+                DeviceProbe.hmxI8BadForTest(c.i8Bad)
+                assertEquals(c.what, c.env, BackendProcess.hmxEnv(c.spec, c.caps))
+                assertEquals(c.what, BackendProcess.I8ONLY_KEY in c.env, c.spec.i8HmxOn(c.caps))
+                assertEquals(c.what, c.env == i8All, BackendProcess.int8Decode(c.spec, c.caps))
+            }
+        } finally {
+            DeviceProbe.hmxI8BadForTest(false)
+        }
+    }
+
+    /** ⭐ Anima's tiny decoder goes to the NPU on an INT8-only chip where the phone has the file, and nowhere else. */
+    @Test
+    fun animaDecodesWithTheTinyDecoderOnTheSChipsOnly() {
+        val anima = ModelCatalog.byId("anima_turbo_1_2b")!!
+        val with = BackendProcess.hmxEnv(anima, caps("SM8735"), tinyDecoder = "/x/taew2_1.safetensors")
+        assertEquals("/x/taew2_1.safetensors", with["NM_DIT_TAESD"])
+        assertNull("the decode stays on the NPU", with["NM_DIT_BACKEND"])
+        // ⚠ The controls: without the file the CPU decodes; another family never gets it; the 8 Gen 2 is left as it was.
+        assertEquals(BlankDiagnosis.CPU_VAE, BackendProcess.hmxEnv(anima, caps("SM8735"))["NM_DIT_BACKEND"])
+        assertNull(BackendProcess.hmxEnv(ModelCatalog.byId("moss_image")!!, caps("SM8735"), "/x/t")["NM_DIT_TAESD"])
+        assertNull(BackendProcess.hmxEnv(ModelCatalog.byId("z_image_turbo")!!, caps("SM8735"), "/x/t")["NM_DIT_TAESD"])
+        assertTrue(BackendProcess.hmxEnv(anima, caps("SM8550"), "/x/t").isEmpty())
+    }
+
+    /** ⭐ Only arches whose skel carries the INT8 kernel: not v85, whose skel predates `dit/115`. */
+    @Test
+    fun int8HmxOnlyWhereTheSkelHasIt() {
+        assertTrue(caps("SM8735").ditI8Hmx)
+        assertFalse(DeviceProbe.Caps(arch = 85, vtcmMb = 8, measured = true, soc = "SM8735").ditI8Hmx)
+        assertFalse(DeviceProbe.Caps(arch = 69, vtcmMb = 8, measured = true, soc = "SM8735").ditI8Hmx)
+        assertFalse(DeviceProbe.Caps(arch = 73, vtcmMb = 8, measured = true, soc = "SM8735", qualcomm = false).ditI8Hmx)
+    }
+
+    /**
+     * ⭐ Engine `dit/115`'s own lines (its format, `ggml-hexagon.cpp`): the int8 verdict is its own key, never the fp16
+     * one, and anything but "ok" or "skipped" is a failure (stricter than fp16: "no buffer" and "NOT ROUTED" too).
+     */
+    @Test
+    fun theInt8SelfTestLineIsReadAndOnlyOkPasses() {
+        val ok = BackendProcess.engineNpuLine(
+            "   842.1ms [  INFO ] [dit] util.cpp:628  - ggml-hex: HTP0 HMX int8 self-test: ok, rel-err 0.0059, out/ref 1.000, max-err 0.31, q4_0 0.0059, q8_0 0.0058",
+        )!!
+        assertEquals("hmx8" to "HMX int8 self-test ok, rel-err 0.0059, out/ref 1.000, max-err 0.31, q4_0 0.0059, q8_0 0.0058", ok)
+        assertFalse(DeviceProbe.hmxI8SelfTestFailed(ok.second))
+        // ⚠ The fp16 line of an INT8 launch: "skipped", which turns nothing off.
+        val fp16 = BackendProcess.engineNpuLine("   840.0ms [  INFO ] [dit] util.cpp:628  - ggml-hex: HTP0 HMX self-test: skipped (HMX_I8ONLY)")!!
+        assertEquals("hmx" to "HMX self-test skipped (HMX_I8ONLY)", fp16)
+        assertFalse(DeviceProbe.hmxSelfTestFailed(fp16.second))
+        for (bad in listOf(
+            "WRONG, rel-err 0.4100, out/ref 0.700, max-err 9.1, q4_0 0.4100, q8_0 0.3900",
+            "WRONG (zeros), rel-err 1.0000, out/ref 0.000, max-err 22, q4_0 1.0000, q8_0 1.0000",
+            "FAILED, rel-err 0.0000, out/ref 0.000, max-err 0, q4_0 0.0000, q8_0 0.0000",
+            "NOT ROUTED, rel-err 0.0000, out/ref 0.000, max-err 0, q4_0 0.0000, q8_0 0.0000",
+            "no buffer",
+        )) {
+            val kv = BackendProcess.engineNpuLine("[ WARN ] [dit] util.cpp:630  - ggml-hex: HTP0 HMX int8 self-test: $bad")!!
+            assertEquals(bad, "hmx8", kv.first)
+            assertTrue(bad, DeviceProbe.hmxI8SelfTestFailed(kv.second))
+        }
+        assertFalse(DeviceProbe.hmxI8SelfTestFailed("HMX int8 self-test skipped (v69 has no INT8 HMX kernel)"))
+    }
+
+    /** ⭐ An INT8 launch whose fp16 self-test RAN was served by an engine without `dit/115`: learned like a failed int8 test. */
+    @Test
+    fun anEngineThatIgnoredTheInt8SwitchIsCaught() {
+        assertTrue(BackendProcess.i8Ignored(true, "hmx" to "HMX self-test WRONG (zeros), rel-err 1.0000"))
+        assertTrue(BackendProcess.i8Ignored(true, "hmx" to "HMX self-test ok, rel-err 0.0003"))
+        assertFalse(BackendProcess.i8Ignored(true, "hmx" to "HMX self-test skipped (HMX_I8ONLY)"))
+        assertFalse(BackendProcess.i8Ignored(true, "hmx" to "HMX self-test skipped (HMX off)"))
+        assertFalse(BackendProcess.i8Ignored(true, "hmx8" to "HMX int8 self-test ok, rel-err 0.0059"))
+        // ⚠ The control: a launch that never asked for INT8 runs the fp16 test as before.
+        assertFalse(BackendProcess.i8Ignored(false, "hmx" to "HMX self-test ok, rel-err 0.0003"))
+    }
+}

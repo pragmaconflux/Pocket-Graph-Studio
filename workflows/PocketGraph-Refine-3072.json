@@ -1,0 +1,933 @@
+{
+  "last_link_id": 19,
+  "nodes": [
+    {
+      "outputs": [{
+        "name": "CLIP",
+        "slot_index": 0,
+        "links": [
+          2,
+          3
+        ],
+        "type": "CLIP"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 308,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "qwen3.5_9b_w4a8_gptq.safetensors",
+        "moss_image",
+        "default"
+      ],
+      "studioExtra": 0,
+      "inputs": [],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "CLIPLoader",
+      "mode": 0,
+      "size": [
+        431,
+        161
+      ],
+      "pos": [
+        0,
+        0
+      ],
+      "studioTint": 0,
+      "id": 2,
+      "properties": {"Node name for S&R": "CLIPLoader"},
+      "order": 0,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "IMAGE",
+        "slot_index": 0,
+        "links": [4],
+        "type": "IMAGE"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 308,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "",
+        "1",
+        "0,0,100,100",
+        "",
+        "off",
+        "off"
+      ],
+      "studioExtra": 0,
+      "inputs": [],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "StudioImageReference",
+      "mode": 0,
+      "size": [
+        431,
+        399
+      ],
+      "pos": [
+        0,
+        235.2
+      ],
+      "studioTint": 0,
+      "id": 11,
+      "properties": {"Node name for S&R": "StudioImageReference"},
+      "order": 1,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "IMAGE",
+        "slot_index": 0,
+        "links": [5],
+        "type": "IMAGE"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 308,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "",
+        "1",
+        "0,0,100,100",
+        "",
+        "off",
+        "off"
+      ],
+      "studioExtra": 0,
+      "inputs": [],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "StudioImageReference",
+      "mode": 0,
+      "size": [
+        431,
+        399
+      ],
+      "pos": [
+        0,
+        666.4
+      ],
+      "studioTint": 0,
+      "id": 12,
+      "properties": {"Node name for S&R": "StudioImageReference"},
+      "order": 2,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "IMAGE",
+        "slot_index": 0,
+        "links": [6],
+        "type": "IMAGE"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 308,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "",
+        "1",
+        "0,0,100,100",
+        "",
+        "off",
+        "off"
+      ],
+      "studioExtra": 0,
+      "inputs": [],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "StudioImageReference",
+      "mode": 0,
+      "size": [
+        431,
+        399
+      ],
+      "pos": [
+        0,
+        1097.6
+      ],
+      "studioTint": 0,
+      "id": 13,
+      "properties": {"Node name for S&R": "StudioImageReference"},
+      "order": 3,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "MODEL",
+        "slot_index": 0,
+        "links": [1],
+        "type": "MODEL"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 308,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "moss_image_sft_int8_convrot.safetensors",
+        "default"
+      ],
+      "studioExtra": 0,
+      "inputs": [],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "UNETLoader",
+      "mode": 0,
+      "size": [
+        431,
+        161
+      ],
+      "pos": [
+        0,
+        1528.8
+      ],
+      "studioTint": 0,
+      "id": 1,
+      "properties": {"Node name for S&R": "UNETLoader"},
+      "order": 4,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "MODEL",
+        "slot_index": 0,
+        "links": [7],
+        "type": "MODEL"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 308,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "moss_sft_4step_rank_64_lora.safetensors",
+        1
+      ],
+      "studioExtra": 0,
+      "inputs": [{
+        "name": "model",
+        "link": 1,
+        "type": "MODEL"
+      }],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "LoraLoaderModelOnly",
+      "mode": 0,
+      "studioTrigger": "",
+      "size": [
+        431,
+        256
+      ],
+      "pos": [
+        0,
+        1764
+      ],
+      "studioTint": 0,
+      "id": 4,
+      "properties": {"Node name for S&R": "LoraLoaderModelOnly"},
+      "order": 5,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "LATENT",
+        "slot_index": 0,
+        "links": [10],
+        "type": "LATENT"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 308,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        1024,
+        1024,
+        1
+      ],
+      "studioExtra": 0,
+      "inputs": [],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "EmptyFlux2LatentImage",
+      "mode": 0,
+      "size": [
+        431,
+        208
+      ],
+      "pos": [
+        0,
+        2077.6
+      ],
+      "studioTint": 0,
+      "id": 7,
+      "properties": {"Node name for S&R": "EmptyFlux2LatentImage"},
+      "order": 6,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "VAE",
+        "slot_index": 0,
+        "links": [12],
+        "type": "VAE"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 308,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": ["flux2-vae_small.safetensors"],
+      "studioExtra": 0,
+      "inputs": [],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "VAELoader",
+      "mode": 0,
+      "size": [
+        431,
+        161
+      ],
+      "pos": [
+        0,
+        2587.2
+      ],
+      "studioTint": 0,
+      "id": 3,
+      "properties": {"Node name for S&R": "VAELoader"},
+      "order": 7,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "UPSCALE_MODEL",
+        "slot_index": 0,
+        "links": [14],
+        "type": "UPSCALE_MODEL"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 308,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": ["Neural"],
+      "studioExtra": 0,
+      "inputs": [],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "StudioSuperResolution",
+      "mode": 0,
+      "size": [
+        431,
+        161
+      ],
+      "pos": [
+        0,
+        4037.6
+      ],
+      "studioTint": 0,
+      "id": 14,
+      "properties": {"Node name for S&R": "StudioSuperResolution"},
+      "order": 8,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "CONDITIONING",
+        "slot_index": 0,
+        "links": [9],
+        "type": "CONDITIONING"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 336,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [""],
+      "studioExtra": 0,
+      "inputs": [{
+        "name": "clip",
+        "link": 2,
+        "type": "CLIP"
+      }],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "CLIPTextEncode",
+      "mode": 0,
+      "size": [
+        470,
+        240
+      ],
+      "pos": [
+        627.1999999999999,
+        0
+      ],
+      "studioTint": 0,
+      "id": 6,
+      "properties": {"Node name for S&R": "CLIPTextEncode"},
+      "order": 9,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "CONDITIONING",
+        "slot_index": 0,
+        "links": [8],
+        "type": "CONDITIONING"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 336,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "{\"next\":\"3\",\"s2.upper\":\"blue coat\",\"environment\":\"A cozy cafe overlooking a snowy street.\",\"s1.style\":\"short curls\",\"mood\":\"Candid photograph.\",\"light\":\"Warm window light.\",\"ids\":\"1,2\",\"s2.style\":\"long braid\",\"s1.upper\":\"red jacket\",\"scene\":\"Subject 1 hands a cup of coffee to Subject 2.\"}",
+        "s1",
+        "s2",
+        "s1.upper"
+      ],
+      "studioExtra": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "link": 3,
+          "type": "CLIP"
+        },
+        {
+          "name": "reference",
+          "link": 4,
+          "type": "IMAGE"
+        },
+        {
+          "name": "reference_2",
+          "link": 5,
+          "type": "IMAGE"
+        },
+        {
+          "name": "reference_3",
+          "link": 6,
+          "type": "IMAGE"
+        }
+      ],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "StudioAdvancedPrompt",
+      "mode": 0,
+      "size": [
+        470,
+        322
+      ],
+      "pos": [
+        627.1999999999999,
+        705.5999999999999
+      ],
+      "studioTint": 0,
+      "id": 5,
+      "properties": {"Node name for S&R": "StudioAdvancedPrompt"},
+      "order": 10,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "LATENT",
+        "slot_index": 0,
+        "links": [
+          11,
+          17,
+          19
+        ],
+        "type": "LATENT"
+      }],
+      "studioRescale": "0.35",
+      "studioWidth": 336,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        0,
+        "randomize",
+        4,
+        1.25,
+        "euler",
+        "normal",
+        1
+      ],
+      "studioExtra": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "link": 7,
+          "type": "MODEL"
+        },
+        {
+          "name": "positive",
+          "link": 8,
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "negative",
+          "link": 9,
+          "type": "CONDITIONING"
+        },
+        {
+          "name": "latent_image",
+          "link": 10,
+          "type": "LATENT"
+        },
+        {
+          "name": "reference",
+          "link": null,
+          "type": "IMAGE"
+        },
+        {
+          "name": "reference_2",
+          "link": null,
+          "type": "IMAGE"
+        },
+        {
+          "name": "reference_3",
+          "link": null,
+          "type": "IMAGE"
+        }
+      ],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "KSampler",
+      "mode": 0,
+      "size": [
+        470,
+        768
+      ],
+      "pos": [
+        627.1999999999999,
+        1685.6
+      ],
+      "studioTint": 0,
+      "id": 8,
+      "properties": {"Node name for S&R": "KSampler"},
+      "order": 11,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "IMAGE",
+        "slot_index": 0,
+        "links": [16],
+        "type": "IMAGE"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 336,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [],
+      "studioExtra": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "link": 11,
+          "type": "LATENT"
+        },
+        {
+          "name": "vae",
+          "link": 12,
+          "type": "VAE"
+        }
+      ],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "VAEDecode",
+      "mode": 0,
+      "size": [
+        470,
+        151
+      ],
+      "pos": [
+        627.1999999999999,
+        2548
+      ],
+      "studioTint": 0,
+      "id": 9,
+      "properties": {"Node name for S&R": "VAEDecode"},
+      "order": 12,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "IMAGE",
+        "slot_index": 0,
+        "links": [15],
+        "type": "IMAGE"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 336,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "2",
+        "Neural",
+        "0",
+        "1",
+        "CPU",
+        "off"
+      ],
+      "studioExtra": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "link": 13,
+          "type": "IMAGE"
+        },
+        {
+          "name": "upscale_model",
+          "link": 14,
+          "type": "UPSCALE_MODEL"
+        }
+      ],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "StudioUpscale",
+      "mode": 0,
+      "size": [
+        470,
+        436
+      ],
+      "pos": [
+        627.1999999999999,
+        3998.3999999999996
+      ],
+      "studioTint": 0,
+      "id": 15,
+      "properties": {"Node name for S&R": "StudioUpscale"},
+      "order": 13,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [],
+      "studioRescale": "0",
+      "studioWidth": 336,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": ["Studio"],
+      "studioExtra": 0,
+      "inputs": [{
+        "name": "images",
+        "link": 15,
+        "type": "IMAGE"
+      }],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "SaveImage",
+      "mode": 0,
+      "size": [
+        470,
+        371
+      ],
+      "pos": [
+        627.1999999999999,
+        4468.799999999999
+      ],
+      "studioTint": 0,
+      "id": 10,
+      "properties": {"Node name for S&R": "SaveImage"},
+      "order": 14,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "IMAGE",
+        "slot_index": 0,
+        "links": [18],
+        "type": "IMAGE"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 336,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "Face + hands + feet",
+        "0.30",
+        "512",
+        "All",
+        "0.30",
+        "0.12",
+        "6",
+        "0.25",
+        "0.25",
+        "off"
+      ],
+      "studioExtra": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "link": 16,
+          "type": "IMAGE"
+        },
+        {
+          "name": "settings",
+          "link": 17,
+          "type": "LATENT"
+        }
+      ],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "StudioDetail",
+      "mode": 0,
+      "size": [
+        470,
+        627
+      ],
+      "pos": [
+        627.1999999999999,
+        2783.2
+      ],
+      "studioTint": 0,
+      "id": 16,
+      "properties": {"Node name for S&R": "StudioDetail"},
+      "order": 15,
+      "studioGroup": ""
+    },
+    {
+      "outputs": [{
+        "name": "IMAGE",
+        "slot_index": 0,
+        "links": [13],
+        "type": "IMAGE"
+      }],
+      "studioRescale": "0",
+      "studioWidth": 336,
+      "studioBatch": "1",
+      "studioContinue": "0.45",
+      "widgets_values": [
+        "1.5",
+        "0.28",
+        "768",
+        "Neural",
+        "0",
+        "1",
+        "CPU",
+        "on"
+      ],
+      "studioExtra": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "link": 18,
+          "type": "IMAGE"
+        },
+        {
+          "name": "settings",
+          "link": 19,
+          "type": "LATENT"
+        }
+      ],
+      "flags": {
+        "pinned": true,
+        "collapsed": false
+      },
+      "type": "StudioHires",
+      "mode": 0,
+      "size": [
+        470,
+        532
+      ],
+      "pos": [
+        627.1999999999999,
+        3410.3999999999996
+      ],
+      "studioTint": 0,
+      "id": 17,
+      "properties": {"Node name for S&R": "StudioHires"},
+      "order": 16,
+      "studioGroup": ""
+    }
+  ],
+  "extra": {"pocketStudio": 1},
+  "groups": [],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      4,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      2,
+      0,
+      6,
+      0,
+      "CLIP"
+    ],
+    [
+      3,
+      2,
+      0,
+      5,
+      0,
+      "CLIP"
+    ],
+    [
+      4,
+      11,
+      0,
+      5,
+      1,
+      "IMAGE"
+    ],
+    [
+      5,
+      12,
+      0,
+      5,
+      2,
+      "IMAGE"
+    ],
+    [
+      6,
+      13,
+      0,
+      5,
+      3,
+      "IMAGE"
+    ],
+    [
+      7,
+      4,
+      0,
+      8,
+      0,
+      "MODEL"
+    ],
+    [
+      8,
+      5,
+      0,
+      8,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      9,
+      6,
+      0,
+      8,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      10,
+      7,
+      0,
+      8,
+      3,
+      "LATENT"
+    ],
+    [
+      11,
+      8,
+      0,
+      9,
+      0,
+      "LATENT"
+    ],
+    [
+      12,
+      3,
+      0,
+      9,
+      1,
+      "VAE"
+    ],
+    [
+      13,
+      17,
+      0,
+      15,
+      0,
+      "IMAGE"
+    ],
+    [
+      14,
+      14,
+      0,
+      15,
+      1,
+      "UPSCALE_MODEL"
+    ],
+    [
+      15,
+      15,
+      0,
+      10,
+      0,
+      "IMAGE"
+    ],
+    [
+      16,
+      9,
+      0,
+      16,
+      0,
+      "IMAGE"
+    ],
+    [
+      17,
+      8,
+      0,
+      16,
+      1,
+      "LATENT"
+    ],
+    [
+      18,
+      16,
+      0,
+      17,
+      0,
+      "IMAGE"
+    ],
+    [
+      19,
+      8,
+      0,
+      17,
+      1,
+      "LATENT"
+    ]
+  ],
+  "version": 0.4,
+  "config": {},
+  "last_node_id": 17
+}

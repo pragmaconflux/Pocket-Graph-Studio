@@ -1,0 +1,270 @@
+--- a/dit/DitEngine.cpp
++++ b/dit/DitEngine.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include "DitEngine.h"
+ #include "pg_fourstep.hpp"
++#include "../3rdparty/stable-diffusion.cpp/src/pipeline/pg_studio.hpp"
+ 
+ #include <algorithm>
+ #include <cstdlib>
+@@ -121,6 +122,7 @@
+ }
+ 
+ void forward_preview(int step, int frame_count, sd_image_t *frames, bool, void *) {
++  if (frame_count>0 && frames) pgstudio::preview(frames[0].data,frames[0].width,frames[0].height,frames[0].channel);
+   if (!g_active.preview || frame_count < 1 || !frames || !frames[0].data) return;
+   const sd_image_t &frame = frames[0];
+   size_t pixel_count = 0;
+@@ -174,6 +176,11 @@
+   if (params->backend && params->backend[0]) sd_params.backend = params->backend;
+   if (params->params_backend && params->params_backend[0])
+     sd_params.params_backend = params->params_backend;
++  if(std::getenv("PG_K_CPU")){
++    sd_params.backend="cpu";
++    sd_params.params_backend="all=disk";
++    sd_params.enable_mmap=true;
++  }
+   // nightmare (dit/092): FLUX.1 from the environment, so the ABI and the backend's own-files launch stay as they are: its
+   // package's `llm.gguf` is the T5, and CLIP-L's path arrives here. T5 and CLIP-L stay on the CPU from a memory map, the DiT
+   // streams: the configuration measured with sd-cli (S25, 1024² 20 steps 425 s, docs/IMPORTS.md).
+@@ -366,6 +373,20 @@
+     gen.vae_tiling_params.target_overlap = params->vae_tile_overlap;
+   }
+ 
++  if(!pgstudio::job.read()){ctx->last_error="Invalid Studio pass settings";return false;}
++  auto &job=pgstudio::job;
++  struct ResetStudioJob { ~ResetStudioJob(){ pgstudio::job = {}; } } resetStudioJob;
++  std::vector<uint8_t> pgRef;
++  sd_image_t pgImage{};
++  if(job.refWidth){
++    pgRef.resize(job.refWidth*job.refHeight*3);
++    auto f=std::fopen(pgstudio::path("reference.rgb").c_str(),"rb");
++    bool valid=f && std::fread(pgRef.data(),1,pgRef.size(),f)==pgRef.size();
++    if(f) std::fclose(f);
++    if(!valid){ctx->last_error="Missing Studio reference";return false;}
++    pgImage.width=job.refWidth;pgImage.height=job.refHeight;pgImage.channel=3;pgImage.data=pgRef.data();
++    gen.ref_images=&pgImage;gen.ref_images_count=1;gen.ref_image_args="";
++  }
+   int sampling_steps = std::max(1, params->steps);
+   if (gen.init_image.data && gen.strength < 1.0f) {
+     // stable-diffusion.cpp retains t_enc + 1 intervals after trimming.
+@@ -375,7 +396,9 @@
+   g_active = ActiveGeneration{progress, preview, user_data, ctx, false, false,
+                               sampling_steps};
+   sd_set_progress_callback(progress ? forward_progress : nullptr, nullptr);
+-  if (preview && ctx->preview_interval > 0) {
++  if (pgstudio::job.preview) {
++    sd_set_preview_callback(forward_preview, PREVIEW_PROJ, 1, true, false, nullptr);
++  } else if (preview && ctx->preview_interval > 0) {
+     sd_set_preview_callback(forward_preview, PREVIEW_PROJ, ctx->preview_interval,
+                             /*denoised=*/true, /*noisy=*/false, nullptr);
+   } else {
+@@ -399,6 +422,12 @@
+     return false;
+   }
+ 
++  if(job.rescale>0 || job.refWidth || !job.passes.empty()){
++    if(auto ack=std::fopen(pgstudio::path("complete").c_str(),"wb")){
++      std::fprintf(ack,"%zu %d %.8f",job.passes.size(),job.refWidth,job.rescale);
++      std::fclose(ack);
++    }
++  }
+   sd_image_t &image = images[0];
+   size_t pixel_count = 0;
+   if (!image_pixel_count(image, &pixel_count) ||
+@@ -566,7 +595,9 @@
+   g_active = ActiveGeneration{progress, preview, user_data, ctx, false, false,
+                               sampling_steps};
+   sd_set_progress_callback(progress ? forward_progress : nullptr, nullptr);
+-  if (preview && ctx->preview_interval > 0) {
++  if (pgstudio::job.preview) {
++    sd_set_preview_callback(forward_preview, PREVIEW_PROJ, 1, true, false, nullptr);
++  } else if (preview && ctx->preview_interval > 0) {
+     sd_set_preview_callback(forward_preview, PREVIEW_PROJ, ctx->preview_interval,
+                             /*denoised=*/true, /*noisy=*/false, nullptr);
+   } else {
+--- a/dit/dit_engine.map
++++ b/dit/dit_engine.map
+@@ -5,6 +5,7 @@
+ {
+   global:
+     dit_engine_get_api;
++    pg_studio_tool;
+   local:
+     *;
+ };
+--- a/3rdparty/stable-diffusion.cpp/src/pipeline/image.cpp
++++ b/3rdparty/stable-diffusion.cpp/src/pipeline/image.cpp
+@@ -1,4 +1,5 @@
+ #include "pg_subtract.hpp"
++#include "pg_studio.hpp"
+ #include "model/diffusion/anima_snapref.hpp"
+ #include "generation.h"
+ 
+@@ -20,6 +21,7 @@
+ #include "runtime/image_buckets.hpp"
+ #include "upscaler.h"
+ 
++#include "pg_tool.hpp"
+ namespace sd::pipeline {
+ 
+     struct CircularAxesState {
+@@ -533,7 +535,10 @@
+         auto cache  = std::static_pointer_cast<nm::CondCache<SDCondition>>(sd->nm_te_cache);
+         auto result = nm::CondCache<SDCondition>::Result::BYPASS;
+         SDCondition cond = cache->get_or_compute(
+-            cfg, cacheable ? nm::cond_key(static_cast<int>(sd->version), cp.text, cp.clip_skip, cp.width, cp.height,
++            cfg, cacheable ? nm::cond_key(static_cast<int>(sd->version), cp.text, cp.clip_skip,
++                                         // MOSS encodes text only. Region coordinates already occur in cp.text.
++                                         sd->version==VERSION_MOSS_IMAGE ? 0 : cp.width,
++                                         sd->version==VERSION_MOSS_IMAGE ? 0 : cp.height,
+                                          cp.zero_out_masked, nm_encoder_loras(sd, p))
+                       : std::string(), cacheable,
+             [&]() { return sd->cond_stage_model->get_learned_condition(sd->n_threads, cp); },
+@@ -1152,6 +1157,21 @@
+                                                static_cast<float>(request.fps),
+                                                request.cache_params,
+                                                true);
++            if(sd->version==VERSION_MOSS_IMAGE) for(auto &pass:pgstudio::job.passes){
++                if(x_0.empty() || sd->get_cancel_flag()==SD_CANCEL_ALL || plan.sigmas.size()<2)return false;
++                sd->rng->manual_seed(pass.seed);
++                sd->sampler_rng->manual_seed(pass.seed);
++                auto next_noise=sd::randn_like<float>(x_0,sd->rng);
++                auto take=std::max<size_t>(1,std::min(plan.sigmas.size()-1, size_t(std::ceil((plan.sigmas.size()-1)*pass.denoise))));
++                std::vector<float> suffix(plan.sigmas.end()-take-1,plan.sigmas.end());
++                LOG_INFO("PG_LATENT native continuation %zu intervals",take);
++                x_0=sd->sample(sd->diffusion_model,true,x_0,std::move(next_noise),
++                      embeds.cond,embeds.uncond,embeds.img_uncond,latents.control_image,
++                      request.control_strength,request.guidance,plan.eta,request.shifted_timestep,
++                      plan.sample_method,sd->is_flow_denoiser(),plan.extra_sample_args,suffix,
++                      latents.ref_latents,ref_image_params,latents.denoise_mask,sd::Tensor<float>(),
++                      1.f,0,static_cast<float>(request.fps),request.cache_params,true);
++            }
+             int64_t sampling_end  = ggml_time_ms();
+             if (!x_0.empty()) {
+                 LOG_INFO("sampling completed, taking %.2fs", (sampling_end - sampling_start) * 1.0f / 1000);
+--- a/3rdparty/stable-diffusion.cpp/src/pipeline/diffusion_engine.cpp
++++ b/3rdparty/stable-diffusion.cpp/src/pipeline/diffusion_engine.cpp
+@@ -1,5 +1,6 @@
+ #include "model/diffusion/anima.hpp"
+ #include "diffusion_engine.h"
++#include "pg_studio.hpp"
+ #include "pipeline/decode_check.hpp"
+ 
+ #include <algorithm>
+@@ -2600,6 +2601,11 @@
+             return {};
+         }
+ 
++        if(version==VERSION_MOSS_IMAGE && pgstudio::job.rescale>0 && cfg_scale>1 && !uncond_out.empty() && guided.pred.numel()==cond_out.numel()){
++            auto gain=pgstudio::ratio(cond_out.data(),guided.pred.data(),guided.pred.numel(),pgstudio::job.rescale);
++            if(gain<1.f) guided.pred=guided.pred*gain;
++            if(step<=1)LOG_INFO("PG_RESCALE gain %.4f",gain);
++        }
+         denoised = guided.pred * c_out + x * c_skip;
+         sd::guidance::GuiderOutput output;
+         output.pred = denoised;
+--- /dev/null
++++ b/3rdparty/stable-diffusion.cpp/src/pipeline/pg_studio.hpp
+@@ -0,0 +1,57 @@
++#pragma once
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <string>
++#include <algorithm>
++#include <vector>
++namespace pgstudio {
++inline std::string path(const char* file) {
++    auto dir = std::getenv("PG_STUDIO_DIR");
++    return dir && *dir ? std::string(dir)+"/"+file : "";
++}
++struct Pass { int seed; float denoise; };
++struct Job {
++    float rescale=0;
++    int preview=0, refWidth=0, refHeight=0;
++    std::vector<Pass> passes;
++    bool read() {
++        *this=Job{};
++        auto name=path("plan");
++        if(name.empty()) return true;
++        FILE* f=std::fopen(name.c_str(),"rb");
++        if(!f) return true;
++        int count=0;
++        bool ok=std::fscanf(f,"%f%d%d%d%d",&rescale,&preview,&refWidth,&refHeight,&count)==5
++          && rescale>=0 && rescale<=1 && count>=0 && count<=7
++          && ((refWidth==0 && refHeight==0)||(refWidth>=16 && refWidth<=1024 && refHeight>=16 && refHeight<=1024));
++        for(int i=0;ok && i<count;i++) {
++            Pass p{};
++            ok=std::fscanf(f,"%d%f",&p.seed,&p.denoise)==2 && p.denoise>0 && p.denoise<=1;
++            if(ok) passes.push_back(p);
++        }
++        std::fclose(f);
++        return ok;
++    }
++};
++inline Job job;
++inline float ratio(const float* cond,const float* cfg,size_t n,float mix) {
++    if(n<2 || mix<=0) return 1;
++    double a=0,b=0,aa=0,bb=0;
++    for(size_t i=0;i<n;i++){
++        double x=cond[i], y=cfg[i]; a+=x; b+=y; aa+=x*x; bb+=y*y;
++    }
++    const double vx=aa-a*a/n, vy=bb-b*b/n;
++    if(!(vx>0 && vy>1e-12)) return 1;
++    return 1.f+mix*(std::clamp(float(std::sqrt(vx/vy)),0.25f,1.f)-1.f);
++}
++inline void preview(const unsigned char* data,int w,int h,int channels){
++    if(!job.preview || !data || channels!=3 || w<1 || h<1 || w>1024 || h>1024)return;
++    auto temp=path("preview.tmp"), out=path("preview.rgb");
++    auto f=std::fopen(temp.c_str(),"wb");
++    if(!f)return;
++    size_t bytes=size_t(w)*h*3;
++    bool ok=std::fprintf(f,"%d %d\n",w,h)>0 && std::fwrite(data,1,bytes,f)==bytes;
++    if(!std::fclose(f)&&ok)std::rename(temp.c_str(),out.c_str());
++}
++}
+--- /dev/null
++++ b/3rdparty/stable-diffusion.cpp/src/pipeline/pg_tool.hpp
+@@ -0,0 +1,40 @@
++
++// Isolated entry point for Studio. UTF-8 input stays in pipes, never in argv.
++#include <iostream>
++#include <fstream>
++#include "tokenizers/qwen35_tokenizer.h"
++extern "C" __attribute__((visibility("default"))) int pg_studio_tool(int argc, char** argv) {
++    try {
++        if(argc==5 && std::string(argv[3])=="count"){
++            Qwen35Tokenizer tok(argv[4]);
++            std::string text((std::istreambuf_iterator<char>(std::cin)),{});
++            const std::string pre="<|im_start|>user\n";
++            auto spans=pocket_moss::split(pre+text+"<|im_end|>\n<|im_start|>assistant\n<think>\n",pre.size(),pre.size()+text.size());
++            size_t n=0;
++            for(auto& span:spans)n+=tok.encode(span.first,nullptr).size();
++            std::printf("PG_COUNT %zu\n",n);
++            return 0;
++        }
++        if(argc!=11 || std::string(argv[3])!="classic")return 11;
++        sd_ctx_params_t options; sd_ctx_params_init(&options);
++        options.model_path=argv[4]; options.enable_mmap=true;
++        options.backend="cpu";options.n_threads=4;
++        sd_img_gen_params_t gen; sd_img_gen_params_init(&gen);
++        gen.width=atoi(argv[5]);gen.height=atoi(argv[6]);
++        gen.sample_params.sample_steps=atoi(argv[7]);gen.sample_params.guidance.txt_cfg=atof(argv[8]);
++        gen.sample_params.sample_method=EULER_SAMPLE_METHOD;
++        gen.batch_count=1;gen.seed=atoll(argv[9]);
++        if(gen.width<256||gen.height<256||gen.width>1024||gen.height>1024||gen.sample_params.sample_steps<1||gen.sample_params.sample_steps>50)return 12;
++        std::string p,n;std::getline(std::cin,p,'\0');std::getline(std::cin,n,'\0');
++        gen.prompt=p.c_str();gen.negative_prompt=n.c_str();
++        auto ctx=new_sd_ctx(&options); if(!ctx)return 13;
++        sd_image_t* images=nullptr;int count=0;
++        bool ok=generate_image(ctx,&gen,&images,&count);
++        if(ok && count==1 && images && images[0].channel==3 && int(images[0].width)==gen.width && int(images[0].height)==gen.height){
++            std::ofstream out(argv[10],std::ios::binary);
++            out.write((const char*)images[0].data,gen.width*gen.height*3);out.close();ok=out.good();
++        }else ok=false;
++        if(images) free_sd_images(images,count);
++        free_sd_ctx(ctx);return ok?0:14;
++    }catch(...){return 15;}
++}

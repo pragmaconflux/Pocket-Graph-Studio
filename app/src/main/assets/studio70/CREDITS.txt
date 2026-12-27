@@ -1,0 +1,8 @@
+Foreground segmentation uses U2NETP by Qin et al., Apache 2.0.
+https://github.com/xuebinqin/U-2-Net
+ONNX weights distributed by rembg
+https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
+SHA-256 309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8
+
+The optional OpenGL ES path uses the same convolution weights as studio54/sr.onnx.
+See studio54/CREDITS.txt and studio54/Apache-2.0.txt. The packed data changes only the order and padding.

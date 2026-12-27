@@ -1,0 +1,652 @@
+package com.abrah.nightmare
+
+import android.content.Context
+import android.util.Log
+import java.io.File
+import java.io.IOException
+import java.util.zip.ZipInputStream
+
+/**
+ * ⭐⭐ `libdit_engine.so` — the FLUX.2 / Z-Image engine, DOWNLOADED rather than
+ * shipped in the APK.
+ *
+ * ⚠ Why it left the APK: it is 55.7 MB on disk and 21.9 MB deflated inside the
+ * archive, which was 23% of `v1.5.500`, and it is dead weight on every phone
+ * that never renders a DiT model. Its WEIGHTS already download (6.7–8.8 GB), so
+ * the runtime shipping while the model does not was simply inconsistent.
+ * `notes/HANDOFF.md` §7.
+ *
+ * ⚠⚠ It must land in [BackendProcess.runtimeDir] — internal storage — and
+ * nowhere else. `getExternalFilesDir` is emulated storage and mounted `noexec`,
+ * so a `.so` there cannot be mapped `PROT_EXEC` and `dlopen` fails. That is why
+ * this does NOT follow [com.abrah.nightmare.segment.Segmenter] into
+ * [BackendProcess.modelsDir]: the segmenter's files are ONNX data read by the
+ * CPU, this one is code the backend maps.
+ *
+ * ⚠ The Hexagon skels (`assets/ditlibs`, 1.8 MB) stay in the APK. They are
+ * FastRPC payloads handed to the DSP by bare name, not something anything on
+ * the CPU loads, and 1.8 MB does not pay for a second moving part.
+ *
+ * ⭐ Everything else here is [com.abrah.nightmare.segment.Segmenter]'s shape —
+ * a `.part` download, a length check, an unpack through a temp name, a stamp
+ * that makes a stale copy reinstall rather than load. Read that one first; the
+ * two deviations are argued where they occur.
+ */
+object DitEngine {
+
+    private const val TAG = "DitEngine"
+
+    const val LABEL = "FLUX.2 / Z-Image engine"
+
+    /** The one entry in [URL]'s archive, and what `--lib_dir` is searched for. */
+    const val FILE = BackendProcess.DIT_ENGINE
+
+    /**
+     * ⚠⚠ **TAG-PINNED, and that is the whole staleness mechanism.** The engine
+     * is ABI-bound to the backend executable in the APK that names it
+     * (`DIT_ENGINE_ABI_VERSION`, `backend-src/src/DitEngine.h`), so a mutable
+     * `…/main/…` pointer of the kind every model download uses would hand an
+     * old install a newer engine than its core. A release asset at a tag cannot
+     * move.
+     *
+     * ⚠ The tag need not match the app version, and by the rule below it
+     * normally will not: `v1.5.501` hosted the alpha.1 engine for apps
+     * 1.5.502–1.5.503. This is the SECOND engine — upstream local-dream
+     * v3.0.0-alpha.2, `DIT_ENGINE_ABI_VERSION` 3, with the Hexagon op fix
+     * (their a7dd738) that image editing needs. ⚠⚠ An app built before
+     * 1.5.504 keeps fetching the alpha.1 engine from the old tag and keeps
+     * working, which is exactly what tag-pinning is for: the core refuses a
+     * mismatched ABI outright, so old core + new engine must never meet.
+     *
+     * The THIRD engine: upstream v3.0.0-alpha.3 (Qwen Image 2.1) plus our LoRA
+     * fields, ABI **105** (`backend-patches/dit/003`) — 1xx because our previous
+     * LoRA engine and upstream's alpha.3 both called themselves 5 over
+     * different structs.
+     *
+     * ⭐⭐ The NINTH engine, current (1.6.158): the eighth + `dit/018`, `temporal_tile_cut` in the
+     * VAE's temporal tiling, which [com.abrah.nightmare.npu.WanVideoNode.TILING] asks for (the Wan
+     * decode's seam flicker, `docs/VIDEO-GGML.md` §3). Still ABI 106: an engine without 018 ignores
+     * the key, so the backend did not move. CI run 38509077877; skels unchanged.
+     *
+     * ⭐⭐ The engine current since 1.6.266: `dit-engine-abi110-h3enc`, CI 40950650774 (branch `dit-068`): abi110 +
+     * `dit/079` (MiniMax H3's start picture encoded on the NPU's CONV_3D_CAUSAL, not a CPU 3D conv: 94 to 8 s of a
+     * 384x672 clip on the S25, `docs/MINIMAX-H3.md` §5e). Still ABI 110; the wrapper only, skels are abi110's.
+     * Before it, since 1.6.261: `dit-engine-abi110`, CI 40876155848 (branch `dit-068`): lora14 + `dit/069`-`076`
+     * and `dit/078` (MiniMax H3, video with sound). ⚠ **ABI 110**, a two-binary change: `audio_vae_path` and `on_audio`
+     * (backend 050); an ABI 108 backend refuses this engine and the other way round. The wrapper only: skels are lora14's.
+     * Before it, since 1.6.259: `dit-engine-abi108-lora14`, CI 40741059307 (branch `dit-068`): stream +
+     * `dit/068` (a Wan 2.2 A14B user LoRA binds to its expert by a "high:" / "both:" path prefix, Joachim's TG #7454).
+     * The wrapper only: skels are stream's. Still ABI 108.
+     * Before it, since 1.6.256: `dit-engine-abi108-stream`, CI 40591974445 (branch `dit-060`): fibo +
+     * `dit/060` (a cut graph carries use counts, so a streamed DiT fuses its ops again), `dit/061` (every weight repack
+     * threaded, fp8 a word at a time), `dit/062` (the loader reads with `pread` in 16 MiB chunks), `dit/064` + `dit/051`
+     * (the graph-cut and runner caches reuse buffers) and `dit/063` + `dit/065` (the qk-norm rope kernel in token
+     * blocks with an L2 prefetch). Z-Image streamed at 4 GiB on the S25 (`sd-cli`): sampling 74 to 41 s, pictures
+     * byte-identical (`docs/ENGINE-PERF.md` §2g). Still ABI 108; the v69-v81 skels are this build's, v85 stays fibo's.
+     * Before it, since 1.6.249: `dit-engine-abi108-fibo`, CI 40386764103 (branch `dit-056`): i2v720 +
+     * `dit/055` (FLUX.3 cut points, so an 8 Gen 3's 2.75 GiB streams it), `dit/056` (Fibo 2.0 Edit, upstream #2180) and
+     * `dit/057` (Fibo's self-attention through the fused qk-norm + rope: S25 512² 53 to 15 s a step; `docs/FIBO2.md`).
+     * Z-Image Turbo byte-identical to i2v720 on the S25. Still ABI 108; skels unchanged.
+     * Before it, since 1.6.237: `dit-engine-abi108-i2v720`, CI 40169137127: a14fast + `dit/052` (TAEHV
+     * encodes in chunks sized by the clip's area, `SD_TAEHV_ENCODE_CHUNK_MPX`, overlap 6 not 8: Wan 2.2 14B image to
+     * video at 720x1280 asked 5.7 GB in one chunk and failed; byte-identical at 320x544) and `dit/053` (two VAE tiles
+     * that barely overlap become three: the out-of-memory decode retry split 720 px into two halves meeting at a hard
+     * seam). Still ABI 108; skels unchanged.
+     * Before it, since 1.6.235: `dit-engine-abi108-a14fast`, CI 40137515324: flux3wan + `dit/046` (a Wan
+     * 2.2 14B block in token chunks: 832x480 5 s fits 4.5 GiB, byte-identical), `dit/047`/`048` (MOSS-Image edit
+     * references and a per-model reference preset, unused until the backend's `NM_DIT_NATIVE_EDIT`), `dit/049` (the
+     * 14B's high-noise Lightning LoRA reaches the high-noise expert: before it every tensor was filtered out and the
+     * first two steps ran undistilled) and `dit/050` (streamed weights load while the previous segment computes:
+     * 320x480 1 s 182 to 106 s, 480x832 1 s 372 to 273 s, byte-identical). Still ABI 108; skels unchanged.
+     * The TWENTIETH engine: `dit-engine-abi108-flux3wan`, CI 40107042364: the wanfa engine + `dit/042`
+     * (FLUX.3 Image Klein, a backport of upstream #2143), `dit/043` (its fused Q/K norm + rope), `dit/044` (Wan 2.2
+     * A14B's high-noise expert and per-expert LoRAs from the environment) and `dit/045` (FLUX.3's txt_in and mlp_out
+     * scaled through the NPU's fp16 matmul, which they overflowed: noise without it). Still ABI 108; skels unchanged.
+     * The NINETEENTH engine: `dit-engine-abi108-mossrope`, CI 39739946133: the eighteenth + `dit/035`,
+     * MOSS-Image's Q/K norm and rope as one fused op (its composed rope was ~13 of 18.7 s a step at 512², `docs/MOSS.md`
+     * §3). Still ABI 108; backend and skels unchanged.
+     *
+     * The EIGHTEENTH engine: `dit-engine-abi108`, CI 39248301752: the seventeenth + `dit/031` (Hexagon
+     * concat of contiguous tensors as HVX block copies: Wan decode 7.50 to 4.85 s, pictures bit-identical) + `dit/032`
+     * (**ABI 108**: `dit_gen_params.scheduler`, Karras and Exponential on the DiT samplers; backend 038). ⚠ A
+     * two-binary change: an ABI 107 backend refuses this engine and the other way round. New v73-v81 skels.
+     *
+     * The SEVENTEENTH engine: `dit-engine-abi107-hmxtest`, CI 39103362819: the sixteenth + `dit/030`, an
+     * HMX self-test at session start (one Q4_0 256x256 matmul on HMX against the CPU, one `ggml-hex: … HMX self-test:`
+     * line, kept in error reports by [BackendProcess.engineNpuLine]); the 8s Gen 3/4 question. S25: ok, rel-err 0.0003.
+     * Still ABI 107, backend and skels unchanged.
+     *
+     * The SIXTEENTH engine: `dit-engine-abi107-ideogram`, CI 39099673021: the fifteenth + `dit/029`,
+     * Ideogram 4's Q/K norm and rope as the fused `ggml_qknorm_rope` (its split-half rope reordered into the kernel's
+     * interleaved order; 73-85 s a step at 768² before, 36-42 s after, S25). Still ABI 107, backend and skels unchanged.
+     *
+     * The FIFTEENTH engine: `dit-engine-abi107-moss`, CI 39040008523: the fourteenth + `dit/028`,
+     * MOSS-Image (its DiT, the Qwen3.5 encoder with its tokenizer.json via `SD_QWEN35_TOKENIZER`, run-time LoRA on
+     * separate q/k/v; ported from upstream #2148, `docs/MOSS.md`). Still ABI 107, backend and skels unchanged.
+     *
+     * The FOURTEENTH engine: `dit-engine-abi107-lokr2`, CI 38978502945: the thirteenth + `dit/027`,
+     * LoKr's runtime forward with a factored w1/w2 in LyCORIS order (a tester's Krea 2 LoKr aborted on
+     * `ggml_can_mul_mat` at the first step, 2026-10-16). Still ABI 107, backend and skels unchanged.
+     *
+     * The THIRTEENTH engine: `dit-engine-abi107-zimage`, CI 38869095514: the twelfth + `dit/025`,
+     * Z-Image's `attention.out` pre-scaled 1/16 on Hexagon for non-FP8 weights (its result overflowed fp16, so every
+     * Q4_0/Q8_0 GGUF render was a NaN latent, `docs/DIT.md` §2e); what lets an 8 Gen 3 take Z-Image's Q4_0 build.
+     * Still ABI 107, backend unchanged; v79/v81 skels byte-identical.
+     *
+     * The TWELFTH engine: `dit-engine-abi107-encchunk`, CI 38850507798: the eleventh + `dit/024`,
+     * TAEHV encodes a long control video in overlapped time chunks (Wan Fun Control at 5 s, GitHub #40;
+     * byte-identical to the whole-clip encode). Still ABI 107, backend unchanged; v79/v81 skels byte-identical.
+     *
+     * The ELEVENTH engine: `dit-engine-abi107-iris`, CI 38776845309: the tenth + `dit/022`,
+     * Iris-3B (a pixel-space DiT, no VAE; its default schedule is Turbo's). Still ABI 107, so backend 035
+     * (`--type iris`) is the only other half; v79/v81 skels byte-identical.
+     *
+     * The TENTH engine (1.6.165): `dit-engine-abi107-refcap`, CI 38743114916: the ABI 107
+     * one + `dit/021`, a wired reference encoded at no more than `DIT_REF_MAX_PIXELS`, which backend 034
+     * sets per request below v79 (GitHub #35). Still ABI 107; v79/v81 skels byte-identical.
+     *
+     * The NINTH engine: ABI **107** (`dit-engine-abi107-fun`, CI 38704238843): the eighth + `dit/019`
+     * (Wan 2.2 Fun 5B Control) + `dit/020` (control frames and a reference picture on the video params),
+     * which backend 033 sends. ⚠ ABI 107 against a 106 backend is refused both ways: APK and URL move
+     * together. v79/v81 skels unchanged (byte-identical).
+     *
+     * The EIGHTH engine: ABI **106** — the Anima engine + Wan 2.2 video (`dit/009`,
+     * `010`, `012`, `013`, `016`, `017`: `generate_video`, `docs/VIDEO-GGML.md`). The backend moved
+     * with it (backend 028), so every DiT install re-fetches it once. CI run 38404727564; skels
+     * unchanged (012 is ggml's host side).
+     *
+     * The SEVENTH (1.6.141): the sixth + `dit/008`, Anima's fused ops (CI run 38253705642).
+     *
+     * The SIXTH engine (1.6.133): the fifth + `dit/007`, graph-cut points in Qwen Image
+     * 2.1's DiT so the budget can split it too (CI run 38105032541; skels unchanged).
+     *
+     * The FIFTH engine (1.6.129): the fourth + `dit/006`, which reads a VRAM budget
+     * from `DIT_MAX_VRAM` so an 8 Gen 3 splits a DiT it cannot map whole ([BackendProcess]).
+     * Its v79/v81 skels are byte-identical to the fourth's (CI run 38090219858; ggml unchanged).
+     *
+     * The FOURTH engine: upstream v3.0.0-alpha.4 (the fused DiT
+     * modulation, ~20% per step; Qwen 2.1's FP8 loader), `dit/003` unchanged,
+     * STILL ABI 105 — the header did not move, so the backend did not either.
+     * ⚠ Its v79/v81 skels came from the same CI run (37434737157) and ship in
+     * this APK's `assets/ditlibs`: a new engine is a new URL AND new skels.
+     *
+     * ⚠ So: a NEW engine build gets a new filename at a new tag, and this
+     * constant changes with it — [isInstalled] compares the stamp against this
+     * exact string, so changing it is what makes every existing install
+     * re-fetch. ⚠⚠ The corollary, and the way to get this wrong: do NOT
+     * re-upload the same engine under each release's tag. The URL changing is
+     * read as "the engine changed", and every user would re-download 22 MB per
+     * app update for nothing. Point at the release the engine LANDED in.
+     * (Same rule, same reason, as `Segmenter.URL`'s "a new filename per
+     * revision, never an upload over the old one".)
+     */
+    // ⭐ Current since 1.6.355: the line below + `dit/105` (GitHub #104, #105): a dead NPU process, a refused map, VTCM or
+    // HMX lock end the run with a reason instead of waiting for ever; `GGML_HEXAGON_MAX_BUFS` for the v69 trial. CI
+    // 46192423995, branch `dit-105-engine`. Still ABI 111; skels v69-v81 rebuilt (`../LocalDream/dit-engine-skel105`).
+    // Before it, since 1.6.343: `dit/101` (attention's V cast, ~1 %), `dit/103` (FLUX.1's schedule counts
+    // 2x2 patches: no brick texture), `dit/102` + `dit/104` (H3 Image's Euler Spectral, per request: [ModelCatalog.H3_SPECTRAL]).
+    // CI 44953449665, branch `dit-104-engine`. Still ABI 111; the skels are unchanged (ggml only).
+    // Before it, since 1.6.310: sched097 + `dit/099` (OpenCL only, a no-op here, so both lines stay level) + `dit/100`,
+    // MiniMax H3 Image (sd.cpp #2324 ported: the six PDD heads, its 2D VAE). CI 44406412683, branch `dit-100-engine`.
+    // Still ABI 111; the wrapper only. ⚠ The GPU engine has no `dit/100`: H3 Image is an NPU model (v79).
+    // Before it, since 1.6.295: keep095's line (`dit/094` Spectrum, `dit/095` kept runners, both off unless
+    // [BackendProcess.ditSpeedEnv] sets them) + `dit/097`, the schedules `linear_quadratic`, `beta57` and `radiance_shift`
+    // (GitHub #111). CI 43537069630 (NPU), 43537079267 (GPU), branch `dit-088-engine`. Still ABI 111; the wrapper only,
+    // skels are `dit/091`'s. ⚠ An older engine reads an unknown schedule as the model's own, so old and new mix safely.
+    // Before it, since 1.6.382 (GitHub #104 Round 2), `anima113`: the same + `dit/112`, Anima's tiny decoder on the NPU through
+    // HexAnima's QNN context and `vaerun` when `NM_ANIMA_VAERUN` is set ([HexAnima.animaEnv]), the CPU decode as its fallback,
+    // + `dit/113`, a flat QNN decode (Anima's `vaerun`, MOSS's `vaetile`) falls back to the engine's own decoder (a v69
+    // context ran on the S25's v79 and returned zeros). CI 49127792976 (NPU), 49127796437 (GPU), 49127800168 (GPU v82).
+    // ABI 111; skels unchanged.
+    // Before it, since 1.6.379: lora108 + `dit/111` (every Qwen tokenizer pre-splits as Hugging Face does: it was wrong on
+    // 14 of 33 test prompts, double spaces, upper-case contractions, non-ASCII digits; `docs/TOKENIZERS.md`) + `dit/109` and
+    // `dit/110` (GitHub #104, HexAnima's 8 Gen 1 route), which stay OFF unless `NM_ANIMA_EXTERN` / `NM_MOSS_EXTERN` are set,
+    // and only branch `hexanima-v69` sets them. S25 A/B: plain prompts byte-identical on Anima and MOSS. CI 49087779971. ABI 111.
+    // Before it, since 1.6.367: npufail105 + `dit/106` (skel only) + `dit/107` + `dit/108`: below v75, while a runtime
+    // LoRA is live (108 sets `GGML_HEXAGON_LORA_ACTIVE`), a matmul with input rows over 65,535 bytes takes HVX. Klein 9B
+    // with any LoRA stopped the NPU on an 8 Gen 2 at single_blocks' linear2 (GitHub #176); without a LoRA the same op is
+    // fine on HMX, and HVX there was 4x slower. CI 48198651471, branch `dit-107-engine`. ABI 111; skels = 106's.
+    // ⭐ Current: fuse173 + `dit/174` to `dit/183`, for the INT8-only chips (8s Gen 3, 8s Gen 4): LoRA on INT8 products (174), INT8 attention
+    // (175, in parts where the keys outgrow VTCM 183), INT8 convolutions so the picture decodes on the NPU (178), a 16-bit group norm that is
+    // right below v79 (182), and a refused decode tried in two large tiles before nine (180). On every NPU: an imported MOSS gets the fused ops
+    // (176, its pictures change once) and the loader no longer sleeps 200 ms per streamed segment (179). `dit/181` is a test switch.
+    // The skels also hold `dit/184`: the f32 group norm left the last 16 values of some chunks unwritten, which put coloured bars and a tint
+    // into decodes of some sizes (832x1216 on 8 MB of VTCM, 896x1152 on 4 MB): skels CI 50534251855, v85 50534262283; the engine file is the same.
+    // ⭐ And `dit/185` (since 1.6.431): v73 and v75 (8 Gen 2, 8 Gen 3) had the old attention softmax, -34 % cycles an attention op on an S25 forced
+    // to them. Only those two skels differ from 1.6.430's, CI 50591494278, branch `dit-185-fa-v75` (`docs/KROMA.md` §10a).
+    // CI 50518250063, branch `dit-178-all`; v85 50518260611; GPU 50518342481 and 50519287422 (v82), branch `dit-183-gpu`. ABI 111.
+    // Before it, since 1.6.423: fuse159 + `dit/147` and `dit/160` to `dit/173`. FLUX.2 Klein and Z-Image on the fused ops (a quarter fewer cycles a step in
+    // 16-bit, pictures at 45 dB), and their INT8 ([DitRoute.int8]): an fp8 weight is converted once and kept in its own memory, +1 %.
+    // `dit/171` keeps a DiT loaded between pictures ([DitMemoryPlan.keepsDit]). `docs/KROMA.md` §8. New skels v69-v85 again, for all three engines.
+    // CI 50440142241, branch `dit-173-engine`; v85 50440145289; GPU 50440148653 and 50440152100 (v82), branch `dit-173-gpu`. ABI 111.
+    // Before it, since 1.6.420: fuse135 + `dit/136` to `dit/146`, the fused ops in INT8 behind `GGML_HEXAGON_W8A8` ([DitRoute.int8],
+    // the person's pick) and cheaper fp16 attention, + `dit/150` to `dit/156`, Krea 2 streamed (its text half on the NPU, fused MLP,
+    // weights evicted before a run), + `dit/157`, a wrong NPU mapping is logged, + `dit/159`, a picture that decodes to static is
+    // decoded once more (the fault itself is NOT found, GitHub #202). Seeds: Krea 2 changes slightly once; MOSS and Anima at
+    // rounding level (35 and 32 dB against fuse135). The GPU engines carry the ggml-hexagon host patches and 159 only.
+    // ⚠ NEW skels v69-v85 go with all three: `dit/157` made the reply longer, so an older skel or engine aborts beside a new one;
+    // v85 is rebuilt too (the same list + `033b`, SDK 6.7, CI 50419183376; only the simulator has run it).
+    // CI 50417612041, branch `dit-157-engine`; GPU 50419294950 and 50419299564 (v82), branch `dit-157-gpu`. ABI 111.
+    // Before it, since 1.6.417: moss116 + `dit/117` to `dit/135`: a linear, its run-time LoRAs and what follows its output as
+    // one NPU op, attention with a quarter fewer cycles, the text encoder's output kept for a repeated prompt. S25, 1024²,
+    // seconds a step: MOSS 4 steps 10.2 to 6.4, Klein 4B fp8 + LoRA 7.0 to 5.0, Anima Turbo + LoRA 4.6 to 2.9
+    // ⚠ Anima's seeds change ONCE here: `dit/135` gives it ggml's own GELU (the NPU's shortcut was 1 % off) and `dit/133`
+    // fixes the scale of small 8-bit activation blocks. One step against the CPU: 24 dB with the GELU alone, 19 dB before.
+    // (`docs/KROMA.md` §7; `backend-patches/README.md` has each patch and its switch). ⚠ NEW skels v69-v81 in assets/ditlibs
+    // go with it; v85 keeps its old one and the new ops are refused there. CI 50314761689, branch `dit-120-engine`; GPU 50314768350
+    // and 50314775655 (v82), branch `dit-120-gpu`. ABI 111.
+    // Before it, since 1.6.399: i8hmx115 + `dit/116`: MOSS steps on HexAnima's 8 Gen 1 route reach the progress bar (the NPU
+    // route branch logged a start line the wrapper does not read, so every step went out with total 0; TG-001). Only the
+    // env-gated `NM_MOSS_EXTERN` path changes. CI 49908831639, branch `dit-116-engine`. ABI 111; skels = i8hmx115's.
+    // Before it, since 1.6.394: the anima113 line + `dit/114` (`NM_DIT_GUIDANCE`, FLUX.1 Fill at 30; published as `guid114`,
+    // never pinned alone) + `dit/115`, INT8 HMX (W8A8) from upstream ggml-hexagon (MIT), off unless `GGML_HEXAGON_W8A8` /
+    // `GGML_HEXAGON_HMX_I8ONLY` are set: the 8s Gen 3 / 8s Gen 4 route ([BackendProcess.hmxEnv]). CI 49223728850, branch
+    // `dit-115-w8a8`, byte-identical to the S25 A/B kit, where with both unset MOSS and Anima rendered the anima113
+    // pictures byte for byte (`docs/ENGINE-PERF.md` §5a). ABI 111; skels v69-v81 rebuilt (`../LocalDream/dit-engine-i8hmx115`).
+    // ⭐ Since 1.6.439: fuse183 + `dit/190`, SnapRef on Anima ([SnapRef], `docs/SNAPREF.md`): inert without `NM_SNAPREF`. The
+    // wrapper only: the skels are 1.6.431's, byte for byte. CI 50613999498, branch `dit-190-snapref`; GPU 50614011240 and
+    // 50614021137 (v82), branch `dit-190-gpu`. ABI 111.
+    private const val NPU_URL =
+        "https://github.com/AbrahamPaulJ/nightmare-mobile/releases/download/dit-engine-abi111-snapref190/dit-engine-abi111-snapref190.zip"
+
+    /**
+     * ⭐⭐ The Hexagon skels that go with [NPU_URL] and both GPU engines, by sha256: the files `assets/ditlibs` must hold. A dev or
+     * release build fails when it holds others (`buildSrc/.../StagedLibs.java`; the folder is gitignored, so a new pin does not move
+     * it). ⚠ A new engine moves these lines with its URL, and their archive goes up beside the engine as [SKELS_ZIP], where
+     * `tools/fetch_prebuilt_assets.sh` finds it. The script and the build read this list: keep one entry a line.
+     */
+    internal val SKELS: Map<String, String> = mapOf(
+        "libggml-htp-v69.so" to "221e06b3ffe30592665c97341dc0edb846eb9e2ed692ebd163ec6115e9325a67",
+        "libggml-htp-v73.so" to "f36d345d3773ce0c0d1e755ae7296c72f14c2f829b3666fc318b5a3b569c9ae2",
+        "libggml-htp-v75.so" to "21ad8fc792e0c9397a18db7fcdc69c83bb90573af395088f432658f1bf8ab374",
+        "libggml-htp-v79.so" to "3a6957ea58dc17515efdd691bad73e81b1a25304be411ce250507f5e3fc2bb7b",
+        "libggml-htp-v81.so" to "8ea19c577b4a27cd94641a1f476ee87568e98d02a95f140b7a88a2efc43272f2",
+        "libggml-htp-v85.so" to "d48c136877008458210fbbf0886e6002153a389957b11bb87644d517de232577",
+    )
+
+    /**
+     * ⭐ The archive of [SKELS] on the engine's GitHub release, read by `tools/fetch_prebuilt_assets.sh`. ⚠ Skels that change while the
+     * engine does not go up under a NEW name, never over the old file: every tag fetches the name it carries (v1.6.430: `ditlibs.zip`).
+     */
+    internal const val SKELS_ZIP = "ditlibs-185.zip"
+
+    /**
+     * ⭐⭐ The GPU variant ([DitGpu]): the same patch line + ggml's OpenCL backend with the Adreno kernels and `dit/067`
+     * (old drivers, Mali), `080` (the screen's turns), `081` (PR #28446). ⚠ It NEEDS `libOpenCL.so`, so only a phone
+     * that has one is ever given it ([DitGpu.hasOpenCl]); it keeps the Hexagon backend, so an NPU model still runs.
+     * Still ABI 110. Its own tag and file name, so the stamp tells the two apart and a switch re-fetches.
+     */
+    private const val GPU_URL =
+        "https://github.com/AbrahamPaulJ/nightmare-mobile/releases/download/dit-engine-abi111-snapref190-gpu/dit-engine-abi111-snapref190-gpu.zip"
+
+    /**
+     * ⭐ The GPU variant built `-march=armv8.2-a+fp16+dotprod` (GitHub #147): the same patches, for cores without the int8
+     * matrix instructions ([CpuFeatures.hasI8mm]). The Pixel 6 Pro's Tensor G1 died of SIGILL at the first CPU matmul
+     * on the i8mm build (its 244 `smmla`); this one has none. CI 44943887240, branch `dit-103-gpu`. ⚠ It moves with
+     * [GPU_URL]: a new GPU engine is built twice, the second time with that `cmake_args`.
+     */
+    private const val GPU_V82_URL =
+        "https://github.com/AbrahamPaulJ/nightmare-mobile/releases/download/dit-engine-abi111-snapref190-gpu-v82/dit-engine-abi111-snapref190-gpu-v82.zip"
+    private const val GPU_V82_BYTES = 24_131_974L
+    private const val GPU_V82_FILE_BYTES = 59_322_632L
+    private const val GPU_V82_SHA256 = "2d70afb47c7f228c7afa11f9d9b4c94f910b55acedeeb9934d9b5d54f94f3afb"
+
+    /** ⭐ Which of the two this phone runs: the GPU's wherever [DitGpu.wanted]. */
+    private val gpu: Boolean get() = DitGpu.wanted()
+
+    /** ⭐ …and of the GPU's two, the ARMv8.2 build on cores without i8mm. Every phone with an NPU engine has them. */
+    private val v82: Boolean get() = gpu && !CpuFeatures.hasI8mm
+
+    /** ⭐ The pinned engine's name, as its release is tagged ("dit-engine-abi111-fuse173"): the full log's engine line. */
+    val pin: String get() = URL.substringAfterLast('/').removeSuffix(".zip")
+
+    val URL: String get() = if (v82) GPU_V82_URL else if (gpu) GPU_URL else NPU_URL
+
+    /**
+     * ⭐ The same archive, byte for byte, on Hugging Face, where every model already comes from.
+     * A user report (2026-10-14): `Unable to resolve host "github.com"`, and the engine was the one
+     * download the app could not make. [install] tries [sources] in order; [SHA256] checks whichever
+     * answered, so a second source costs no integrity. ⚠ [URL] stays the version stamp either way.
+     * ⚠ A new engine uploads here too, under the same file name as its GitHub asset.
+     */
+    val HF_URL: String get() = current().hfUrl
+
+    /**
+     * ⭐ Where [install] looks, in order: GitHub first, unless the user chose a Hugging Face mirror in
+     * Settings (China: GitHub crawls there, a tester's report 2026-10-13), then Hugging Face first.
+     * [Prefs.apply] rewrites [HF_URL] to that mirror on the way out.
+     */
+    internal fun sources(downloadBase: String, v: Variant = current()): List<String> =
+        if (downloadBase != Prefs.HF_ORIGIN) listOf(v.hfUrl, v.url) else listOf(v.url, v.hfUrl)
+
+    /**
+     * ⭐ One engine variant's facts, read ONCE per install. ⚠⚠ Telegram Saved #8955 (an 8s Gen 3, 1.6.364): "no source
+     * answered. github.com: downloaded 23341563 bytes, expected 24007012; huggingface.co: the same". 23,341,563 was that
+     * build's NPU archive and 24,007,012 the GPU one: the GPU switch (or the chip probe) changed while the first
+     * download ran, so the source list still named the NPU archive and every size check read the GPU's. Both hosts
+     * "failed" at the same byte, and an install that got through would have stamped the NPU file with the GPU URL.
+     */
+    internal data class Variant(val url: String, val bytes: Long, val fileBytes: Long, val sha256: String) {
+        val hfUrl: String get() = "https://huggingface.co/AbrahamPJ/nightmare-dit-engine/resolve/main/" + url.substringAfterLast('/')
+    }
+
+    internal fun current(): Variant = when {
+        v82 -> Variant(GPU_V82_URL, GPU_V82_BYTES, GPU_V82_FILE_BYTES, GPU_V82_SHA256)
+        gpu -> Variant(GPU_URL, GPU_BYTES, GPU_FILE_BYTES, GPU_SHA256)
+        else -> Variant(NPU_URL, NPU_BYTES, NPU_FILE_BYTES, NPU_SHA256)
+    }
+
+    /** ⚠ The ARCHIVE's size, measured off the file that was uploaded. */
+    val BYTES: Long get() = current().bytes
+    private const val NPU_BYTES = 23424390L
+    private const val NPU_SHA256 = "3390faa586fda9be6eb2bff8f6aa5c049338a1cb74c7e8fa614133a6c12c8938"
+
+    /** The unpacked `.so`, checked after extraction. */
+    /** ⚠ Public so a test can build an engine fixture without the network. */
+    val FILE_BYTES: Long get() = if (v82) GPU_V82_FILE_BYTES else if (gpu) GPU_FILE_BYTES else NPU_FILE_BYTES
+    private const val NPU_FILE_BYTES = 56552104L
+
+    /**
+     * ⭐ The GPU variant: CI 41781422175 (branch `gpu-110`), the NPU list + 067 + 080 + 081 + `085`, `opencl=true`.
+     * ⭐ ABI 111 (both engines, CI 41781412760 for the NPU one): `dit/086` an imported ESRGAN's `upscale()` and `087`
+     * Real-ESRGAN x2/x1 (Fancy AI, Apache-2.0); the backend's /upscale calls it (054). Skels unchanged.
+     * ⚠ 085: the Adreno Q4_0/Q5 GEMM wrote every 080 token chunk at the output's first rows: grey pictures on any GPU
+     * without the dense DP4A kernel (an 8 Gen 1, Saved #7647; the S25 with it off). Skels unchanged.
+     */
+    // ⭐ Current since 1.6.399: the same + `dit/116` (MOSS steps on the 8 Gen 1 route reach the bar), CI 49908907467 (and
+    // 49908913657 for v82), branch `dit-116-gpu`.
+    // Before it, since 1.6.394: the same + `dit/114` + `dit/115` (INT8 HMX for the NPU models this engine also runs, off unless
+    // [BackendProcess.hmxEnv] sets it), CI 49872730729 (and 49872750108 for v82), branch `dit-115-gpu`, whose 115 file differs
+    // from the NPU one in one hunk's context only (this list has no `dit/098` / `dit/105`).
+    // Before it, since 1.6.382: the same + `dit/112` (Anima's decoder on the NPU, env-gated) + `dit/113` (a flat QNN decode falls
+    // back), CI 49127796437 (and 49127800168 for v82), branch `dit-109-gpu`.
+    // Before it, since 1.6.379: the same + `dit/111` and the env-gated `dit/109` / `dit/110` (off on main), CI 49087773301 (and
+    // 49087776478 for v82), branch `dit-109-gpu`.
+    // Before it, since 1.6.309: sched097-gpu + `dit/099`, Z-Image's attention.out scaled 1/16 on OpenCL as on Hexagon
+    // (`dit/025`). The plain Adreno Q4_0 GEMM accumulates in half8, so every Z-Image-family model (NitroFusion 2) came out
+    // a flat green frame on any GPU without the dense DP4A kernel (item 84, an 8s Gen 4; the S25 with it off).
+    // CI 44389663044, branch `dit-099-engine`. Still ABI 111, the wrapper only; the NPU engine is unchanged.
+    private const val GPU_BYTES = 24_132_418L
+    private const val GPU_FILE_BYTES = 59_324_760L
+    private const val GPU_SHA256 = "d0e94fb29790a4268c2c8e6c02681214606f95d600465bf79830e9e692e75a7a"
+
+    /**
+     * ⚠ A deviation from [com.abrah.nightmare.segment.Segmenter], which checks
+     * length alone: this archive holds NATIVE CODE that a child process will
+     * `dlopen`, and a length check cannot tell a truncated-then-resumed
+     * download from a correct one. Hashing 22 MB costs ~100 ms once.
+     * ⭐ It is the digest GitHub publishes for the release asset, so there is
+     * no second place to keep it in step.
+     */
+    private val SHA256: String get() = current().sha256
+
+    fun dir(context: Context): File = BackendProcess.runtimeDir(context)
+
+    fun file(context: Context): File = File(dir(context), FILE)
+
+    /** ⚠ Holds the [URL] it was installed from — see that constant. */
+    private fun stamp(context: Context) = File(dir(context), ".dit-engine")
+
+    private fun installedUrl(context: Context): String? =
+        runCatching { stamp(context).readText().trim() }.getOrNull()
+
+    /** Present, the right size, AND from the URL this build names; on the GPU, with its tiny decoders ([DitGpu]). */
+    /**
+     * ⭐ The engine this setting wants is the live one, or is made live from the one kept beside it ([restoreSpare]: two
+     * renames, nothing downloaded). ⚠ The switch flipped anywhere but Settings (the API's `dit_gpu`, a restored backup)
+     * left the other variant live, and `POST /run` refused "needs the DiT engine" with it on the phone (2026-11-15).
+     */
+    fun isInstalled(context: Context): Boolean {
+        if (liveIsWanted(context)) return true
+        if (!synchronized(this) { liveIsWanted(context) || restoreSpare(context) }) return false
+        Log.i(TAG, "switched to the kept ${variantOf(URL)} engine, nothing downloaded")
+        installed = true
+        return liveIsWanted(context)
+    }
+
+    private fun liveIsWanted(context: Context): Boolean =
+        file(context).length() == FILE_BYTES && installedUrl(context) == URL && (!gpu || DitGpu.taesPresent(context))
+
+    fun bytesOnDisk(context: Context): Long = file(context).length()
+
+    /**
+     * ⭐ The cheap answer for a launch path that should not hash or stat on
+     * every render. Refreshed by [install], [delete] and app start.
+     */
+    @Volatile
+    var installed: Boolean = false
+        private set
+
+    fun refresh(context: Context) {
+        installed = isInstalled(context)
+    }
+
+    /**
+     * Fetch and unpack. ⚠ Blocking — off the main thread.
+     *
+     * ⚠⚠ One at a time, and the second caller re-checks: two DiT installs (or an install and an import) both
+     * appended to the same `dit-engine.zip.part` and unpacked into the same `.so.part`, and one renamed it while
+     * the other still wrote, so a short engine could be stamped installed. [ModelInstaller]'s guard is per
+     * MODEL id; the engine is shared by all of them.
+     */
+    fun install(
+        context: Context,
+        onProgress: (ModelInstaller.Progress) -> Unit,
+        isCancelled: () -> Boolean = { false },
+    ) = synchronized(installLock) {
+        if (isInstalled(context)) {
+            refresh(context)
+            return@synchronized
+        }
+        pruneSpares(context)
+        // ⭐ The GPU switch flipped back: the wanted variant is a spare beside the live one, two renames away.
+        if (restoreSpare(context)) {
+            if (gpu && !DitGpu.taesPresent(context)) DitGpu.installTaes(context, onProgress, isCancelled)
+            refresh(context)
+            Log.i(TAG, "$LABEL: switched to the kept ${variantOf(URL)} engine, nothing downloaded")
+            return@synchronized
+        }
+        // ⚠ The engine right and only a tiny decoder missing: fetch that, not the 23 MB again.
+        if (gpu && file(context).length() == FILE_BYTES && installedUrl(context) == URL) {
+            DitGpu.installTaes(context, onProgress, isCancelled)
+            refresh(context)
+            return@synchronized
+        }
+        installOnce(context, onProgress, isCancelled)
+    }
+
+    private val installLock = Any()
+
+    private fun installOnce(
+        context: Context,
+        onProgress: (ModelInstaller.Progress) -> Unit,
+        isCancelled: () -> Boolean,
+    ) {
+        val dir = dir(context).apply { mkdirs() }
+        val zip = File(dir, "dit-engine.zip.part")
+        // ⚠⚠ The variant read once ([Variant]): the switch may flip while 23 MB downloads.
+        val v = current()
+        // ⚠ A partial of another archive (the variant changed since it was cut) is not resumed: same file name.
+        val partOf = File(dir, "dit-engine.zip.part.url")
+        if (zip.exists() && runCatching { partOf.readText().trim() }.getOrNull() != v.url) zip.delete()
+        partOf.writeText(v.url)
+        // ⭐ One archive, two hosts: a partial from one resumes from the other (the bytes are the same),
+        // and a failure on the first is only logged unless the second fails too.
+        val failures = mutableListOf<String>()
+        for (src in sources(Prefs.downloadBase, v)) {
+            try {
+                UpscalerCatalog.download(src, zip, v.bytes, onProgress, isCancelled)
+                if (zip.length() != v.bytes) {
+                    val got = zip.length()
+                    zip.delete()
+                    throw IOException("downloaded $got bytes, expected ${v.bytes}")
+                }
+                onProgress(ModelInstaller.Progress("verifying", 0, 0))
+                val got = sha256(zip)
+                if (got != v.sha256) {
+                    zip.delete()
+                    throw IOException("archive sha256 is $got, expected ${v.sha256}. The download is corrupt")
+                }
+                failures.clear()
+                break
+            } catch (e: ModelInstaller.Cancelled) {
+                throw e
+            } catch (e: IOException) {
+                Log.w(TAG, "$LABEL from ${java.net.URL(src).host} failed: ${e.message}")
+                failures += "${java.net.URL(src).host}: ${e.message}"
+            }
+        }
+        if (failures.isNotEmpty()) throw IOException("$LABEL: no source answered. ${failures.joinToString("; ")}")
+        unpack(context, zip, v, onProgress, isCancelled)
+        partOf.delete()
+        // ⭐ The GPU variant's tiny decoders come with it (~20 MB), so a model on the GPU never launches without one.
+        if (gpu) DitGpu.installTaes(context, onProgress, isCancelled)
+        // ⭐ Anima's tiny decoder on the INT8-only chips. ⚠ The engine is in and works without it, so a failed fetch is only logged.
+        if (DeviceProbe.caps().ditI8Hmx && Prefs.ditTaesd) {
+            runCatching { DitGpu.installInt8Tae(context, onProgress, isCancelled) }.onFailure { Log.w(TAG, "taew2_1: ${it.message}; Anima decodes on the CPU") }
+        }
+        refresh(context)
+    }
+
+    /**
+     * ⭐ An engine archive pushed by hand (the harness's `engine_sideload`), checked against THIS build's [BYTES] and
+     * [SHA256] exactly as a download is: a new engine is A/B'd on the phone before its release exists, and publishing
+     * the same bytes under [URL] afterwards changes nothing on a phone that sideloaded them.
+     */
+    fun installFrom(context: Context, archive: File) = synchronized(installLock) {
+        val zip = File(dir(context).apply { mkdirs() }, "dit-engine.zip.part")
+        archive.copyTo(zip, overwrite = true)
+        val v = current()
+        if (zip.length() != v.bytes || sha256(zip) != v.sha256) {
+            zip.delete()
+            throw IOException("$LABEL: ${archive.name} is not this build's engine (${archive.length()} bytes)")
+        }
+        unpack(context, zip, v, {}, { false })
+    }
+
+    private fun unpack(
+        context: Context,
+        zip: File,
+        v: Variant,
+        onProgress: (ModelInstaller.Progress) -> Unit,
+        isCancelled: () -> Boolean,
+    ) {
+        onProgress(ModelInstaller.Progress("extracting", 0, 0))
+        // ⚠⚠⚠ `.part` then RENAME, never a write in place — and here that is
+        // not only about an interrupted unpack leaving a truncated file.
+        // `FileOutputStream` opens with `O_TRUNC`, and truncating a file zaps
+        // every page of every mapping of it, COW'd pages included, which
+        // discards the linker's `.got.plt` fixups and SIGSEGVs whoever holds
+        // it open. That is exactly the "ONE render per process" bug
+        // (`docs/NEODRAGON.md` §5b, and the note on
+        // [BackendProcess.prepareRuntime]). A re-install while a backend has
+        // the engine `dlopen`'d is the same hazard; a rename swaps the
+        // directory entry and leaves the old inode intact for that process.
+        val tmp = File(dir(context), "$FILE.part")
+        var extracted = false
+        ZipInputStream(zip.inputStream().buffered(1 shl 16)).use { z ->
+            while (true) {
+                val entry = z.nextEntry ?: break
+                if (entry.isDirectory || entry.name.substringAfterLast('/') != FILE) {
+                    z.closeEntry()
+                    continue
+                }
+                if (isCancelled()) throw ModelInstaller.Cancelled()
+                tmp.outputStream().use { out -> z.copyTo(out, 1 shl 16) }
+                extracted = true
+                z.closeEntry()
+            }
+        }
+        if (!extracted) throw IOException("$LABEL: the archive had no $FILE")
+        if (tmp.length() != v.fileBytes) {
+            val n = tmp.length()
+            tmp.delete()
+            throw IOException("$LABEL: unpacked $n bytes, expected ${v.fileBytes}")
+        }
+        tmp.setReadable(true, false)
+        tmp.setExecutable(true, false)
+        // ⭐ The other variant, when it is the live one, is kept as a spare rather than overwritten ([restoreSpare]).
+        keepLiveAsSpare(context, v.url)
+        // ⚠ Same directory, same filesystem, so this is `rename(2)`: atomic,
+        // and it never truncates the file it replaces.
+        if (!tmp.renameTo(file(context))) throw IOException("$LABEL: cannot replace ${file(context)}")
+        zip.delete()
+        stamp(context).writeText(v.url)
+        refresh(context)
+        Log.i(TAG, "installed $LABEL (${bytesOnDisk(context)} bytes)")
+    }
+
+    fun delete(context: Context) {
+        file(context).delete()
+        stamp(context).delete()
+        for (v in listOf("npu", "gpu")) { spare(context, v).delete(); spareStamp(context, v).delete() }
+        refresh(context)
+    }
+
+    // ⭐⭐ Both variants kept (the user, 2026-11-14: turning the GPU switch off asked for downloads). The GPU and NPU
+    // engines are one file name, so each switch overwrote the other and the next Run asked for 23 MB again. Now the
+    // live one is renamed to `libdit_engine.so.<variant>` when the other is installed, and renamed back when the
+    // switch flips back: ~57 MB more on disk, no download either way. ⚠ Renames only, never a write in place: a
+    // backend may hold the live file mapped ([unpack]'s note), and a rename leaves its inode alone.
+
+    internal fun variantOf(url: String?): String? = when (url) {
+        GPU_URL -> "gpu"
+        NPU_URL -> "npu"
+        else -> null
+    }
+
+    private fun spare(context: Context, variant: String) = File(dir(context), "$FILE.$variant")
+    private fun spareStamp(context: Context, variant: String) = File(dir(context), ".dit-engine.$variant")
+    private fun sizeOf(url: String) = if (url == GPU_URL) GPU_FILE_BYTES else NPU_FILE_BYTES
+
+    /** The live engine, when it is the OTHER current variant and whole, becomes that variant's spare. */
+    private fun keepLiveAsSpare(context: Context, wanted: String = URL) {
+        val url = installedUrl(context) ?: return
+        if (url == wanted) return
+        val v = variantOf(url) ?: return
+        val live = file(context)
+        if (live.length() != sizeOf(url)) return
+        if (live.renameTo(spare(context, v))) {
+            spareStamp(context, v).writeText(url)
+            stamp(context).delete()
+        }
+    }
+
+    /** ⭐ The wanted variant's spare made live: true when it was there, whole and current. */
+    private fun restoreSpare(context: Context): Boolean {
+        val want = current()
+        val v = variantOf(want.url) ?: return false
+        val s = spare(context, v)
+        if (s.length() != want.fileBytes) return false
+        if (runCatching { spareStamp(context, v).readText().trim() }.getOrNull() != want.url) return false
+        keepLiveAsSpare(context, want.url)
+        if (!s.renameTo(file(context))) return false
+        spareStamp(context, v).delete()
+        stamp(context).writeText(want.url)
+        return true
+    }
+
+    /** ⚠ A spare from an older engine (its URL is neither current one) is 57 MB nobody will run again. */
+    private fun pruneSpares(context: Context) {
+        for (v in listOf("npu", "gpu")) {
+            val url = runCatching { spareStamp(context, v).readText().trim() }.getOrNull()
+            if (url == null || variantOf(url) != v || spare(context, v).length() != sizeOf(url)) {
+                spare(context, v).delete()
+                spareStamp(context, v).delete()
+            }
+        }
+    }
+
+    private fun sha256(f: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        f.inputStream().buffered(1 shl 16).use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+}
