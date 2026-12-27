@@ -4924,7 +4924,7 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val photo = ops.images.get(picture) ?: com.abrah.nightmare.AddObjects.load(ctx, picture)
                         ?: throw java.io.IOException(ctx.getString(com.abrah.nightmare.R.string.describe_unreadable))
-                    val text = mode.describe(ctx, photo) ?: throw java.io.IOException(mode.model.label)
+                    mode.describe(ctx, photo) ?: throw java.io.IOException(mode.model.label)
                 }
             }
             out.onSuccess { done(it) }.onFailure { e ->
