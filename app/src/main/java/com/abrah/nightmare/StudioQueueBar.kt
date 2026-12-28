@@ -2,11 +2,9 @@ package com.abrah.nightmare
 
 import android.os.SystemClock
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -14,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -26,36 +23,6 @@ import kotlinx.coroutines.delay
 private val soft=Color(0xffc4ccd8)
 private val card=Color(0xff2a2e36)
 private val snug=PaddingValues(horizontal=10.dp)
-
-/** One tab per open workflow. The + stays in view while the names scroll. */
-@Composable internal fun TabStrip(vm:StudioEngine,close:(WorkTab)->Unit)=Tight {
-    val accent=MaterialTheme.colorScheme.primary
-    val list=rememberLazyListState()
-    LaunchedEffect(vm.tab,vm.tabs.size) { list.animateScrollToItem(vm.tab.coerceAtLeast(0)) }
-    Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-        LazyRow(Modifier.weight(1f),state=list,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(vm.tabs,key={_,t->t.id}) { i,t ->
-                val on=i==vm.tab
-                Column(Modifier.width(IntrinsicSize.Max).clip(RoundedCornerShape(topStart=10.dp,topEnd=10.dp)).background(if(on)card else Color.Transparent)) {
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        Row(Modifier.selectable(on,role=Role.Tab){vm.switchTab(i)}
-                            .semantics{if(t.dirty)stateDescription="Unsaved changes"}
-                            .heightIn(min=38.dp).padding(start=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                            if(t.dirty)Box(Modifier.padding(end=6.dp).size(6.dp).background(accent,CircleShape))
-                            Text(t.name,Modifier.widthIn(min=36.dp,max=136.dp),fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
-                                fontWeight=if(on)FontWeight.SemiBold else FontWeight.Normal,color=if(on)Color.White else soft)
-                        }
-                        IconButton(onClick={close(t)},modifier=Modifier.size(38.dp).semantics{contentDescription="Close ${t.name}"}) {
-                            Text("×",fontSize=17.sp,color=soft)
-                        }
-                    }
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(if(on)accent else Color.Transparent))
-                }
-            }
-        }
-        IconButton(onClick={vm.newTab()},modifier=Modifier.semantics{contentDescription="New workflow tab"}) { Text("+",fontSize=22.sp,color=accent) }
-    }
-}
 
 /** The running job: stage, time, pause and stop. */
 @Composable internal fun RenderProgress(vm:StudioEngine,modifier:Modifier=Modifier) {
@@ -94,57 +61,118 @@ private val snug=PaddingValues(horizontal=10.dp)
     } }
 }
 
-/** Canvas tools, the image title and Queue Prompt. */
-@Composable internal fun QueueBar(vm:StudioEngine,wide:Boolean,ready:Boolean,zoom:Int,add:()->Unit,fit:()->Unit,title:(Int)->Unit,queue:()->Unit)=Tight {
-    val busy=vm.busy
-    val accent=MaterialTheme.colorScheme.primary
-    val output=vm.graph.saveNode()
-    val status=vm.status.takeUnless{busy || it=="Ready"}
-    @Composable fun name(modifier:Modifier) = output?.let { n ->
-        Surface(onClick={title(n.id)},modifier=modifier.height(if(wide)40.dp else 48.dp),shape=RoundedCornerShape(12.dp),color=card,contentColor=Color.White) {
-            Column(Modifier.padding(horizontal=12.dp),verticalArrangement=Arrangement.Center) {
-                Text("Image title",fontSize=10.sp,lineHeight=12.sp,color=soft,maxLines=1)
-                Text(n.value("prefix"),fontSize=14.sp,lineHeight=18.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+@Composable internal fun CanvasTools(
+    vm: StudioEngine, zoom: Int, add: () -> Unit, fit: () -> Unit, modifier: Modifier = Modifier,
+    compact: Boolean = false
+) = Tight {
+    val shape = RoundedCornerShape(14.dp)
+    val border = BorderStroke(1.dp, StudioChrome.divider)
+    val locked = vm.graph.nodes.isNotEmpty() && vm.graph.nodes.all { it.pinned }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(onClick = add, shape = shape, color = StudioChrome.well, border = border,
+            modifier = Modifier.semantics { contentDescription = "Add node" }) {
+            Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StudioGlyph(StudioIcon.PLUS, tint = MaterialTheme.colorScheme.primary)
+                if (!compact) Text("Node", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (!compact) Spacer(Modifier.weight(1f))
+        Surface(shape = shape, color = StudioChrome.well, border = border) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clickable(role = Role.Button, onClickLabel = "Fit all nodes", onClick = fit)
+                    .heightIn(min = 44.dp).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StudioGlyph(StudioIcon.FIT, 16)
+                    Text("$zoom%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                VerticalDivider(Modifier.height(20.dp), color = StudioChrome.divider)
+                IconButton(enabled = vm.graph.nodes.isNotEmpty(),
+                    onClick = { vm.change(vm.graph.pin(vm.graph.index.keys, !locked)) },
+                    modifier = Modifier.size(44.dp).semantics {
+                        contentDescription = if (locked) "Unlock all nodes" else "Lock all nodes"
+                    }) {
+                    StudioGlyph(if (locked) StudioIcon.LOCK else StudioIcon.UNLOCK, 17)
+                }
             }
         }
     }
-    @Composable fun run(modifier:Modifier) = Button(onClick=queue,enabled=!vm.releasing && !vm.importing,modifier=modifier.height(if(wide)40.dp else 48.dp),
-        shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=14.dp),
-        // Quieter while a job runs, because it only adds to the queue.
-        colors=if(busy)ButtonDefaults.buttonColors(containerColor=Color(0xff274766),contentColor=Color.White)
-            else ButtonDefaults.buttonColors(containerColor=accent,contentColor=Color(0xff0f1824))) {
-        Text(when { !ready->"Set up MOSS"; vm.importing->"Importing…"; busy->"+  Add to queue"; else->"▶  Queue Prompt" },
-            fontSize=if(wide)14.sp else 16.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+}
+
+@Composable internal fun QueueBar(
+    vm: StudioEngine, wide: Boolean, ready: Boolean, zoom: Int,
+    add: () -> Unit, fit: () -> Unit, queue: () -> Unit
+) = Tight {
+    val busy = vm.busy
+    val guide=remember(vm.graph){
+        if(vm.graph.nodes.none{it.kind==StudioType.REFERENCE && it.standalone && !it.bypassed &&
+            it.value("photo").isNotBlank() && it.value("influence").toDoubleOrNull()!=0.0})null
+        else runCatching{vm.graph.pipeline().let{p->
+            val used=p.guides.count{it.standalone}
+            if(used==0)"Reference inactive · no MOSS text pass" else "$used "+(if(used==1)"reference" else "references")+" → KSampler #"+p.sampler
+        }}.getOrElse{"Check references and workflow in Queue"}
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal=8.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(wide)6.dp else 0.dp)) {
-            TextButton(onClick=add,contentPadding=snug) { Text("+ Node",maxLines=1) }
-            TextButton(onClick=fit,contentPadding=snug) { Text("Fit · $zoom%",maxLines=1) }
-            if(wide && status!=null)Text(status,Modifier.weight(1f),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=soft)
-            else Spacer(Modifier.weight(1f))
-            TextButton(onClick={vm.panel="Queue"},contentPadding=snug,modifier=Modifier.clearAndSetSemantics{contentDescription=QueueCount.spoken(vm.started,vm.waiting);role=Role.Button;onClick{vm.panel="Queue";true}}) {
-                Text(QueueCount.label(vm.started,vm.waiting),maxLines=1)
-            }
-            if(wide) {
-                HistoryButton(vm,Modifier.height(40.dp),true)
-                name(Modifier.widthIn(max=180.dp))
-                run(Modifier)
+    @Composable fun status(modifier: Modifier) {
+        Row(modifier.clickable(role = Role.Button, onClickLabel = "Performance and recovery") {
+            vm.panel = "Performance & recovery"
+        }.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(6.dp).background(if (ready) MaterialTheme.colorScheme.primary else Color(0xffffc582), CircleShape))
+            Text(if (!ready) "Setup" else if (busy) "Running" else "Ready", color = soft, fontSize = 12.sp)
+            if (vm.showStats) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { StatsStrip(vm) }
+                StudioGlyph(StudioIcon.NEXT, 14, soft)
             }
         }
-        if(!wide) {
-            if(status!=null)Text(status,Modifier.padding(start=10.dp,end=10.dp,bottom=6.dp),fontSize=12.sp,lineHeight=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis,color=soft)
-            Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                HistoryButton(vm,Modifier.size(60.dp,48.dp),false)
-                name(Modifier.weight(.38f))
-                run(Modifier.weight(.62f))
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+        if(!busy && guide!=null)Note(guide,StudioChrome.mint)
+        if (!busy && vm.status.isNotBlank() && vm.status != "Ready")
+            Text(vm.status, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = soft)
+        if (!wide) status(Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (wide) {
+                CanvasTools(vm, zoom, add, fit, compact = true)
+                status(Modifier.weight(1f))
             }
-        } else Spacer(Modifier.height(4.dp))
+            Button(onClick = { vm.panel = "Queue" }, shape = RoundedCornerShape(13.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = StudioChrome.button, contentColor = Color.White),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = (if (wide) Modifier else Modifier.weight(.4f)).heightIn(min = 48.dp).clearAndSetSemantics {
+                    contentDescription = QueueCount.spoken(vm.started, vm.waiting)
+                    role = Role.Button
+                    onClick { vm.panel = "Queue"; true }
+                }) {
+                if (vm.waiting == 0) {
+                    StudioGlyph(StudioIcon.QUEUE, 17)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(QueueCount.label(vm.started, vm.waiting), fontSize = 13.sp, maxLines = 2)
+            }
+            Button(onClick = queue, enabled = !vm.releasing && !vm.importing,
+                modifier = (if (wide) Modifier.widthIn(min = 134.dp) else Modifier.weight(.6f)).heightIn(min = 48.dp),
+                shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 12.dp),
+                colors = if (busy) ButtonDefaults.buttonColors(containerColor = StudioChrome.well,
+                    contentColor = MaterialTheme.colorScheme.primary) else ButtonDefaults.buttonColors()) {
+                if (ready && !vm.importing) {
+                    StudioGlyph(if (busy) StudioIcon.PLUS else StudioIcon.PLAY, 16)
+                    Spacer(Modifier.width(7.dp))
+                }
+                Text(when {
+                    !ready -> "Set up MOSS"
+                    vm.importing -> "Importing…"
+                    busy -> "Add to queue"
+                    else -> "Generate"
+                }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
 @Composable internal fun WaitingJob(vm:StudioEngine,i:Int,g:StudioGraph) {
     val detail=remember(g) { runCatching { g.compile().let{"${it.width} × ${it.height}   ·   seed ${it.seed}   ·   ${it.scheduler}   ·   CFG ${it.cfg}"} }.getOrDefault("") }
-    Surface(Modifier.fillMaxWidth(),shape=RoundedCornerShape(10.dp),color=Color(0xff1f2126),contentColor=MaterialTheme.colorScheme.onSurface) {
+    Surface(Modifier.fillMaxWidth(),shape=RoundedCornerShape(10.dp),color=StudioChrome.well,contentColor=MaterialTheme.colorScheme.onSurface) {
         Row(Modifier.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical=6.dp)) {
                 Text("${i+1}.  "+g.title().ifEmpty{"Preview"},fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)

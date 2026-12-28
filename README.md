@@ -6,11 +6,11 @@
 
 You build a workflow by connecting nodes: models, prompts, a sampler, detail and upscale steps, then save. The phone's own Snapdragon NPU runs the [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) model. The app has no network permission, so prompts and pictures stay on the phone. There is no account, server or subscription.
 
-- **[Download](../../releases/latest)**: app, models and workflow
+- **[Download the 0.9.6 debug APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v0.9.6/Pocket-Graph-Studio-0.9.6.apk)**
 - **[Test results and pictures](docs/TESTING.md#results)**: speed, heat and memory on a real phone
 - **[User guide](docs/GUIDE.md)**: how to use the app
 - **[Model files](docs/MODELS.md)**: what each file is and where it came from
-- **[What's new](#whats-new-in-0812)**: latest changes
+- **[What's new](#whats-new-in-096)**: latest changes
 
 ## Sample pictures
 
@@ -36,7 +36,7 @@ All three used seed 170593567, 4 steps and CFG 1.25. [See all six sizes, the ful
 - **Workflow tabs.** Up to eight open at once, each with its own undo history.
 - **Four-step images.** The included speed LoRA cuts a render to four sampling steps.
 - **Structured prompts (experimental, but working).** [Advanced Prompt](#advanced-prompt-experimental-but-working) describes each person or object separately, plus the scene, light and camera.
-- **Image references.** Up to three active pictures can guide a render, each with strength, crop and mask.
+- **Image references.** Choose up to three local images in standalone nodes. Adjust strength, turn a guide off, or clear it. The first MOSS text pass picks up the active images automatically.
 - **LoRAs.** Stack them, set strength, switch each one off. If a LoRA needs a trigger word, the app adds it to the prompt for you.
 - **Real detail, then size.** Face, hand and foot repair, High-res Refine, and Neural or Real-ESRGAN upscaling, up to about 9.4 megapixels (3072 × 3072).
 - **Editing.** Image to image, inpaint, outpaint, regional prompts, pose, background removal and replacement.
@@ -63,10 +63,10 @@ All results here use the 4-step LoRA.
 
 ## Install
 
-The app and models are on the [release page](../../releases/latest).
+The [0.9.6 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v0.9.6) includes the app. The [MOSS model files](docs/MODELS.md) are separate.
 
-1. Download `Pocket-Graph-Studio-0.8.12.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
-2. On a PC, download the MOSS files into one folder. GitHub limits file size, so the two largest are in parts. Put `join-models.ps1` in that folder and run:
+1. Download `Pocket-Graph-Studio-0.9.6.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
+2. On a PC, download the MOSS files into one folder. If you have a split pack, put [`join-models.ps1`](tools/join-models.ps1) in that folder and run:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\join-models.ps1
@@ -75,7 +75,7 @@ The app and models are on the [release page](../../releases/latest).
    It joins the parts, checks every SHA-256 and makes a `MOSS-S24` folder with five files (9.5 GB).
 3. Copy the `MOSS-S24` folder to the phone's **Download** folder with a USB cable.
 4. Open the app and choose **Use MOSS-S24 in place**, then pick that folder.
-5. Tap **Queue Prompt** to try the workflow that is already open. Its seed is fixed, so it makes the same picture each time. For a different one, tap **KSampler** and choose **New seed every run**, then **Apply**.
+5. Tap **Generate** to try the workflow that is already open. Its seed is fixed, so it makes the same picture each time. For a different one, tap **KSampler** and choose **New seed every run**, then **Apply**.
 6. For larger pictures, choose **Menu → Workflow → Import JSON or PNG** and open `PocketGraph-Refine-3072.json`.
 
 macOS and Linux commands, and the original download links, are in [docs/MODELS.md](docs/MODELS.md).
@@ -93,7 +93,7 @@ macOS and Linux commands, and the original download links, are in [docs/MODELS.m
 | `Snapshot-Photo-v15.safetensors` | Optional phone-photo style LoRA, trigger `photo` | safetensors | 159 MB |
 | `MOSS-Image-NSFW-Uncensored-LoRA-ComfyUI.safetensors` | Optional **adult-content (18+)** LoRA, trigger `moss_xvstyle`. Not hosted here: [Hugging Face page](https://huggingface.co/axiomofmind/Moss-image-nsfw-uncensored-lora) | safetensors | 74 MB |
 
-The first five are the required pack. The other three are optional. All except the 18+ LoRA are on the [release page](../../releases/latest). All of them were published by their authors under Apache-2.0. [Sources, checksums and credits](docs/MODELS.md).
+The first five are the required pack. The other three are optional. All of them were published by their authors under Apache-2.0. [Sources, checksums and credits](docs/MODELS.md).
 
 ### Why is Huihui in five parts?
 
@@ -102,11 +102,11 @@ The first five are the required pack. The other three are optional. All except t
 - **You need all five.** One part does nothing by itself. They are not five models or five quality levels.
 - **Nothing is lost.** Joined in order, they are byte for byte the same as the original file.
 
-**Is it required?** No. Huihui is an optional replacement for the standard text encoder, the part that reads your prompt. It has its refusal training removed. It does not write prompts for you, and its effect on pictures is experimental.
+**Is it required?** No. Huihui is an optional replacement for the standard text encoder, the part that reads your prompt. It has its refusal training removed. It also powers optional offline chat and local prompt completion.
 
 **Use it in Pocket Graph Studio.** You do not need to join anything:
 
-1. Download all five parts from the [release page](../../releases/latest) to your phone. Allow about 11 GB of free space.
+1. Copy all five Huihui parts to your phone if using the split version. Allow about 11 GB of free space.
 2. Open the **Load Text Encoder** node and tap **Import 5 parts**.
 3. Select all five files together. The app checks each part and joins them for you.
 4. When the check finishes, make sure Huihui is selected, then tap **Apply**. To go back, choose the standard encoder in the same node.
@@ -138,7 +138,7 @@ flowchart LR
   M[Load Diffusion Model] --> L[Load LoRA<br/>4-step]
   C[Load Text Encoder] --> P[Advanced Prompt]
   C --> N[Negative prompt]
-  R[3 Image References<br/>optional] --> P
+  R[Up to 3 local Image References] -. automatic .-> K
   L --> K[KSampler<br/>4 steps, CFG 1.25]
   P --> K
   N --> K
@@ -163,10 +163,9 @@ Advanced Prompt is the newest way to write the **positive prompt**. Instead of o
 
 **How it works**
 
-1. **Subjects tab.** Add a subject for each person or object, up to 16. Each has its own Basics, Appearance, Hair and Clothing fields. Fill in only what matters.
-2. **Scene tab.** Say what is happening, and refer to subjects by number: `Subject 1 hands a cup to Subject 2`. There are also fields for setting, lighting, camera, mood and image quality.
-3. **Images tab.** Use up to three reference pictures and choose what each one is for, such as only the face or only the clothing of Subject 1.
-4. **Preview tab.** Read the exact prompt that will be sent to the model.
+1. **Character tab.** Add a subject for each person or object, up to 16. Each has its own Basics, Appearance, Hair and Clothing fields. Fill in only what matters.
+2. **Scene & style tab.** Say what is happening, and refer to subjects by number: `Subject 1 hands a cup to Subject 2`. There are also fields for setting, lighting, camera, mood and image quality.
+3. **Preview tab.** Review or export the assembled text. Choose a local photo separately in **+ Node → Image Reference**.
 
 Connect the node to **positive** on the KSampler. Things you do *not* want still go in a separate negative prompt.
 
@@ -260,7 +259,7 @@ The dragon and robot are starting points and have not been tested on a phone.
 
 - **Weight** makes a field count more or less, from 0.1 to 2.0. Small changes such as 1.2 are a good start.
 - **On/off switches** turn off a field, a section or a whole subject without deleting its text.
-- **+ Attach image** adds an Image Reference node, connects it and opens the photo picker. The node is named after its section, such as Headwear reference. Sections that only take words, such as lighting and mood, do not have this button.
+- **Lighting**, **Camera** and **Styles** in Scene & style help you compose and reuse descriptions. Use **Scene tools → Complete locally** for an optional suggestion from the installed Huihui model.
 - **Duplicate** copies a subject, and **Character presets** save one to use again.
 - **Expand subject descriptions** repeats a subject's details wherever the scene mentions it. Try it if details land on the wrong person.
 - **Offline scene rewrite** suggests a new wording for the scene. You choose whether to use it.
@@ -296,6 +295,10 @@ These two show a negative prompt at work. Same prompt, same seed 901, 512 × 512
 | Notes | Notes |
 
 What each one does, and the settings to try first, is in the [user guide](docs/GUIDE.md).
+
+## What's new in 0.9.6
+
+The UI-02 prerelease keeps the existing canvas nodes and updates the surrounding controls. Open **Menu → Create & manage** for templates, sketching, image edits, batches, groups and workflow versions. Use **Image Reference** for local photo guidance. See the [user guide](docs/GUIDE.md) for new tools and limits.
 
 ## What's new in 0.8.12
 

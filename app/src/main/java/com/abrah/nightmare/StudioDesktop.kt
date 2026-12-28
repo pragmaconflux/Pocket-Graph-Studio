@@ -126,6 +126,6 @@ internal object StudioDesktop{
         if(sink!=null && type(sink)=="PreviewImage"){
             g=g.replace(g.index.getValue(10).copy(kind=StudioType.PREVIEW,params=StudioType.PREVIEW.defaults))
         }
-        return g.arrange()
+        return g.arrangeByDepth()
     }
 }

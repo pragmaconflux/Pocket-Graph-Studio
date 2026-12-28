@@ -7,7 +7,7 @@ internal fun StudioGraph.appendRegion():StudioGraph{
     val next=add(StudioType.REGION,owner.x+owner.width+72f,owner.y)
     val n=next.nodes.last()
     val side=if(nodes.count{it.kind==StudioType.REGION}%2==0)"Left" else "Right"
-    return next.replace(n.copy(params=n.params+("placement" to side))).connect(prev,n.id,"positive").connect(n.id,owner.id,"positive").arrange()
+    return next.replace(n.copy(params=n.params+("placement" to side))).connect(prev,n.id,"positive").connect(n.id,owner.id,"positive").arrangeByDepth()
 }
 
 internal fun StudioGraph.withRegions():StudioGraph{

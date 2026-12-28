@@ -83,7 +83,8 @@ internal fun StudioGraph.mainSampler():StudioNode {
     }
     error("Check the sampler wiring.")
 }
-internal fun StudioGraph.pipeline():StudioPipeline {
+internal fun StudioGraph.pipeline():StudioPipeline = executionPlan
+internal fun StudioGraph.buildPipeline():StudioPipeline {
     val resolvedGraph=unroute()
     val g=if(resolvedGraph.nodes.none{it.skipped})resolvedGraph else StudioGraph(resolvedGraph.nodes.map{n->
         when{
@@ -228,6 +229,14 @@ internal fun StudioGraph.pipeline():StudioPipeline {
                             require(src.kind in listOf(StudioType.REFERENCE,StudioType.PHOTO) && src.value("photo").matches(Regex("[0-9a-f]{64}"))){"Connect a selected Load Image to $port."}
                             guides.add(src.copy(params=src.params+options))
                         }
+                        // Only the root text sampler reached from the output gets automatic guidance.
+                        if (!StudioNative.classic(p.parts["model"])) {
+                            for (ref in nodes.filter { it.standalone && !it.bypassed && it.value("photo").isNotBlank() }) {
+                                validateReference(ref.params)
+                                if (ref.value("influence").toDouble() > 0 && nodes.none { ref.id in it.ins.values })
+                                    guides.add(ref)
+                            }
+                        }
                     }
                     StudioType.ENCODE -> { walk(source(input,"pixels")); add(input,p) }
                     StudioType.SAMPLE -> {
@@ -270,7 +279,7 @@ internal fun StudioGraph.pipeline():StudioPipeline {
     val p=first ?: StudioPlan("Photo","",512,512,42,8,1.0,"euler",0.0,emptyList(),output.params["prefix"]?:"Preview")
     StudioGraph.validateField("prefix",p.prefix)
     require(g.nodes.none{it.kind==StudioType.SAMPLE && it.ins.keys.any{port->port in referencePorts} && g.index[it.ins["latent_image"]]?.kind!=StudioType.LATENT}){"Reference requires the first text sampler."}
-    require(guides.size<=3){"MOSS accepts three images total. Disconnect an image from Advanced Prompt or KSampler."}
+    require(guides.size<=3){"MOSS accepts three images total. Bypass or clear an Image Reference."}
     if(StudioNative.classic(p.parts["model"]))require(photo==null && guides.size<=1 && guides.all{"control" in it.params} && extra.all{it.settings==null}){
         "Use one Apply ControlNet with an SD 1.5 checkpoint or remove the reference."
     }else require(guides.none{"control" in it.params}){"Use the MOSS pose LoRA and reference input for MOSS. Apply ControlNet requires SD 1.5."}
@@ -327,9 +336,11 @@ internal fun StudioGraph.insertImage(t:StudioType):StudioGraph {
 internal fun StudioGraph.toPhoto():StudioGraph {
     val sampler=samplerNode()
     val old=index[sampler.ins["latent_image"]] ?: error("Connect the latent input first.")
-    val g=add(StudioType.PHOTO,old.x,old.y)
+    require(old.kind==StudioType.LATENT){"Choose a sampler with an empty latent input."}
+    val prepared=replace(sampler.copy(params=sampler.params+mapOf("rescale" to "0","guidance" to "Fixed")))
+    val g=prepared.add(StudioType.PHOTO,old.x,old.y)
     val photo=g.nodes.last()
-    val next=g.add(StudioType.ENCODE,old.x,old.y+180)
+    val next=g.add(StudioType.ENCODE,photo.x,photo.y+photo.height+48)
     return next.replace(old.at(old.x-340,old.y)).connect(photo.id,next.nodes.last().id,"pixels")
         .connect(next.nodes.last().id,sampler.id,"latent_image")
 }

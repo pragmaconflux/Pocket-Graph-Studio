@@ -121,10 +121,17 @@ internal object StudioNative {
         val image=Bitmap.createScaledBitmap(b,w,h,true)
         try{
             val stripe=IntArray(w)
+            val row=ByteArray(w*3)
             file.outputStream().buffered().use{out->
                 for(y in 0 until h){
                     image.getPixels(stripe,0,w,0,y,w,1)
-                    for(pixel in stripe){out.write(Color.red(pixel));out.write(Color.green(pixel));out.write(Color.blue(pixel))}
+                    var index=0
+                    for(pixel in stripe){
+                        row[index++]=(pixel ushr 16).toByte()
+                        row[index++]=(pixel ushr 8).toByte()
+                        row[index++]=pixel.toByte()
+                    }
+                    out.write(row)
                 }
             }
         }finally{if(image!==b)image.recycle();b.recycle()}

@@ -27,8 +27,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-private val blue = Color(0xff9ac5ff)
-private val chrome = Color(0xff202126)
+private val blue = StudioChrome.mint
+private val chrome = StudioChrome.panel
 
 @Composable
 internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: StudioActivity) {
@@ -81,6 +81,8 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                 "newTab" -> vm.newTab()
                 "closeTab" -> vm.tabs.getOrNull(vm.tab)?.let(::closeTab)
                 "nextTab","backTab" -> vm.switchTab((vm.tab+(if(action=="backTab")-1 else 1)+vm.tabs.size)%vm.tabs.size)
+                "create" -> vm.panel="Create & manage"
+                "versions" -> vm.panel="Workflow versions"
                 "models" -> vm.panel="Models"
                 "gallery" -> vm.panel="History"
                 "queuePanel" -> vm.panel="Queue"
@@ -104,33 +106,43 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
     }
     val wide=LocalConfiguration.current.screenWidthDp>=680 || (LocalConfiguration.current.screenWidthDp>=600 && LocalConfiguration.current.screenHeightDp<450)
     val dock=vm.showDock && LocalConfiguration.current.screenWidthDp>=900
-    val blue=Color(studioColors[vm.theme])
-    val chrome=if(vm.theme==3)Color(0xff0b0d11) else Color(0xff1d2026)
+    val blue=if(vm.theme==0) StudioChrome.mint else Color(studioColors[vm.theme])
+    val chrome=if(vm.theme==3)Color(0xff0b0d11) else StudioChrome.background
     val graph = vm.graph
+    val photos=remember(graph){graph.nodes.filter{it.kind==StudioType.REFERENCE}.map{it.value("photo")}.filter{it.isNotBlank()}.distinct()}
+    val thumbnails by produceState<Map<String, android.graphics.Bitmap>>(emptyMap(), photos) {
+        value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            photos.mapNotNull { id -> runCatching {
+                android.graphics.BitmapFactory.decodeFile(imageFile(activity,id).path,
+                    android.graphics.BitmapFactory.Options().apply { inSampleSize=8 })?.let { id to it }
+            }.getOrNull() }.toMap()
+        }
+    }
     val preview = vm.preview
     val busy = vm.busy
     val reset = vm.reset
-    MaterialTheme(colorScheme = darkColorScheme(primary = blue, background = chrome, surface = chrome,
-        surfaceContainerHigh = Color(0xff282a30), onSurface = Color(0xffeceef4))) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = blue, onPrimary = Color(0xff10241f), background = chrome, surface = chrome,
+        surfaceContainerHigh = StudioChrome.well, onSurface = Color(0xffeceef4))) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding(),color=chrome,contentColor=MaterialTheme.colorScheme.onSurface) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().zIndex(1f).background(chrome).heightIn(min=54.dp).padding(horizontal=6.dp),
                     verticalAlignment=Alignment.CenterVertically) {
-                    StudioMenu(vm,tools={Lab.open(activity,vm)},storage={if(!LabEdit.running)setup.canvas=false},fit={canvas?.fit()},add={library=true},result={showImage=true},
+                    StudioMenu(vm, closeTab = ::closeTab,
+                        title = { id -> field = StudioField(id, "prefix", view.width / 2f, view.height.toFloat()) },
+                        tools={Lab.open(activity,vm)},storage={if(!LabEdit.running)setup.canvas=false},fit={canvas?.fit()},add={library=true},result={showImage=true},
                         openJson={pick.launch(arrayOf("*/*"))}, exportJson={save.launch("PocketGraph-MOSS.json")},
                         logs={logs.launch("PocketGraph-Studio-"+System.currentTimeMillis()+".txt")})
-                    Text("PocketGraph", color=Color.White, fontSize=17.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
-                    if(wide) {
-                        if(LocalConfiguration.current.screenWidthDp>=680) Text("   /   "+if(setup.ready)"MOSS   ·   v${setup.runtimeArch}" else "Canvas",color=Color(0xffa8adb8),fontSize=13.sp)
-                        TextButton(onClick={vm.panel="Models"}){Text("Models")}
-                    }
-                    Spacer(Modifier.weight(1f))
+                    if(dock)TextButton(onClick={vm.panel="Create & manage"}){Text("Create")}
+                    if (wide) TextButton(onClick = { vm.panel = "Models" }) { Text("Models") }
                     HistoryArrow(false,vm.canUndo){vm.undo()}
                     HistoryArrow(true,vm.canRedo){vm.redo()}
-                    TextButton(enabled=preview!=null,onClick={showImage=true}) { Text("Result") }
+                    IconButton(onClick = { if (preview != null) showImage = true else vm.panel = "History" },
+                        modifier = Modifier.semantics { contentDescription = if (preview != null) "Last result" else "Gallery" }) {
+                        StudioGlyph(StudioIcon.PICTURE, 20)
+                    }
                 }
-                TabStrip(vm,::closeTab)
+                HorizontalDivider(color = StudioChrome.divider)
                 if(vm.selectMode || vm.selectedIds.isNotEmpty()) SelectionStrip(vm)
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     AndroidView(factory={ctx -> StudioCanvas(ctx).also { v ->
@@ -138,20 +150,21 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                         v.edit={selected=it}
                         v.actions={actions=it}
                         v.addMenu={library=true}
-                        v.quickEdit={id,k,x,y -> if(k in listOf("control","photo","mask","layout"))selected=id else field=StudioField(id,k,x,y)}
+                        v.quickEdit={id,k,x,y -> if(k in listOf("control","photo","mask","layout","side"))selected=id else field=StudioField(id,k,x,y)}
                         v.showImage={showImage=true}
                         v.tip={hint=it}
                         v.zoomChanged={zoom=it}
                         canvas=v
-                    }}, modifier=Modifier.fillMaxSize().padding(end=if(dock)216.dp else 0.dp).clipToBounds(),update={ v ->
+                    }}, modifier=Modifier.fillMaxSize().padding(end=if(dock && selected!=0)420.dp else if(dock)216.dp else 0.dp, bottom=if(wide)0.dp else 56.dp).clipToBounds(),update={ v ->
                         // AndroidView tracks the graph and result snapshots to invalidate its native canvas.
                         v.contentDescription="Workflow with ${graph.nodes.size} nodes, " + (if (busy) "running" else "idle") +
                             (if (preview != null) ", result available" else "")
                         v.isActivated=vm.lit.isNotEmpty()
                         v.appearance(vm.theme,vm.grid,vm.mini,vm.alpha,vm.selectMode,vm.selectedIds)
+                        if(v.thumbnails !== thumbnails){v.thumbnails=thumbnails;v.invalidate()}
                         v.sync(reset)
                     })
-                    if(dock)Column(Modifier.align(Alignment.CenterEnd).width(208.dp).fillMaxHeight().background(chrome).verticalScroll(rememberScrollState()).padding(8.dp)){
+                    if(dock && selected==0)Column(Modifier.align(Alignment.CenterEnd).width(208.dp).fillMaxHeight().background(chrome).verticalScroll(rememberScrollState()).padding(8.dp)){
                         Text("Workflow · ${graph.nodes.size} nodes",fontWeight=FontWeight.SemiBold)
                         var query by remember { mutableStateOf("") }
                         OutlinedTextField(query,{query=it},label={Text("Find a node")},singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -161,6 +174,8 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                             }
                         }
                     }
+                    if (!wide) CanvasTools(vm, zoom, { library = true }, { canvas?.fit() },
+                        Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 6.dp))
                     if(busy && vm.live)vm.liveImage?.let {photo->
                         FloatingDraft(photo,vm.previewDp,dock)
                     }
@@ -168,17 +183,18 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                         Text(hint.orEmpty(), color=blue,modifier=Modifier.padding(10.dp),fontSize=13.sp)
                     }
                 }
-                if(vm.showStats && (!wide || !busy))StatsStrip(vm)
+                HorizontalDivider(color = StudioChrome.divider)
                 if (busy) RenderProgress(vm,Modifier.padding(horizontal=8.dp,vertical=4.dp))
-                QueueBar(vm,wide,setup.ready,zoom,add={library=true},fit={canvas?.fit()},
-                    title={id->field=StudioField(id,"prefix",view.width/2f,view.height.toFloat())},queue={queuePrompt()})
+                QueueBar(vm, wide, setup.ready, zoom, add = { library = true }, fit = { canvas?.fit() },
+                    queue = { queuePrompt() })
             }
             if (showImage && preview!=null) {
                 BackHandler { showImage=false }
-                Surface(Modifier.fillMaxSize().zIndex(2f),color=Color.Black) {
+                Surface(Modifier.fillMaxSize().zIndex(2f),color=StudioChrome.panel) {
                     Column(Modifier.fillMaxSize().padding(horizontal=14.dp)) {
                         Row(Modifier.fillMaxWidth().heightIn(min=56.dp),verticalAlignment=Alignment.CenterVertically) {
-                            TextButton(onClick={showImage=false}) { Text("‹  Back to graph") }
+                            TextButton(onClick={showImage=false}) { Text("‹  Canvas") }
+                            TextButton(onClick={showImage=false;vm.panel="Create & manage"}){Text("Edit result")}
                             Spacer(Modifier.weight(1f))
                             Text("${preview.width} × ${preview.height}",fontSize=14.sp,color=Color.White)
                         }
@@ -222,7 +238,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
         if (library) {
             var search by remember { mutableStateOf("") }
             PopupCard({library=false}) {
-                Text("Add node",fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+                Text("Add node",fontSize=17.sp,fontWeight=FontWeight.SemiBold)
                 OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Search nodes")},singleLine=true)
                 Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     if(search.isEmpty()) Shortcuts(vm){library=false}
@@ -233,7 +249,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                             for(t in pair) Surface(onClick={
                                 library=false
                                 try { canvas?.add(t) } catch (e:Exception) { vm.notice=e.message }
-                            },modifier=Modifier.weight(1f).fillMaxHeight().heightIn(min=44.dp),shape=RoundedCornerShape(10.dp),color=Color(0xff16171a)) {
+                            },modifier=Modifier.weight(1f).fillMaxHeight().heightIn(min=44.dp),shape=RoundedCornerShape(10.dp),color=StudioChrome.well) {
                                 Box(Modifier.padding(horizontal=12.dp,vertical=8.dp),contentAlignment=Alignment.CenterStart) {
                                     Text(t.title,color=Color(StudioCanvas.color(t.output)),fontSize=14.sp,lineHeight=18.sp)
                                 }
@@ -259,10 +275,10 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
 private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) {
     var values by remember { mutableStateOf(node.params) }
     var ins by remember { mutableStateOf(node.ins) }
-    var pending by remember { mutableStateOf(emptyMap<Int,StudioNode>()) }
+    var connections by remember{mutableStateOf(false)}
     var promptTab by remember { mutableIntStateOf(0) }
     var deleteRefs by remember { mutableStateOf(emptySet<Int>()) }
-    var keepRefs by remember { mutableStateOf(emptySet<Int>()) }
+    var bypass by remember(node.id) { mutableStateOf(node.bypassed) }
     var readingRef by remember { mutableStateOf(false) }
     var invalid by remember { mutableStateOf<String?>(null) }
     // Trigger words belong to one file. Another LoRA brings its own saved words or none.
@@ -292,19 +308,22 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                 else -> KeyboardType.Text
             }))
     }
-    PopupCard({if(!vm.importing) close()},color=chrome) {
+    PopupCard({if(!vm.importing && !readingRef) close()},width=if(LocalConfiguration.current.screenWidthDp>=900)420 else 560,color=chrome) {
                 val advanced=node.kind==StudioType.ADVANCED
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("#${node.id}  ${vm.graph.name(node)}",Modifier.weight(1f),color=Color(StudioCanvas.color(node.kind.output)),fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+                    Text("#${node.id}  ${vm.graph.name(node)}",Modifier.weight(1f),color=Color.White,fontSize=17.sp,fontWeight=FontWeight.SemiBold)
                     if(!advanced) values["enabled"]?.let { state ->
                         Text(if(state=="on") "Enabled" else "Bypassed",Modifier.padding(end=8.dp),fontSize=13.sp)
                         Switch(checked=state=="on",onCheckedChange={on -> values=values+("enabled" to if(on)"on" else "off")},
                             modifier=Modifier.semantics{contentDescription="Node enabled"})
                     }
                 }
+                val tabbed=!advanced && node.kind.inputs.isNotEmpty() && node.params.isNotEmpty()
                 if(advanced)PromptTabs(promptTab,!readingRef){promptTab=it}
-                val scroll=key(promptTab){rememberScrollState()}
+                if(tabbed)EditorTabs(listOf("Settings","Connections"),if(connections)1 else 0){connections=it==1}
+                val scroll=key(promptTab,connections){rememberScrollState()}
                 Column(Modifier.weight(1f,fill=advanced).verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    if(!connections){
                     if(node.kind==StudioType.DETAIL){
                         Note("Optional. Your picture is complete without it, and it is off in a new workflow. To switch it, hold the node and tap Enable or Bypass.",blue)
                         Note("Off: the picture passes through exactly as it was made, and finishes sooner.")
@@ -315,13 +334,14 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                             Hint("Feet are estimated from the clearest person’s knees and ankles. Uncertain areas are skipped.",blue)
                     }
                     if(advanced) {
-                        AdvancedEditor(node,vm,values,ins,pending,{pending=it},{readingRef=it},promptTab,deleteRefs,
-                            {detached,remove->
-                                keepRefs=(keepRefs+detached)-remove
-                                deleteRefs=deleteRefs+remove
-                            }){next,links->values=next;ins=links;invalid=null}
+                        AdvancedEditor(node,vm,values,ins,promptTab,{deleteRefs=deleteRefs+it}){next,links->
+                            values=next;ins=links;invalid=null
+                        }
                     } else if(node.kind==StudioType.REFERENCE) {
-                        ReferenceEditor(vm,values){values=it}
+                        Toggle("Enabled",!bypass){bypass=!it}
+                        ReferenceEditor(vm,node,values,{readingRef=it}){values=it}
+                    } else if(node.kind==StudioType.SAMPLE){
+                        SamplerSettings(vm,values,vm.graph.index[ins["latent_image"]]?.kind==StudioType.SAMPLE){k,v->values=values+(k to v)}
                     } else for (row in fieldRows(values)) {
                         if(row.size>1) {
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -372,8 +392,9 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                                     Slider(v.toFloatOrNull()?:0f,{x->values=values+(k to "%.2f".format(java.util.Locale.US,x))},it,valueRange=0f..(if(k=="influence")1.5f else 1f))
                                 }
                             }
-                            k=="photo" -> PhotoPicker(v) {values=values+(k to it)}
-                            k=="mask" -> PaintMask(vm,v) {values=values+(k to it)}
+                            k=="photo" -> PhotoPicker(v,busy={readingRef=it}) {values=values+(k to it)}
+                            k=="mask" -> key(ins["image"]){PaintMask(vm,v,ins["image"]) {values=values+(k to it)}}
+                            k=="side" -> ExpandDirection(v){values=values+(k to it)}
                             k=="note" -> OutlinedTextField(v,{if(it.length<=StudioPrompt.CHARACTERS)values=values+(k to it)},Modifier.fillMaxWidth(),
                                 minLines=8,maxLines=20,placeholder={Text("Anything you want to remember. It never affects a picture.")})
                             k=="text" || k=="phrase" -> PromptInput(v,vm,{if(node.kind==StudioType.TEXT) PromptPresets(v) { values=values+(k to it) }}) {values=values+(k to it)}
@@ -453,7 +474,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                             }
                             if(classic)Hint("CPU experiment. Bypass all LoRAs and use a 512 px first test.")
                             else if(base)Hint("Use the dedicated Base eight-step LoRA with this preset.")
-                            else Hint("For reference conditioning, wire Load Image to reference on the first sampler. For latent passes, keep the same schedule and prompt.")
+                            else Hint("Add an Image Reference node for automatic guidance on the first text pass. For latent passes, keep the same schedule and prompt.")
                             if(!classic && !base)
                             Hint("Euler · normal uses 1 → 0.91 → 0.717 → 0.024 → 0 with the SFT speed LoRA. CFG 1 is fastest. Above 1, standard guidance handles negatives and bypasses subtraction.")
                             if(!classic && !base && (values["cfg"]?.toDoubleOrNull()?:1.0)>1.5)Hint("Bright areas may lose detail with the speed LoRA. Try CFG 1.25.",Color(0xffffc183))
@@ -465,11 +486,22 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                         StudioType.SAVE -> Hint("Saves a PNG in Pictures/PocketGraphStudio. The title starts the file name, followed by the date and time. Rename a finished image from Result.")
                         else -> Unit
                     }
-                    if (node.kind.inputs.isNotEmpty() && (!advanced || promptTab==2)) {
+                    }
+                    if (node.kind.inputs.isNotEmpty() && (!advanced || promptTab==2) && (!tabbed || connections)) {
                         Heading(if(advanced)"Text encoder" else "Connections")
-                        for ((name,type) in node.kind.inputs) {
+                        for(port in referencePorts)ins[port]?.let { old->
+                            Tool("Disconnect legacy guide #"+old){ins=ins-port}
+                        }
+                        if(node.kind==StudioType.SAMPLE){
+                            val guides=vm.graph.nodes.filter{it.kind in listOf(StudioType.CONTROL,StudioType.GUIDE,StudioType.POSE)}
+                            if(guides.isNotEmpty() && ins["reference"]==null)
+                                StudioChoice("Pose or control","None",listOf("None")+guides.map{"#"+it.id+" "+it.title}){
+                                    it.substringBefore(' ').removePrefix("#").toIntOrNull()?.let{id->ins=ins+("reference" to id)}
+                                }
+                        }
+                        for ((name,type) in node.visibleInputs) {
                             if(node.kind==StudioType.ADVANCED && name!="clip")continue
-                            val choices = listOf("Disconnected") + vm.graph.nodes.filter { it.id!=node.id && it.kind.output==type }
+                            val choices = listOf("Disconnected") + vm.graph.nodes.filter { it.id!=node.id && it.socketOutput==type }
                                 .map { "#${it.id} ${vm.graph.name(it)}" }
                             StudioChoice(name,choices.firstOrNull { it.startsWith("#${ins[name]} ") } ?: "Disconnected",choices) { picked ->
                                 val id=picked.substringBefore(' ').removePrefix("#").toIntOrNull()
@@ -477,20 +509,17 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                             }
                         }
                     }
-                    if(!advanced || promptTab==3)SaveNodePreset(node.kind,values,vm)
+                    if(!connections && (!advanced || promptTab==2) && node.kind!=StudioType.REFERENCE)SaveNodePreset(node.kind,values,vm)
                 }
                 invalid?.let { Text(it,color=MaterialTheme.colorScheme.error,fontSize=13.sp,maxLines=3,overflow=TextOverflow.Ellipsis) }
                 Footer({TextButton(enabled=!vm.importing && !readingRef,onClick={vm.change(vm.graph.remove(node.id)); close()}) {Text("Delete",color=dangerText)}}) {
-                    TextButton(enabled=!vm.importing,onClick=close) {Text("Cancel")}
+                    TextButton(enabled=!vm.importing && !readingRef,onClick=close) {Text("Cancel")}
                     Button(enabled=!vm.importing && !readingRef,onClick={
                         try {
                             for ((k,v) in values) StudioGraph.validateField(k,v)
                             if(node.kind==StudioType.REFERENCE)validateReference(values)
-                            var g=vm.graph.replace(node.copy(params=values,ins=emptyMap()))
-                            for(ref in pending.values.filter{it.id in ins.values || it.id in keepRefs}){
-                                require(g.index[ref.id]?.kind in listOf(null,StudioType.REFERENCE)){"Reopen the editor after a graph change."}
-                                g=if(ref.id in g.index)g.replace(ref) else StudioGraph(g.nodes+ref)
-                            }
+                            var g=vm.graph.replace(node.copy(params=values,ins=emptyMap(),
+                                skipped=if(node.kind==StudioType.REFERENCE)bypass else node.skipped))
                             for ((key,id) in ins) g=g.connect(id,node.id,key)
                             g=g.dropUnusedReferences(deleteRefs)
                             require(g.nodes.size<=64){"Remove an unused node to make room for this image."}
@@ -552,11 +581,11 @@ private fun fieldRows(values:Map<String,String>):List<List<String>> {
 internal fun StudioChoice(title: String,value:String,options:List<String>,choose:(String)->Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().background(Color(0xff16171a),RoundedCornerShape(9.dp)).clickable {open=true}
+        Row(Modifier.fillMaxWidth().background(StudioChrome.well,RoundedCornerShape(9.dp)).clickable {open=true}
             .heightIn(min=40.dp).padding(horizontal=12.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text(title,fontSize=13.sp,color=Color.LightGray)
+            Text(fieldTitle(title),fontSize=13.sp,color=StudioChrome.secondary)
             Text(value,Modifier.weight(1f),fontSize=14.sp,color=blue)
-            Text("▾")
+            StudioGlyph(StudioIcon.DOWN,14,StudioChrome.secondary)
         }
         DropdownMenu(expanded=open,onDismissRequest={open=false}) {
             options.forEach { option -> DropdownMenuItem(text={Text(option)},onClick={open=false;choose(option)}) }

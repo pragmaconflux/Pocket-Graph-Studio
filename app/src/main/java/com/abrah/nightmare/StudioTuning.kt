@@ -31,7 +31,15 @@ internal data class EngineTuning(val profile:String,val threads:Int,val tile:Int
         @JvmStatic fun cacheCap(c:Context,maximum:Int)=min(maximum,read(c).cache)
         fun threads(c:Context):Int{
             val s=StudioStats.read(c)
-            return minOf(read(c).threads,java.lang.Runtime.getRuntime().availableProcessors(),if(s.mb<1600)2 else 6).coerceAtLeast(1)
+            return cappedThreads(read(c).threads,java.lang.Runtime.getRuntime().availableProcessors(),s.mb,s.thermalLevel)
+        }
+        fun cappedThreads(requested:Int,cores:Int,free:Long,thermal:Int):Int{
+            val cap=when{
+                thermal>=android.os.PowerManager.THERMAL_STATUS_SEVERE || free<1600->2
+                thermal>=android.os.PowerManager.THERMAL_STATUS_MODERATE || free<2200->3
+                else->6
+            }
+            return minOf(requested,cores,cap).coerceAtLeast(1)
         }
     }
 }

@@ -78,6 +78,8 @@ internal fun gpuMatches(gpu:FloatArray,ref:FloatBuffer)=gpu.size==ref.capacity()
     var config by remember{mutableStateOf(EngineTuning.read(c))}
     val idle=!vm.busy && !vm.importing && !vm.releasing
     fun reload(){config=EngineTuning.read(c)}
+    Heading("Current workflow")
+    RunSummary(vm)
     if(vm.canResume){
         Note("One recovery image is available. Resume uses its saved workflow without changing your canvas. Starting a new multi-stage save replaces this checkpoint.")
         Tools{
@@ -108,7 +110,17 @@ internal fun gpuMatches(gpu:FloatArray,ref:FloatBuffer)=gpu.size==ref.capacity()
     }
     Toggle("Skip sharp details",config.skip,"Automatic picks only. Noise can look sharp.",idle){flag("skipSharp",it)}
     Toggle("Unload before upscale",config.unload,"Release MOSS when no queued diffusion pass needs it.",idle){flag("freeBeforeUpscale",it)}
-    Toggle("Cooling pauses",config.cool,"Wait up to a minute between passes at severe thermal status.",idle){flag("coolOptional",it)}
+    Note("Local CPU tools reduce their thread count under memory or heat pressure. Cached image steps use up to 12 MiB.")
+    Toggle("Cooling pauses",config.cool,"Wait at severe heat before queued jobs and up to a minute between passes.",idle){flag("coolOptional",it)}
+    var compare by remember { mutableStateOf(vm.options.getBoolean("compareStages",true)) }
+    Toggle("Stage comparisons",compare,"Keep small before images from each stage of the most recent render.",idle){
+        compare=it;vm.options.edit().putBoolean("compareStages",it).apply()
+        if(!it)vm.stageImages=emptyList()
+    }
+    if(vm.measurements.isNotEmpty()){
+        Heading("Latest node times")
+        vm.measurements.forEach { Note(it) }
+    }
     Note("Calibration unloads the image engine and times sample tiles. The NPU route and text cache hits are measured during actual generations in Export logs.")
     Tools{
         Tool("Calibrate CPU & GPU",enabled=idle){vm.calibrate()}

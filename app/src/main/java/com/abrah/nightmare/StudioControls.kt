@@ -1,12 +1,10 @@
 package com.abrah.nightmare
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -14,11 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -29,35 +23,100 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, result: () -> Unit,
+internal fun RowScope.StudioMenu(vm: StudioEngine, closeTab: (WorkTab) -> Unit, title: (Int) -> Unit, fit: () -> Unit, add: () -> Unit, result: () -> Unit,
                         storage: () -> Unit, tools: () -> Unit, openJson: () -> Unit, exportJson: () -> Unit, logs: () -> Unit) {
     var section by remember { mutableStateOf("") }
     var popup by rememberSaveable { mutableStateOf("") }
     fun close() { section = "" }
     fun dialog(name: String) { close(); popup = name }
-    Box {
-        IconButton(onClick={section="Menu"},modifier=Modifier.semantics{contentDescription="Menu"}) { Text("☰",fontSize=22.sp) }
-        DropdownMenu(expanded=section.isNotEmpty(),onDismissRequest={close()}, modifier=Modifier.widthIn(min=232.dp)) {
+    val current = vm.tabs.getOrNull(vm.tab)
+    IconButton(onClick = { section = "Menu" }, modifier = Modifier.semantics { contentDescription = "Menu" }) {
+        StudioGlyph(StudioIcon.MENU, 21)
+    }
+    Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Switch workflow") { section = "Workflow" }
+        .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(current?.name ?: StudioTabs.BLANK, Modifier.weight(1f, fill = false), maxLines = 1,
+            overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Spacer(Modifier.width(6.dp))
+        StudioGlyph(StudioIcon.DOWN, 15, StudioChrome.secondary)
+        if (current?.dirty == true) Box(Modifier.padding(start = 6.dp).size(6.dp)
+            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp))
+            .semantics { contentDescription = "Unsaved changes" })
+    }
+    if (section.isNotEmpty()) {
+        val back: (() -> Unit)? = when (section) {
+            "Menu" -> null
+            "Edit", "View", "Help" -> { { section = "Studio settings" } }
+            else -> { { section = "Menu" } }
+        }
+        StudioSheet(if (section == "Menu") "Studio" else section, ::close, back) {
             @Composable fun item(label: String, enabled: Boolean = true, action: () -> Unit) {
-                DropdownMenuItem(text={Text(label)}, enabled=enabled,onClick={close();action()})
+                StudioRow(label, enabled = enabled) { close(); action() }
             }
-            if (section != "Menu" && section.isNotEmpty()) {
-                item("‹   $section") { section="Menu" }
-                HorizontalDivider()
-            }
-            when(section) {
+            when (section) {
                 "Menu" -> {
-                    for (name in listOf("Workflow","Edit","View","Models","Generate","Help")) {
-                        DropdownMenuItem(text={Text(name)}, trailingIcon={Text("›",fontSize=20.sp)}, onClick={section=name})
+                    StudioSection("Workspace") {
+                        StudioRow("Workflows", StudioIcon.FOLDER, current?.name.orEmpty()) { section = "Workflow" }
+                        StudioRow("Create & manage", StudioIcon.GRAPH) { close(); vm.panel="Create & manage" }
+                        StudioRow("Node library", StudioIcon.PLUS) { close(); add() }
+                        StudioRow("Models & LoRAs", StudioIcon.MODELS) { section = "Models" }
                     }
-                    HorizontalDivider()
-                    item("Offline chat") {vm.panel="Offline chat"}
-                    item("Performance & recovery") {vm.panel="Performance & recovery"}
-                    item("Studio tools…",action=tools)
-                    item("Export logs…", action=logs)
+                    StudioSection("Generation") {
+                        StudioRow("Queue", StudioIcon.QUEUE, if (vm.waiting > 0) "${vm.waiting} waiting" else "") {
+                            close(); vm.panel = "Queue"
+                        }
+                        StudioRow("Gallery", StudioIcon.PICTURE) { close(); vm.panel = "History" }
+                        StudioRow("Performance & recovery", StudioIcon.PULSE) { close(); vm.panel = "Performance & recovery" }
+                    }
+                    StudioSection("Preferences") {
+                        Column(Modifier.padding(horizontal = 14.dp)) {
+                            Toggle("Snap to grid", vm.snapNodes) { vm.toggleNodeSnap() }
+                            Toggle("Lock node positions", vm.graph.nodes.all { it.pinned }, enabled = vm.graph.nodes.isNotEmpty()) {
+                                vm.change(vm.graph.pin(vm.graph.index.keys, it))
+                            }
+                        }
+                        StudioRow("Studio settings", StudioIcon.SETTINGS) { section = "Studio settings" }
+                        StudioRow("Studio tools", StudioIcon.GRID) { close(); tools() }
+                    }
+                }
+                "Studio settings" -> {
+                    StudioSection("Workspace") {
+                        StudioRow("Canvas appearance", StudioIcon.GRID) { close(); vm.panel = "Appearance" }
+                        StudioRow("Edit & arrange", StudioIcon.GRAPH) { section = "Edit" }
+                        StudioRow("View options", StudioIcon.PICTURE) { section = "View" }
+                        item("PNG workflow metadata") { dialog("Privacy") }
+                    }
+                    StudioSection("Generation") {
+                        item("Offline chat") { vm.panel = "Offline chat" }
+                        item("Test grid & benchmarks") { vm.panel = "Test grid" }
+                        item("Performance & recovery") { vm.panel = "Performance & recovery" }
+                    }
+                    StudioSection("Support") {
+                        StudioRow("Help & about") { section = "Help" }
+                        item("Export logs…", action = logs)
+                    }
                 }
                 "Workflow" -> {
-                    item("New workflow tab") { vm.newTab() }
+                    StudioSection("Open tabs") {
+                        vm.tabs.forEachIndexed { i, tab ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { vm.switchTab(i); close() }, enabled = !vm.importing,
+                                    modifier = Modifier.weight(1f)) {
+                                    Text(tab.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        color = if (i == vm.tab) MaterialTheme.colorScheme.primary else Color.White)
+                                    if (tab.dirty) Note("Unsaved")
+                                }
+                                IconButton(onClick = { close(); closeTab(tab) }, enabled = !vm.importing,
+                                    modifier = Modifier.semantics { contentDescription = "Close ${tab.name}" }) {
+                                    StudioGlyph(StudioIcon.CLOSE, 17)
+                                }
+                            }
+                        }
+                        StudioRow("New workflow tab", StudioIcon.PLUS, enabled = !vm.importing) { close(); vm.newTab() }
+                    }
+                    vm.graph.saveNode()?.let { output ->
+                        StudioRow("Image title", value = output.value("prefix")) { close(); title(output.id) }
+                    }
                     item("Recent workflows…") { dialog("Recent workflows") }
                     item("Open workflow…") { dialog("Open workflow") }
                     item("Save as…") { dialog("Save as") }
@@ -76,7 +135,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                     item("Box select") {vm.selectMode=true;vm.selectedIds=emptySet()}
                     item("Lock all nodes", vm.graph.nodes.any{!it.pinned}){vm.change(vm.graph.pin(vm.graph.index.keys,true))}
                     item("Unlock all nodes", vm.graph.nodes.any{it.pinned}){vm.change(vm.graph.pin(vm.graph.index.keys,false))}
-                    item("Arrange nodes",vm.graph.nodes.any{!it.pinned}) { vm.change(vm.graph.arrange()); vm.reset++ }
+                    item("Arrange nodes",vm.graph.nodes.any{!it.pinned}) { try{vm.change(vm.graph.arrangeByDepth());vm.reset++}catch(e:Exception){vm.notice=e.message} }
                 }
                 "View" -> {
                     item("Count workflow tokens",!vm.busy){vm.checkPrompt()}
@@ -84,12 +143,6 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                     item("Canvas appearance") {vm.panel="Appearance"}
                     item("Fit all nodes", action=fit)
                     item("Last result", vm.preview != null, result)
-                }
-                "Generate" -> {
-                    item("Queue") {vm.panel="Queue"}
-                    item("Test grid & benchmarks") {vm.panel="Test grid"}
-                    item("Picture history") {vm.panel="History"}
-
                 }
                 "Models" -> {
                     item("Manage models") {vm.panel="Models"}
@@ -104,7 +157,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
                 "Help" -> {
                     item("Keyboard and mouse") { vm.notice=StudioKeys.guide }
                     item("Canvas controls") {
-                        vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Edit → Snap to node sizes matches other nodes. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nEach open workflow has its own tab. The draft of every tab saves automatically. Use Workflow → Save as for a named copy or export JSON for a backup."
+                        vm.notice = "Long-press for node actions. Tap the title arrow to fold. Drag the bottom right corner to resize. Studio settings → Edit & arrange → Snap to node sizes matches other nodes. Tap a value to change it. Tap a node title for all settings, LoRA import and connections. Drag nodes to move them. Pinch to zoom.\n\nDrag from an output to a matching input, or tap the two sockets in turn. Tap a connected input to unplug it.\n\nEach open workflow has its own tab. The draft of every tab saves automatically. Tap the workflow name → Save as for a named copy or export JSON for a backup."
                     }
                     item("About Studio") { vm.notice = "Pocket Graph Studio " + BuildConfig.VERSION_NAME + "\nOffline MOSS SFT / Base · S24+ profile\nImages save to Pictures/PocketGraphStudio.\n\nExport logs saves a text file with timing, settings and errors. Prompts, images, paths and identifiers are omitted." }
                 }
@@ -127,7 +180,7 @@ internal fun StudioMenu(vm: StudioEngine, fit: () -> Unit, add: () -> Unit, resu
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 if (saving) {
                     OutlinedTextField(name,{ name=it.take(64); replace=false },Modifier.fillMaxWidth(),singleLine=true, label={Text("Workflow name")})
-                    Text(if (replace) "Replace “$target”? The previously saved copy will be overwritten."
+                    Text(if (replace) "Replace “$target”? The previous copy will be kept in Workflow versions."
                         else "Saved in Studio on this phone. Export JSON to keep a copy outside the app.",fontSize=13.sp)
                 } else if (names.isEmpty()) Text("No saved workflows yet. Open a JSON file or use Save as to save your draft.")
                 if (!replace) LazyColumn(Modifier.heightIn(max=280.dp)) {
@@ -205,92 +258,104 @@ internal fun fieldTitle(key:String)=when(key){
 
 @Composable
 internal fun QuickField(hit: StudioField, node: StudioNode, vm: StudioEngine, close: () -> Unit, more: () -> Unit) {
-    BackHandler { close() }
-    val key = hit.key
-    val options = remember(hit) { fieldOptions(key,vm) }
-    val old = node.value(key)
-    val numeric = key in wholeNumbers || key in decimals
-    val prompt = key == "text" || key=="phrase"
-    var value by rememberSaveable(stateSaver=TextFieldValue.Saver) {
-        mutableStateOf(TextFieldValue(old, if (numeric) TextRange(0,old.length) else TextRange(old.length)))
+    val key=hit.key
+    FieldEditor(key,node.value(key),vm,"#"+node.id+"  "+vm.graph.name(node),close,more){
+        vm.change(vm.graph.replace(node.copy(params=node.params+(key to it))))
     }
-    var error by remember { mutableStateOf<String?>(null) }
-    fun apply(s:String) {
-        try {
-            val v = if (numeric) s.trim().replace(',','.') else s
-            StudioGraph.validateField(key,v)
-            vm.change(vm.graph.replace(node.copy(params=node.params+(key to v))))
-            close()
-        } catch (e:Exception) { error=e.message }
-    }
-    // A number or a few short choices need only a small card.
-    val width=when {
-        prompt -> 600
-        options.isNotEmpty() -> if(options.size<=6 && options.all{it.length<=3})272 else 328
-        numeric -> 232
-        else -> 328
-    }
-    // Position in canvas pixels. Remeasure on keyboard insets so Apply stays reachable.
-    Box(Modifier.fillMaxSize().background(Color(0x55000000)).clickable(onClickLabel="Cancel edit") { close() })
-    Surface(Modifier.layout { measurable, constraints ->
-        val margin = 6.dp.roundToPx()
-        val card = measurable.measure(constraints.copy(minWidth=0,minHeight=0,
-            maxWidth=minOf(width.dp.roundToPx(),(constraints.maxWidth-2*margin).coerceAtLeast(0)),
-            maxHeight=(constraints.maxHeight-2*margin).coerceAtLeast(0)))
-        layout(constraints.maxWidth,constraints.maxHeight) {
-            val x = (hit.x.toInt()-card.width/2).coerceIn(margin,maxOf(margin,constraints.maxWidth-card.width-margin))
-            val y = (hit.y.toInt()+54.dp.roundToPx()-card.height/2).coerceIn(margin,maxOf(margin,constraints.maxHeight-card.height-margin))
-            card.place(x,y)
+}
+
+@Composable internal fun SamplerSettings(vm:StudioEngine,values:Map<String,String>,continuation:Boolean,change:(String,String)->Unit){
+    var edit by remember{mutableStateOf("")}
+    for((title,fields) in listOf(
+        "Sampling" to listOf("steps","cfg","sampler","scheduler"),
+        "Noise" to listOf("seed","after","batch"),
+        "Guidance" to (listOf("rescale","guidance")+if(continuation)listOf("continuation") else emptyList())
+    )){
+        StudioSection(title){
+            fields.forEachIndexed{i,key->
+                if(i>0)HorizontalDivider(Modifier.padding(horizontal=14.dp),color=StudioChrome.divider)
+                StudioRow(fieldTitle(key),value=values.getValue(key)){edit=key}
+            }
         }
-    },shape=RoundedCornerShape(14.dp),tonalElevation=8.dp,shadowElevation=8.dp) {
-        Tight { Column(Modifier.fillMaxWidth().padding(start=12.dp,end=12.dp,top=10.dp,bottom=if(prompt)10.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(if(prompt)8.dp else 6.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text(fieldTitle(key),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=16.sp)
-                Text(if(width<300)"#${node.id}" else "#${node.id}  ${vm.graph.name(node)}",if(width<300)Modifier else Modifier.weight(1f,false),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,
-                    color=Color(StudioCanvas.color(node.kind.output)))
-            }
-            // Only the middle scrolls. The title and buttons stay in view.
-            if (options.isNotEmpty()) Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                if (options.all { it.length<=20 }) Tools {
-                    for (option in options) Tool(option,Modifier.semantics{selected=option==old},on=option==old) { apply(option) }
-                } else for (option in options) Tool(option,Modifier.fillMaxWidth().semantics{selected=option==old},on=option==old) { apply(option) }
-                error?.let { Note(it,MaterialTheme.colorScheme.error) }
-            }
-            val focus = remember { FocusRequester() }
-            val typed:(TextFieldValue)->Unit = {
-                if(it.text.length<=(if(prompt)StudioPrompt.CHARACTERS else 32768)){value=it;error=null}
-                else error=if(prompt)StudioPrompt.TOO_LONG else "Value too long."
-            }
-            val keys=KeyboardOptions(keyboardType=when {
-                        key in wholeNumbers -> KeyboardType.Number
-                        // Some keyboards have no minus sign on the decimal layout.
-                        key in decimals && key!="strength" -> KeyboardType.Decimal
-                        else -> KeyboardType.Text
-                    },imeAction=if(prompt) ImeAction.Default else ImeAction.Done)
-            val done=KeyboardActions(onDone={apply(value.text)})
-            @Composable fun input(modifier:Modifier) {
-                val field=modifier.focusRequester(focus).semantics{contentDescription=fieldTitle(key)}
-                val colors=MaterialTheme.colorScheme
-                if(prompt)OutlinedTextField(value,typed,field,minLines=5,maxLines=12,keyboardOptions=keys,keyboardActions=done,isError=error!=null)
-                else BasicTextField(value,typed,field,singleLine=true,keyboardOptions=keys,keyboardActions=done,
-                    textStyle=TextStyle(color=colors.onSurface,fontSize=if(numeric)18.sp else 16.sp),cursorBrush=SolidColor(colors.primary),
-                    decorationBox={ inner ->
-                        Box(Modifier.fillMaxWidth().heightIn(min=44.dp).border(1.5.dp,if(error!=null)colors.error else colors.primary,RoundedCornerShape(8.dp))
-                            .padding(horizontal=12.dp),contentAlignment=Alignment.CenterStart) { inner() }
-                    })
-            }
-            if (options.isEmpty()) {
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    input(Modifier.fillMaxWidth())
-                    if(prompt)PromptMeter(value.text,vm)
-                    error?.let { Note(it,MaterialTheme.colorScheme.error) }
+    }
+    if(edit.isNotBlank())key(edit){
+        val field=edit
+        FieldEditor(field,values.getValue(field),vm,"KSampler",{edit=""},null){change(field,it)}
+    }
+}
+
+@Composable private fun FieldEditor(key:String,old:String,vm:StudioEngine,label:String,close:()->Unit,more:(()->Unit)?,commit:(String)->Unit){
+    val options=remember(key){fieldOptions(key,vm)}
+    val numeric=key in wholeNumbers || key in decimals
+    var value by rememberSaveable(stateSaver=TextFieldValue.Saver){
+        mutableStateOf(TextFieldValue(old,if(numeric)TextRange(0,old.length) else TextRange(old.length)))
+    }
+    var error by remember{mutableStateOf<String?>(null)}
+    fun set(v:String){value=TextFieldValue(v,TextRange(v.length));error=null}
+    fun apply(){
+        try{
+            val v=if(numeric)value.text.trim().replace(',','.') else value.text
+            StudioGraph.validateField(key,v)
+            commit(v);close()
+        }catch(e:Exception){error=e.message?:"Check this setting."}
+    }
+    PopupCard(close,440){
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            Text(fieldTitle(key),fontWeight=FontWeight.SemiBold,fontSize=17.sp)
+            Text(label,Modifier.weight(1f),fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis,color=StudioChrome.secondary)
+            IconButton(onClick=close,modifier=Modifier.semantics{contentDescription="Close editor"}){StudioGlyph(StudioIcon.CLOSE)}
+        }
+        Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            if(options.isNotEmpty()){
+                Tools{for(option in options)Tool(option,Modifier.semantics{selected=option==value.text},on=option==value.text){set(option)}}
+            }else{
+                val keyboard=when{
+                    key in wholeNumbers->KeyboardType.Number
+                    key in decimals && key!="strength"->KeyboardType.Decimal
+                    else->KeyboardType.Text
                 }
+                val limits=when(key){
+                    "steps"->1..50
+                    "seed"->0..Int.MAX_VALUE
+                    "pixels"->32..512
+                    "feather","overlap"->0..128
+                    else->null
+                }
+                fun adjust(by:Int){
+                    val i=value.text.toLongOrNull()?:0L
+                    val range=limits?:return
+                    set((i.coerceIn(range.first.toLong(),range.last.toLong())+by).coerceIn(range.first.toLong(),range.last.toLong()).toString())
+                }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    if(limits!=null)Tool("−"){adjust(-1)}
+                    OutlinedTextField(value,{if(it.text.length<=32768){value=it;error=null}},Modifier.weight(1f).semantics{contentDescription=fieldTitle(key)},
+                        singleLine=true,isError=error!=null,keyboardOptions=KeyboardOptions(keyboardType=keyboard,imeAction=ImeAction.Done),
+                        keyboardActions=KeyboardActions(onDone={apply()}),
+                        textStyle=TextStyle(fontSize=if(numeric)18.sp else 15.sp,textAlign=androidx.compose.ui.text.style.TextAlign.Center))
+                    if(limits!=null)Tool("+"){adjust(1)}
+                }
+                val presets=when(key){
+                    "steps"->listOf("4","8","12","16","24")
+                    "cfg"->listOf("1","1.25","1.5","2","6")
+                    "rescale"->listOf("0","0.15","0.35","0.5","1")
+                    "pixels"->listOf("64","128","256","512")
+                    "denoise","continuation"->listOf("0.25","0.45","0.65","0.85")
+                    else->emptyList()
+                }
+                if(presets.isNotEmpty())Tools{for(preset in presets)Tool(preset,on=value.text==preset){set(preset)}}
+                if(key=="seed")Tools{
+                    Tool("Random each run"){set("0")}
+                    Tool("Pick a seed"){set(kotlin.random.Random.nextInt(1,Int.MAX_VALUE).toString())}
+                }
+                if(key=="steps" && vm.graph.nodes.any{it.kind==StudioType.LORA && !it.bypassed && it.params["lora"]==PocketComfy.SPEED})
+                    Note("Your speed LoRA is tuned for 4 steps.")
             }
-            Footer({ if (options.isNotEmpty()) TextButton(onClick=more) { Text("Node…") } }) {
-                TextButton(onClick=close) { Text("Cancel") }
-                if (options.isEmpty()) Button(onClick={apply(value.text)}) { Text("Apply") }
-            }
-        } }
+            error?.let{Note(it,MaterialTheme.colorScheme.error)}
+        }
+        HorizontalDivider(color=StudioChrome.divider)
+        Footer({if(more!=null)TextButton(onClick=more){Text("Node…")}}){
+            TextButton(onClick=close){Text("Cancel")}
+            Button(onClick=::apply,modifier=Modifier.widthIn(min=104.dp),shape=RoundedCornerShape(12.dp)){Text("Apply")}
+        }
     }
 }

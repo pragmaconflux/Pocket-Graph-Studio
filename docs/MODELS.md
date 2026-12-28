@@ -1,6 +1,6 @@
 # Model files
 
-These are the files Pocket Graph Studio is used with. All except the 18+ LoRA are on the [release page](../../../releases/latest) as copies of the authors' files. Contents are unchanged. Some are renamed or split.
+These are the files Pocket Graph Studio is used with. The 0.9.6 prerelease contains only the APK. Obtain model weights separately. Some files may be renamed or split.
 
 GitHub accepts files up to 2 GiB, so `dit.gguf`, `llm.gguf` and the Huihui encoder are in parts.
 
@@ -57,7 +57,7 @@ Compare the output with the tables above.
 
 ## Sources and credits
 
-Each author publishes the file under Apache-2.0. The licence text and the four-step LoRA's notice are in `MODEL-LICENSES.txt` on the release page.
+Each author publishes the file under Apache-2.0. The licence text and the four-step LoRA's notice are in `MODEL-LICENSES.txt` in the model distribution.
 
 | File | Author's page and file |
 | --- | --- |

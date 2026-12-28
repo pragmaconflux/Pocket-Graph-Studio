@@ -41,16 +41,22 @@ import kotlin.math.roundToInt
     }
 }
 @Composable internal fun CompareResult(vm:StudioEngine,after:Bitmap,modifier:Modifier){
-    val before=vm.before
+    val stages=vm.stageImages
+    var stage by remember(after){mutableIntStateOf(0)}
+    val before=stages.getOrNull(stage)?.second?:vm.before
+    val comparison=stages.getOrNull(stage+1)?.second?:after
     var compare by remember(after){mutableStateOf(false)}
     var split by remember{mutableFloatStateOf(.5f)}
     if(!compare || before==null)ZoomResult(after,modifier) else {
         Box(modifier){
-            Image(after.asImageBitmap(),"After",Modifier.fillMaxSize())
+            Image(comparison.asImageBitmap(),"After",Modifier.fillMaxSize())
             Image(before.asImageBitmap(),"Before",Modifier.fillMaxSize().drawWithContent{
                 clipRect(right=size.width*split){this@drawWithContent.drawContent()}
                 drawLine(androidx.compose.ui.graphics.Color.White,androidx.compose.ui.geometry.Offset(size.width*split,0f),androidx.compose.ui.geometry.Offset(size.width*split,size.height),2f)
             })
+        }
+        if(stages.isNotEmpty())StudioChoice("Pass",stages.getOrNull(stage)?.first?:stages.first().first,stages.map{it.first}){
+            stage=stages.indexOfFirst{p->p.first==it}.coerceAtLeast(0)
         }
         Slider(split,{split=it},Modifier.padding(horizontal=12.dp))
     }

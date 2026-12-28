@@ -10,7 +10,7 @@ HOW IT WORKS
 2. The negative Text Encode is what to avoid. It works while CFG in KSampler is above 1.
 3. Empty Latent Image is the picture size. It starts at 512 × 512. Tap width or height to change it any time. Bigger takes longer.
 4. KSampler makes the picture. The speed LoRA is made for 4 steps. The seed is fixed, so nothing changed means the same picture. Set After generation to randomize for a new one each time.
-5. Tap Queue Prompt. Pictures save to Pictures/PocketGraphStudio. Tap History to see them again.
+5. Tap Generate. Pictures save to Pictures/PocketGraphStudio. Open Menu → Gallery to see them again.
 
 FACE / HAND / FOOT DETAIL: OPTIONAL, OFF BY DEFAULT
 Off: the picture stays exactly as KSampler made it, and finishes sooner.
@@ -19,7 +19,7 @@ To turn it on, hold the node and tap Enable. Tap the node's title to read its fu
 
 ADDING MODELS
 First time: copy the MOSS-S24 folder to your phone's Download folder by USB. On the setup screen, tap Use MOSS-S24 in place, or Import a private copy.
-More models later: Menu → Models → Scan model folder. Or tap a loader node (model, text encoder, VAE or LoRA) and import a file there. LoRAs must be .safetensors made for MOSS-Image.
+More models later: Menu → Models & LoRAs → Manage models → Scan model folder. Or tap a loader node (model, text encoder, VAE or LoRA) and import a file there. LoRAs must be .safetensors made for MOSS-Image.
 Models stay on your phone. Nothing is uploaded.
 
 Nodes start locked in place. Hold one and tap Unlock to move it. This note never affects a picture, so edit or delete it freely.

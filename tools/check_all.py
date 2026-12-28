@@ -5,6 +5,7 @@
     python tools/check_all.py 084 087    only checks whose name contains one of these
 
 Build first (tools/build-pocket.ps1 -Offline). Nothing is downloaded, installed or changed.
+Set POCKETGRAPH_CHECK_HOME to the folder containing MOSS-S24-4step and Studio-Models.
 Output files go to a temporary folder. The exit code is 1 when any check fails.
 tools/shared/check_fd.c is not included. It needs an ARM64 build and the Unicorn emulator.
 A check whose input is missing is reported as SKIP with the reason, never as a pass.
@@ -22,7 +23,7 @@ import zipfile
 sys.stdout.reconfigure(errors="replace")
 repo = Path(__file__).resolve().parents[1]
 tools = repo / "tools"
-home = repo.parent
+home = Path(os.environ.get("POCKETGRAPH_CHECK_HOME") or repo.parent)
 cache = Path(os.environ["LOCALAPPDATA"]) / "PocketGraph"
 java = Path(os.environ.get("JAVA_HOME") or r"C:\Program Files\Android\openjdk\jdk-21.0.8") / "bin"
 apk = repo / "app/build/outputs/apk/debug/app-debug.apk"
@@ -154,7 +155,7 @@ jobs = [
     *(host(f"Check{n}", example, needs=[example]) for n in ("082", "083", "084", "085", "086", "087", "088", "089")),
     host("Check0811"),
     host("Check0812"),
-    host("Check092"), host("Check094"), native("check_guidance.cpp"),
+    host("Check092"), host("Check094"), host("CheckRoadmap"), native("check_guidance.cpp"),
     host("CheckWorkflow", example, workflow, needs=[example, workflow]),
     host("CheckColdStart"), host("PolicyCheck"), host("TileCheck"),
     host("CheckPocket", home / "Archive/research/comfy-moss.json", out("pocket.json"),

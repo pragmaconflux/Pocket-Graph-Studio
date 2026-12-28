@@ -18,7 +18,7 @@ internal enum class StudioType(
         listOf("clip" to "CLIP","reference" to "IMAGE","reference_2" to "IMAGE","reference_3" to "IMAGE"),
         mapOf("builder" to "","target0" to "s1","target1" to "s1.face","target2" to "s1.clothes")),
     REFERENCE("StudioImageReference","Image Reference","IMAGE", defaults=mapOf(
-        "photo" to "","influence" to "1","crop" to "0,0,100,100","isolate" to "","locked" to "off","preserveRef" to "off")),
+        "photo" to "","influence" to "1","crop" to "0,0,100,100","isolate" to "","locked" to "off","preserveRef" to "off","auto" to "on")),
     TEXT("CLIPTextEncode", "CLIP Text Encode", "CONDITIONING", listOf("clip" to "CLIP"), mapOf("text" to "")),
     LAYOUT("StudioMossLayout", "MOSS Layout Prompt", "CONDITIONING",
         listOf("positive" to "CONDITIONING"), mapOf("layout" to "")),
@@ -74,21 +74,30 @@ internal data class StudioNode @JvmOverloads constructor(
                        width:Float,extra:Float,collapsed:Boolean,group:String,tint:Int,pinned:Boolean=this.pinned)=
         copy(id,kind,x,y,params,ins,width,extra,collapsed,group,tint,pinned,skipped)
     fun at(px:Float,py:Float)=if(pinned)this else copy(x=px,y=py)
+    // File ports keep their original indexes even when absent on the canvas.
+    val visibleInputs = when (kind) {
+        StudioType.ADVANCED -> kind.inputs.take(1)
+        StudioType.SAMPLE -> kind.inputs.take(4)
+        else -> kind.inputs
+    }
+    val standalone get() = kind == StudioType.REFERENCE && params["auto"] == "on"
+    val socketOutput get() = if (standalone) "" else kind.output
     val sheet by lazy { if(kind==StudioType.ADVANCED)runCatching{PromptSheet.read(value("builder"))}.getOrNull() else null }
     val refLabels by lazy { sheet?.targets().orEmpty() }
     val bypassed get() = if(kind==StudioType.LORA) params["enabled"]=="off" else skipped
     fun toggleLora() = copy(params=params+("enabled" to if (bypassed) "on" else "off"))
     val title get() = if (bypassed) kind.title+" · Off" else if (kind == StudioType.TEXT) "Text Encode" else kind.title
     val height get() = if (collapsed) 36f else extra + when (kind) {
-        StudioType.ADVANCED -> 54f + 27f * kind.inputs.size + 68f
+        StudioType.ADVANCED -> 54f + 27f * visibleInputs.size + 68f
         StudioType.TEXT,StudioType.NOTE -> 172f
+        StudioType.REFERENCE -> 248f
         StudioType.SAVE,StudioType.PREVIEW -> 265f
-        else -> 54f + 27f * maxOf(kind.inputs.size, if (kind.output.isEmpty()) 0 else 1) + 34f * shown.size
+        else -> 54f + 27f * maxOf(visibleInputs.size, if (kind.output.isEmpty()) 0 else 1) + 34f * shown.size
     }
     // Most LoRAs need no trigger words, so the card only grows when some are set.
     val shown get() = if(kind==StudioType.LORA && params["trigger"].isNullOrBlank()) params-"trigger" else params
     fun value(name: String) = params.getValue(name)
-    val fieldTop get() = if(kind==StudioType.NOTE)45f else 45f + 27f * maxOf(1, kind.inputs.size)
+    val fieldTop get() = if(kind==StudioType.NOTE)45f else 45f + 27f * maxOf(1, visibleInputs.size)
     fun fieldAt(yInCard: Float): String? {
         if (collapsed) return null
         val offset = yInCard - fieldTop
@@ -107,6 +116,8 @@ internal data class StudioPlan @JvmOverloads constructor(
 )
 
 internal data class StudioGraph(val nodes: List<StudioNode>) {
+    // Graph edits create new immutable snapshots, so validation and queueing can share this plan.
+    val executionPlan by lazy { buildPipeline() }
     val index = nodes.associateBy { it.id }
     /** Image Reference names, taken from the Advanced Prompt fields they feed, so they follow the connection. */
     private val imageNames by lazy {
@@ -142,6 +153,32 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         require(y<=50000f){"Make room by unlocking or moving a node."}
         return if(y==n.y)n else n.copy(y=y)
     }
+    fun arrangeByDepth(): StudioGraph {
+        // Lay out each dependency depth in its own column, keeping pinned cards as obstacles.
+        val depths=mutableMapOf<Int,Int>()
+        fun depth(node:StudioNode):Int {
+            depths[node.id]?.let{return it}
+            depths[node.id]=0
+            val level=node.ins.values.mapNotNull{index[it]}.maxOfOrNull{depth(it)+1}?:0
+            depths[node.id]=level
+            return level
+        }
+        val placed=mutableMapOf<Int,StudioNode>()
+        var x=0f
+        for(column in nodes.groupBy{depth(it)}.toSortedMap().values){
+            var y=0f
+            for(n in column.sortedWith(compareBy({it.group},{it.y},{it.id}))){
+                if(n.pinned)continue
+                val next=clearPins(n.at(x,y))
+                require(next.x<=50000f && next.y<=50000f){"Unlock or resize nodes before arranging."}
+                placed[n.id]=next
+                y=next.y+next.height+68f+if(n.group.isNotBlank())32f else 0f
+            }
+            x+=column.maxOf{it.width}+96f
+        }
+        return StudioGraph(nodes.map{placed[it.id]?:it})
+    }
+    // Historical layout is also used by the desktop fixture generators and migration checks.
     fun arrange(): StudioGraph {
         val left = listOf(StudioType.CLIP, StudioType.MODEL, StudioType.LORA, StudioType.LATENT, StudioType.VAE)
         val right = listOf(StudioType.ADVANCED, StudioType.TEXT, StudioType.LAYOUT, StudioType.SUBTRACT, StudioType.SAMPLE, StudioType.DECODE, StudioType.SAVE)
@@ -153,7 +190,10 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 if (kind == StudioType.SAMPLE) y += 16f
                 val placed=clearPins(node.at(x,y))
                 positions[node.id]=placed
-                if(!node.pinned)y=placed.y+node.height+48f
+                if(!node.pinned){
+                    val formerPorts=if(node.collapsed)0 else node.kind.inputs.size-node.visibleInputs.size
+                    y=placed.y+node.height+48f+formerPorts*27f
+                }
             }
         }
         stack(left,0f)
@@ -291,7 +331,8 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
             if (visited.add(id)) index.getValue(id).ins.values.forEach(::visit)
         }
         visit(source)
-        return replace(dest.copy(ins = dest.ins + (input to source)))
+        val graph = if (from.standalone) replace(from.copy(params = from.params + ("auto" to "off"))) else this
+        return graph.replace(dest.copy(ins = dest.ins + (input to source)))
     }
 
     // Walk the connected graph, so disconnected loaders or adapters have no effect.
@@ -556,7 +597,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                         "cfg" to a.getDouble(3).toString(), "sampler" to LabGraph.local(a.getString(4)).replace("euler_ancestral", "euler_a"),
                         "scheduler" to a.getString(5), "after" to a.optString(1,"fixed").takeIf { it in modes }.orEmpty().ifEmpty { "fixed" },
                         "batch" to o.optString("studioBatch","1").also { require(it.toIntOrNull() in 1..5) }, "rescale" to o.optString("studioRescale","0"),"continuation" to o.optString("studioContinue","0.45"),"guidance" to o.optString("studioGuidance","Fixed").also{validateField("guidance",it)})
-                    else -> type.defaults.keys.mapIndexed { j,key -> key to a.optString(j,type.defaults.getValue(key)).also { require(it.length<=131072) } }.toMap()
+                    else -> type.defaults.keys.mapIndexed { j,key -> key to a.optString(j,if(key=="auto")"off" else type.defaults.getValue(key)).also { require(it.length<=131072) } }.toMap()
                 }
                 if(type==StudioType.ADVANCED)PromptSheet.read(p.getValue("builder"))
                 if(type==StudioType.REFERENCE)validateReference(p)

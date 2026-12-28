@@ -28,6 +28,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             else -> 0xff8be0b6
         }.toInt()
     }
+    var thumbnails: Map<String, Bitmap> = emptyMap()
     lateinit var vm: StudioEngine
     var edit: (Int) -> Unit = {}
     var quickEdit: (Int, String, Float, Float) -> Unit = { _,_,_,_ -> }
@@ -55,6 +56,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
     }
     private fun select(id:Int) {
         val node=vm.graph.index[id] ?: return
+        if(node.group in vm.foldedGroups)vm.foldedGroups=vm.foldedGroups-node.group
         active=id
         if (node.x*scale+dx<0 || (node.x+node.width)*scale+dx>width ||
             node.y*scale+dy<0 || (node.y+node.height)*scale+dy>height) {
@@ -192,9 +194,10 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (oldw != w || oldh == 0) post { fit() }
     }
+    private fun displayed():List<StudioNode> = vm.graph.visibleNodes(vm.foldedGroups)
     fun fit() {
         if (!::vm.isInitialized || width == 0 || height == 0) return
-        val all = vm.graph.nodes
+        val all = displayed()
         val x = all.minOfOrNull { it.x } ?: 0f
         val y = all.minOfOrNull { it.y } ?: 0f
         val w = (all.maxOfOrNull { it.x + it.width } ?: W) - x
@@ -226,7 +229,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         val g=if(custom==null)base else base.replace(base.nodes.last().copy(params=custom))
         vm.change(g)
         active = g.nodes.last().id
-        if (type in edits || type==StudioType.UPSCALE || type==StudioType.PREVIEW || type == StudioType.SUBTRACT || type == StudioType.LAYOUT || type == StudioType.LORA) vm.reset++ else if (scale < dpi * .7f) zoom(dpi * .87f / scale)
+        if (type==StudioType.REFERENCE || type in edits || type==StudioType.UPSCALE || type==StudioType.PREVIEW || type == StudioType.SUBTRACT || type == StudioType.LAYOUT || type == StudioType.LORA) vm.reset++ else if (scale < dpi * .7f) zoom(dpi * .87f / scale)
         edit(active)
     }
     private fun world(x: Float, y: Float) = PointF((x-dx)/scale, (y-dy)/scale)
@@ -235,8 +238,8 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
     }).apply { isQuickScaleEnabled = false }
     private var dragPort:Pair<StudioNode,String>?=null
     private fun clearCable() { cable = 0;dragPort=null; tip(null) }
-    private fun outputAt(p:PointF)=vm.graph.nodes.asReversed().firstOrNull{
-        it.kind.output.isNotEmpty() && !it.collapsed && abs(it.x+it.width-p.x)<30 && abs(it.y+SOCKET-p.y)<STEP/2
+    private fun outputAt(p:PointF)=displayed().asReversed().firstOrNull{
+        it.socketOutput.isNotEmpty() && !it.collapsed && abs(it.x+it.width-p.x)<30 && abs(it.y+SOCKET-p.y)<STEP/2
     }
     private fun reroute(original:Pair<StudioNode,String>,dest:Pair<StudioNode,String>?){
         val (n,key)=original
@@ -253,11 +256,11 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         }catch(e:Exception){vm.notice=e.message}
         clearCable()
     }
-    private fun hit(p: PointF): StudioNode? = vm.graph.nodes.asReversed().firstOrNull {
+    private fun hit(p: PointF): StudioNode? = displayed().asReversed().firstOrNull {
         p.x in (it.x-15f)..(it.x+it.width+15f) && p.y in it.y..(it.y+it.height)
     }
     private fun input(p: PointF): Pair<StudioNode, String>? {
-        for (n in vm.graph.nodes.asReversed()) for ((i, port) in n.kind.inputs.withIndex()) {
+        for (n in displayed().asReversed()) for ((i, port) in n.visibleInputs.withIndex()) {
             if (!n.collapsed && abs(n.x-p.x) < 30f && abs(n.y+SOCKET+i*STEP-p.y) <= STEP/2) return n to port.first
         }
         return null
@@ -294,6 +297,13 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             }
             return true
         }
+        if(e.actionMasked==MotionEvent.ACTION_DOWN){
+            val group=hit(world(e.x,e.y))?.group
+            if(group!=null && group in vm.foldedGroups){
+                vm.foldedGroups=vm.foldedGroups-group
+                clearCable();active=0;pinch=true;invalidate();return true
+            }
+        }
         detector.onTouchEvent(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -316,7 +326,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 sizing=if(resizing && n!=null)StudioResize(vm.graph,n) else null
                 sizeMatch=null
                 if (n != null && !mouse && dragPort==null) postDelayed(hold,ViewConfiguration.getLongPressTimeout().toLong())
-                if (n != null && !n.collapsed && n.kind.output.isNotEmpty() && abs(n.x+n.width-cursor.x)<30 && abs(n.y+SOCKET-cursor.y)<24) {
+                if (n != null && !n.collapsed && n.socketOutput.isNotEmpty() && abs(n.x+n.width-cursor.x)<30 && abs(n.y+SOCKET-cursor.y)<24) {
                     cable = n.id
                     tip("Connect " + n.kind.output + "  ·  tap a matching input")
                 }
@@ -345,7 +355,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 when {
                     marquee!=null -> {
                         val rect=marquee!!
-                        vm.selectedIds=vm.graph.nodes.filter{rect.intersects(it.x,it.y,it.x+it.width,it.y+it.height)}.map{it.id}.toSet()
+                        vm.selectedIds=vm.graph.nodes.filter{it.group !in vm.foldedGroups && rect.intersects(it.x,it.y,it.x+it.width,it.y+it.height)}.map{it.id}.toSet()
                         marquee=null;vm.selectMode=false
                     }
                     drag && dragPort!=null -> reroute(checkNotNull(dragPort),port)
@@ -439,7 +449,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
         val viewport = c.save()
         c.clipRect(0,0,width,height)
         paint.style = Paint.Style.FILL
-        paint.color = intArrayOf(0xff151619.toInt(),0xff101d1c.toInt(),0xff1b1721.toInt(),0xff060709.toInt())[vm.theme]
+        paint.color = intArrayOf(0xff101319.toInt(),0xff101d1c.toInt(),0xff1b1721.toInt(),0xff060709.toInt())[vm.theme]
         c.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint)
         paint.color = 0xff36383d.toInt()
         paint.style = Paint.Style.FILL
@@ -467,8 +477,8 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             c.drawLine(-dx/scale,d.y,(width-dx)/scale,d.y,paint)
             c.drawLine(d.x,-dy/scale,d.x,(height-dy)/scale,paint)
         }
-        val nodes = graph.nodes.map(::moved).sortedBy { it.id == active }
-        for((name,group) in nodes.filter{it.group.isNotBlank()}.groupBy{it.group}) {
+        val nodes = displayed().map(::moved).sortedBy { it.id == active }
+        for((name,group) in nodes.filter{it.group.isNotBlank() && it.group !in vm.foldedGroups}.groupBy{it.group}) {
             val x=group.minOf{it.x}-15; val y=group.minOf{it.y}-44
             val tint=studioColors[group.first().tint]
             paint.color=tint;paint.alpha=27
@@ -476,15 +486,26 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             text(c,name,x+14,y+27,tint,17f,true)
         }
         val map = nodes.associateBy { it.id }
-        for (n in nodes) n.kind.inputs.forEachIndexed { i, (key,t) ->
-            map[n.ins[key]]?.let { src -> wire(c,src.x+src.width,src.y+(if(src.collapsed)18f else SOCKET),n.x,n.y+(if(n.collapsed)18f else SOCKET+i*STEP),color(t),n,key,nodes) }
+        val representatives=nodes.filter{it.group in vm.foldedGroups}.associateBy{it.group}
+        fun proxy(id:Int?):StudioNode?=map[id]?:graph.index[id]?.let{representatives[it.group]}
+        for (original in graph.nodes) original.visibleInputs.forEachIndexed { i, (key,t) ->
+            val n=proxy(original.id)?:return@forEachIndexed
+            val src=proxy(original.ins[key])?:return@forEachIndexed
+            if(src.id!=n.id)wire(c,src.x+src.width,src.y+(if(src.collapsed)18f else SOCKET),n.x,n.y+(if(n.collapsed)18f else SOCKET+i*STEP),color(t),n,key,nodes)
         }
         val sampler = nodes.firstOrNull { it.kind == StudioType.SAMPLE }
         val prompts = map[sampler?.ins?.get("positive")]?.takeIf { it.kind == StudioType.SUBTRACT } ?: sampler
         for (n in nodes) {
             c.save()
             c.translate(n.x,n.y)
-            val out = n.kind.output
+            if(n.group in vm.foldedGroups){
+                paint.color=Color.rgb(40,50,59)
+                c.drawRoundRect(0f,0f,n.width,36f,10f,10f,paint)
+                text(c,fit("▸  "+n.group+" · "+graph.nodes.count{it.group==n.group},n.width-24f,15f),12f,24f,studioColors[n.tint],15f,true)
+                c.restore()
+                continue
+            }
+            val out = n.socketOutput
             val positive = n.kind == StudioType.TEXT && (map[prompts?.ins?.get("positive")]?.takeIf { it.kind == StudioType.LAYOUT } ?: prompts)?.ins?.get("positive") == n.id
             val negative = prompts?.ins?.get("negative") == n.id
             val accent = if(n.bypassed)0xffffbf78.toInt() else if(vm.accent!=0)studioColors[vm.accent] else if (positive) 0xff8bd7a5.toInt() else if (negative) 0xfff29b99.toInt() else color(out)
@@ -518,7 +539,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 c.drawRoundRect(x-12,16f,x+2,26f,2f,2f,paint)
             }
             if (n.collapsed) {
-                if (n.kind.inputs.isNotEmpty()) c.drawCircle(0f,18f,5f,paint)
+                if (n.visibleInputs.isNotEmpty()) c.drawCircle(0f,18f,5f,paint)
                 if (out.isNotEmpty()) c.drawCircle(W,18f,5f,paint)
             } else {
             val light = 0xffe1e2e5.toInt()
@@ -527,9 +548,9 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 paint.color = color(out)
                 c.drawCircle(W,SOCKET,if (n.id==cable) 11f else 7f,paint)
             }
-            n.kind.inputs.forEachIndexed { i, (key,t) ->
+            n.visibleInputs.forEachIndexed { i, (key,t) ->
                 val y = SOCKET+i*STEP
-                val label=if(n.kind==StudioType.ADVANCED && i>0) if(key in n.ins)"$i · "+(n.refLabels[n.params["target"+(i-1)]]?:"Assign reference") else "Image $i" else key
+                val label=key
                 text(c,label.take(28),14f,y+5,light,15f)
                 paint.color = color(t)
                 c.drawCircle(0f,y,if (map[cable]?.kind?.output == t) 10f else 7f,paint)
@@ -554,11 +575,18 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
                 val overview=if(n.kind==StudioType.ADVANCED)listOf(
                     "Subjects" to n.sheet?.ids?.size.toString(),
                     "Scene" to n.sheet?.get("scene").orEmpty().ifBlank{"Tap to edit"}
-                )else listOf("Photo" to if(n.value("photo").isEmpty())"Tap to choose" else "Selected",
-                    "Strength" to n.value("influence"),"Crop" to if(n.value("crop")=="0,0,100,100")"Full image" else "Custom",
-                    "Mask" to if(n.value("isolate").isBlank())"None" else "Painted","Lock" to n.value("locked"),"Preserve hint" to n.value("preserveRef"))
+                ) else listOf("Strength" to n.value("influence"), "Enabled" to if(n.bypassed)"Off" else "On")
+                if (n.kind == StudioType.REFERENCE) {
+                    val thumb = thumbnails[n.value("photo")]
+                    if (thumb == null) text(c, if (n.value("photo").isBlank()) "Choose photo" else "Local photo", 18f, 117f, light)
+                    else {
+                        val scale = min((W - 28f) / thumb.width, 96f / thumb.height)
+                        val x = (W - thumb.width * scale) / 2
+                        c.drawBitmap(thumb, null, RectF(x, 71f, W-x, 71f+thumb.height*scale), null)
+                    }
+                }
                 overview.forEachIndexed{i,(k,v)->
-                    val y=top+i*34
+                    val y=(if(n.kind==StudioType.REFERENCE)174f else top)+i*34
                     paint.color=0xff191b1f.toInt()
                     c.drawRoundRect(10f,y,W-10,y+29,12f,12f,paint)
                     text(c,k,20f,y+20,0xffb8bcc4.toInt(),14f)
@@ -600,8 +628,8 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             c.restore()
         }
         if(drag)dragPort?.let{(n,key)->
-            val i=n.kind.inputs.indexOfFirst{it.first==key}
-            wire(c,cursor.x,cursor.y,n.x,n.y+SOCKET+i*STEP,color(n.kind.inputs[i].second))
+            val i=n.visibleInputs.indexOfFirst{it.first==key}
+            wire(c,cursor.x,cursor.y,n.x,n.y+SOCKET+i*STEP,color(n.visibleInputs[i].second))
         }
         map[cable]?.let { wire(c,it.x+it.width,it.y+SOCKET,cursor.x,cursor.y,color(it.kind.output)) }
         if(vm.snapNodes && !resizing)draft?.let{d->

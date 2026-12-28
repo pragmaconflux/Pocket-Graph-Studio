@@ -18,21 +18,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** Shared spacing for the node editor and menu panels. */
-private val ink=Color(0xff1f2126)
-private val active=Color(0xff274766)
-private val dim=Color(0xffa9b0ba)
-private val link=Color(0xffb9d8ff)
+private val ink=StudioChrome.button
+private val active=Color(0xff21433c)
+private val dim=StudioChrome.secondary
+private val link=StudioChrome.mint
 
 /** Material reserves 48 dp around each control. Panels stack many of them, so use 40 dp. */
 @Composable internal fun Tight(content:@Composable ()->Unit)=
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp,content=content)
 
 /** SafeDialog keeps the bottom row above the gesture bar and keyboard. */
-@Composable internal fun PopupCard(close:()->Unit,width:Int=560,color:Color=Color(0xff21242a),content:@Composable ColumnScope.()->Unit)=
+@Composable internal fun PopupCard(close:()->Unit,width:Int=560,color:Color=StudioChrome.panel,content:@Composable ColumnScope.()->Unit)=
     SafeDialog(close){
-        Surface(Modifier.padding(horizontal=10.dp,vertical=8.dp).widthIn(max=width.dp).fillMaxWidth(),
-            shape=RoundedCornerShape(18.dp),color=color,contentColor=MaterialTheme.colorScheme.onSurface){
-            Tight{Column(Modifier.padding(horizontal=14.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)}
+        val side=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=900
+        Box(Modifier.fillMaxSize(),contentAlignment=if(side)Alignment.CenterEnd else Alignment.BottomCenter){
+            val shape=if(side)RoundedCornerShape(topStart=20.dp,bottomStart=20.dp) else RoundedCornerShape(topStart=24.dp,topEnd=24.dp)
+            Surface(Modifier.widthIn(max=width.dp).fillMaxWidth().then(if(side)Modifier.fillMaxHeight() else Modifier.padding(top=8.dp)),
+                shape=shape,color=color,contentColor=MaterialTheme.colorScheme.onSurface){
+                Tight{Column(Modifier.padding(horizontal=16.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    if(!side)Surface(Modifier.size(36.dp,4.dp).align(Alignment.CenterHorizontally),color=StudioChrome.divider,shape=RoundedCornerShape(2.dp)){}
+                    content()
+                }}
+            }
         }
     }
 

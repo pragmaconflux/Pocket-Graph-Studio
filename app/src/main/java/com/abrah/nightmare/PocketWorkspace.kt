@@ -91,7 +91,7 @@ internal class PocketSetup(app: Application) : AndroidViewModel(app) {
     fun cancel() { job?.cancel() }
 }
 
-private val Mint = Color(0xff99c4ff)
+private val Mint = StudioChrome.mint
 
 @Composable
 internal fun PocketInstaller(setup: PocketSetup) {
@@ -105,27 +105,27 @@ internal fun PocketInstaller(setup: PocketSetup) {
         if (setup.busy) view.keepScreenOn = true
         onDispose { view.keepScreenOn = was }
     }
-    MaterialTheme(colorScheme = darkColorScheme(primary = Mint, background = Color(0xff101215))) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Mint, onPrimary=Color(0xff10241f), background = StudioChrome.background, surface=StudioChrome.panel)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
                 .widthIn(max = 540.dp).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Spacer(Modifier.height(14.dp))
-                Text("POCKET GRAPH    /    STUDIO", color = Mint, letterSpacing = 1.6.sp, fontSize = 12.sp,
+                Text("POCKETGRAPH    /    STUDIO", color = Mint, letterSpacing = 1.6.sp, fontSize = 12.sp,
                     fontWeight = FontWeight.Bold)
                 if (setup.supported) Text("Hexagon v${setup.runtimeArch}  ·  S24+ memory profile", color = Mint)
-                Text("Set up MOSS-Image", fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold)
+                Text("Set up MOSS-Image", fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold)
                 Text("Add the new four-step LoRA to MOSS-S24 alongside the original GGUFs, VAE and tokenizer. Choose that folder, or use MOSS-S24-4step. Keep shared files in place.",
-                    color = Color(0xffc4c9d1), lineHeight = 23.sp)
-                Column(Modifier.fillMaxWidth().background(Color(0xff1d2127), RoundedCornerShape(16.dp)).padding(18.dp),
+                    color = StudioChrome.secondary, fontSize=14.sp, lineHeight = 20.sp)
+                Column(Modifier.fillMaxWidth().background(StudioChrome.well, RoundedCornerShape(16.dp)).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     listOf("Diffusion" to "MOSS SFT  ·  Q4_0", "Encoder" to "Qwen3.5 9B  ·  Q4_0",
                         "Decoder" to "MOSS VAE", "LoRA" to "4 steps  ·  1.0").forEach { (k,v) ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(k, color = Color(0xffa7b0bc), fontSize = 14.sp)
+                            Text(k, color = StudioChrome.secondary, fontSize = 14.sp)
                             Text(v, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
-                    HorizontalDivider(color = Color(0xff363c44))
+                    HorizontalDivider(color = StudioChrome.divider)
                     Text("9.46 GB  ·  5 files including tokenizer", color = Mint, fontSize = 14.sp)
                 }
                 Text("Shared access reads the weights in place and keeps a verified 20 MB tokenizer in Studio. A private import needs about 11 GB free. Switching never deletes the other copy.", fontSize = 14.sp)
@@ -135,7 +135,7 @@ internal fun PocketInstaller(setup: PocketSetup) {
                 }
                 Text(setup.status, color = Mint, fontSize = 14.sp)
                 if (setup.sharedFailure) {
-                    Text("Your model files are unchanged. If you imported them before, use the existing private copy below. Otherwise, import a private copy or open the canvas and choose Menu → Export logs.", fontSize = 14.sp)
+                    Text("Your model files are unchanged. If you imported them before, use the existing private copy below. Otherwise, import a private copy or open the canvas and choose Menu → Studio settings → Export logs.", fontSize = 14.sp)
                 }
                 if (setup.busy) {
                     if (setup.supported) TextButton(onClick = setup::cancel) { Text("Cancel import") }

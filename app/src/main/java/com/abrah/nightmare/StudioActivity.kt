@@ -23,6 +23,11 @@ class StudioActivity : ComponentActivity() {
         if (hasWindowFocus() && currentFocus !is android.widget.EditText && graphKeys?.invoke(event)==true) return true
         return super.dispatchKeyEvent(event)
     }
+    private var activeStudio:StudioEngine?=null
+    override fun onTrimMemory(level:Int){
+        super.onTrimMemory(level)
+        activeStudio?.trimCache()
+    }
     override fun onStart() { super.onStart(); BackendIdle.visible() }
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) BackendIdle.hidden() }
     override fun onDestroy() {
@@ -46,7 +51,11 @@ class StudioActivity : ComponentActivity() {
         setContent {
             val setup: PocketSetup = viewModel()
             if (!setup.canvas) PocketInstaller(setup)
-            else StudioScreen(setup, viewModel<StudioEngine>(), this@StudioActivity)
+            else {
+                val engine=viewModel<StudioEngine>()
+                androidx.compose.runtime.SideEffect{activeStudio=engine}
+                StudioScreen(setup,engine,this@StudioActivity)
+            }
         }
     }
 }
@@ -65,7 +74,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     val recovery=StudioRecovery(app)
     var canResume by mutableStateOf(recovery.available())
     private var pendingResume:StudioGraph?=null
-    override fun onCleared(){chat.cancel();super.onCleared()}
+    override fun onCleared(){stageCache.clear();chat.cancel();super.onCleared()}
     val chat=StudioChat(app,viewModelScope){job->exclusive(job)}
     private suspend fun exclusive(job:()->Unit){
         check(!busy && !importing && !releasing){"Wait for the active job."}
@@ -176,11 +185,16 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     private fun monitor() = viewModelScope.launch(Dispatchers.IO) {
         var samples = 0
         while (isActive) {
-            runCatching { StudioMetrics.current?.sample(StudioStats.read(app)) }
-            if (samples++ % 10 == 0) stats("During")
+            val fast=live && !stopped
+            if(!fast || samples%2==0)runCatching {
+                val stats=StudioStats.read(app)
+                StudioMetrics.current?.sample(stats)
+                if(stats.mb<2000 || stats.thermalLevel>=3)stageCache.clear()
+            }
+            if (samples++ % (if(fast)20 else 10) == 0) stats("During")
             if(live && !stopped)runCatching{StudioNative.nextPreview(app)?.let{liveImage=it}}
             if (stopped) engine.cancel()
-            delay(500)
+            delay(if(fast)250 else 500)
         }
     }
     fun undo() { if(history.isNotEmpty()) { redoStack.addLast(graph); change(history.removeLast(),false) } }
@@ -205,6 +219,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     private var stagedImage:SavedImage?=null
     /** Stored with last.png, which is the picture shown after a restart. */
     private fun storeImage(image:SavedImage){
+        if(image.entry.isNotBlank())Lab.prefs().edit().putString("original-"+image.entry,image.uri).apply()
         prefs.edit().putString("savedUri",image.uri).putString("savedTitle",image.title).putString("savedEntry",image.entry).apply()
     }
     fun renameImage(title:String) {
@@ -234,6 +249,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var previewDp by mutableFloatStateOf(options.getFloat("previewDp",132f))
     var compact by mutableStateOf(options.getBoolean("compact",false))
     var before by mutableStateOf<android.graphics.Bitmap?>(null)
+    private val stagedPasses=mutableListOf<Pair<String,android.graphics.Bitmap>>()
     private var stagedBefore:android.graphics.Bitmap?=null
     var breakdown by mutableStateOf("")
     var theme by mutableIntStateOf(options.getInt("theme",0))
@@ -300,7 +316,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         redoStack.clear();redoStack.addAll(t.redo)
         canUndo=history.isNotEmpty();canRedo=redoStack.isNotEmpty()
         mark(graph!=savedGraph)
-        selectMode=false;selectedIds=emptySet();reset++
+        selectMode=false;selectedIds=emptySet();foldedGroups=emptySet();reset++
         writeDraft()
     }
     fun switchTab(i:Int) {
@@ -366,7 +382,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 (if(warning.isBlank())"" else "\n$warning")
         }catch(e:Exception){notice=(e as? IllegalArgumentException)?.message?:"Check the workflow and local Qwen tokenizer."}
     }
-    fun toggleLive(){live=!live;prefs.edit().putBoolean("live",live).apply()}
+    fun toggleLive(){live=!live;if(!live)liveImage=null;prefs.edit().putBoolean("live",live).apply()}
     fun exportBench(uri:Uri)=viewModelScope.launch {
         try {
             withContext(Dispatchers.IO) {
@@ -377,6 +393,12 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             notice="Benchmark saved. Timing and settings only."
         }catch(e:Exception){notice=e.message}
     }
+    val groups = StudioLibrary(File(app.filesDir,"studio/groups"))
+    val versions = StudioVersions(File(app.filesDir,"studio/versions"))
+    var foldedGroups by mutableStateOf(emptySet<String>())
+    var stageImages by mutableStateOf(emptyList<Pair<String,android.graphics.Bitmap>>())
+    var measurements by mutableStateOf(emptyList<String>())
+    private val stageCache = StudioStageCache()
     val library = StudioLibrary(File(app.filesDir, "studio/workflows"))
     var graph by mutableStateOf(recover())
         private set
@@ -405,8 +427,10 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     private val ops by opsHolder
     private val engine by lazy { ApiCore(app, ops, "studio") }
 
+    fun trimCache()=stageCache.clear()
     fun release(clear: Boolean) {
         if (busy || releasing || importing || LabEdit.running) return
+        if(clear)stageCache.clear()
         releasing = true
         status = "Unloading…"
         viewModelScope.launch {
@@ -441,7 +465,10 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         val id = tabs[tab].id
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { library.save(name,snapshot,overwrite) }
+                withContext(Dispatchers.IO) {
+                    if(overwrite && name in library.names()) versions.remember(name,library.open(name))
+                    library.save(name,snapshot,overwrite)
+                }
                 Lab.backup(name,snapshot)
                 park()
                 updateTabs(StudioTabs.saved(tabs,id,name,snapshot))
@@ -646,6 +673,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     private var gridSheet:StudioSheet?=null
     fun submitSheet(jobs:List<StudioGraph>,labels:List<String>,columns:Int){
         require(!busy && !importing && !releasing){"Wait for the current job first."}
+        require(jobs.all{it.saveNode()!=null}){"Connect Save Image to save a comparison sheet."}
         gridSheet=StudioSheet(jobs,labels,columns)
         submit(jobs)
         if(!busy){gridSheet?.close();gridSheet=null}
@@ -700,6 +728,15 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                         pausedBetween=false
                         if(stopped || queue.isEmpty())break
                     }
+                    if(EngineTuning.read(app).cool){
+                        while(!stopped && queue.isNotEmpty() &&
+                            StudioStats.read(app).thermalLevel>=android.os.PowerManager.THERMAL_STATUS_SEVERE){
+                            status="Cooling · waiting for device";startedAt=0
+                            delay(1500)
+                        }
+                        if(stopped || queue.isEmpty())break
+                        if(paused)continue
+                    }
                     val snapshot = queue.removeAt(0)
                     waiting = queue.size
                     started++
@@ -722,6 +759,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     if(resuming)etaMs=0
                     stageMarker(if(resuming)"Restoring checkpoint" else "MOSS")
                     liveImage=null
+                    measurements=emptyList()
+                    stagedPasses.clear()
                     val watcher=monitor()
                     val png = try { withContext(Dispatchers.IO) { render(snapshot,resuming) } }
                     finally {
@@ -752,8 +791,15 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     withContext(Dispatchers.IO){record(metrics,plan,chain.load!=null,png,"Done")}
                     if(!resuming && !metrics.cached && duration>1000) prefs.edit()
                         .putLong(key,if(count==0)duration else (mean*2+duration)/3).putInt(key+"count",minOf(6,count+1)).apply()
-                    before=stagedBefore
-                    stagedBefore=null
+                    if(!resuming && !metrics.cached && metrics.peak>0)options.edit().putInt(chain.memoryKey(),metrics.peak).apply()
+                    measurements=measurements+metrics.times.filterKeys{it in setOf("TEXT","DIT","DECODE")}.map{(phase,time)->
+                        val label=when(phase){
+                            "TEXT"->"Text encoding"
+                            "DIT"->if(chain.continuations.isEmpty())"KSampler #"+chain.sampler else "KSampler chain"
+                            else->"VAE Decode"
+                        }
+                        "$label · "+(time*1000).toLong()+" ms"
+                    }
                     breakdown=metrics.times.filterKeys{it in listOf("GENERATION","UPSCALE","DETAIL","REFINE","SHARP","POSE","CUTOUT","BACKDROP","ENCODE")}.entries.joinToString("  ·  "){"${it.key.lowercase().replaceFirstChar{ch->ch.uppercase()}} %.1fs".format(it.value)}
                     if("Text embeddings reused" in metrics.signals || "Native text cache hit" in metrics.signals)
                         breakdown+="  ·  Text reused"
@@ -775,6 +821,9 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     })
                     track(breakdown)
                     if(probe<0 && chain.sampler!=0)withContext(Dispatchers.IO){StudioHistory.record(app,plan.positive,plan.negative)}
+                    before=stagedBefore
+                    stageImages=stagedPasses.toList()
+                    stagedBefore=null;stagedPasses.clear()
                     preview = png
                     lastSaved=stagedImage!=null
                     stagedImage?.let{savedImage=it}
@@ -787,6 +836,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     fraction = 1f
                 }
             } catch (e:OutOfMemoryError) {
+                stageCache.clear()
                 status="Stopped";notice="Out of memory. Try 512 px tiles or a lower scale."
                 failed?.invoke("Failed: memory")
                 track("Stopped due to memory pressure.")
@@ -798,7 +848,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 track("Queue stopped · $status · remaining=${queue.size}")
             } finally {
                 StudioMetrics.current=null
-                stagedBefore=null
+                stagedBefore=null;stagedPasses.clear()
                 StudioNative.kQuant=false
                 gridSheet?.close();gridSheet=null
                 probeJobs=emptyList()
@@ -896,6 +946,12 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             }
         }
         stagedBefore=null
+        val startMs=android.os.SystemClock.elapsedRealtime()-start
+        measurements=listOf(when{
+            resuming->"Restore checkpoint · $startMs ms"
+            pipe.load!=null->"#"+pipe.load.id+" Load image · $startMs ms"
+            else->"Base image · $startMs ms"+if(StudioMetrics.current?.cached==true)" · cached" else ""
+        })
         if(!resuming && pipe.load==null)StudioMetrics.current?.time("GENERATION",(android.os.SystemClock.elapsedRealtime()-start)/1000.0)
         if(!resuming && pipe.load==null)track("Native image returned for "+label)
         if(pipe.stages.isNotEmpty()){
@@ -927,7 +983,14 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                         check(runBlocking {ops.ensureBackend()}){"Cannot start image refinement. Try the stock MOSS workflow."}
                         check(!BackendProcess.launchedHexAnima){"Image refinement needs the standard GGUF route."}
                     }
-                    if(stagedBefore==null && n.kind in setOf(StudioType.UPSCALE,StudioType.REFINE,StudioType.DETAIL,StudioType.SHARP)){
+                    if(options.getBoolean("compareStages",true)){
+                        val edge=when{post.size<=3->640;post.size<=16->384;else->192}
+                        val scale=minOf(1f,edge.toFloat()/maxOf(image.width,image.height))
+                        val thumb=if(scale==1f)image.copy(android.graphics.Bitmap.Config.ARGB_8888,false)
+                            else android.graphics.Bitmap.createScaledBitmap(image,maxOf(1,(image.width*scale).toInt()),maxOf(1,(image.height*scale).toInt()),true)
+                        stagedPasses.add("#"+n.id+" "+n.title to thumb)
+                        if(stagedBefore==null)stagedBefore=thumb
+                    }else if(stagedBefore==null && n.kind in setOf(StudioType.UPSCALE,StudioType.REFINE,StudioType.DETAIL,StudioType.SHARP)){
                         val scale=minOf(1f,1024f/maxOf(image.width,image.height))
                         stagedBefore=if(scale==1f)image.copy(android.graphics.Bitmap.Config.ARGB_8888,false)
                             else android.graphics.Bitmap.createScaledBitmap(image,maxOf(1,(image.width*scale).toInt()),maxOf(1,(image.height*scale).toInt()),true)
@@ -937,7 +1000,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                         saveExtra(image,p.prefix.take(42)+"_before_"+n.id)
                         track("Saved original before #${n.id}")
                     }
-                    if(live){
+                    if(live && stagedPasses.isNotEmpty())liveImage=stagedPasses.last().second
+                    else if(live){
                         val ratio=minOf(1f,384f/maxOf(image.width,image.height))
                         liveImage=if(ratio==1f)image.copy(android.graphics.Bitmap.Config.ARGB_8888,false)
                             else android.graphics.Bitmap.createScaledBitmap(image,maxOf(1,(image.width*ratio).toInt()),maxOf(1,(image.height*ratio).toInt()),true)
@@ -947,7 +1011,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     val inH=image.height
                     fraction=0f
                     var lastDraft=0L
-                    image=applyImageStep(app,step,image,{detail->
+                    val reuse=stageCache.find(n,image)
+                    image=reuse?:applyImageStep(app,step,image,{detail->
                         if(n.kind==StudioType.DETAIL && detail.startsWith("Detailer "))track(detail)
                         status="${stage+1}/${post.size} · $detail"
                         tileProgress.find(detail)?.let{m->
@@ -971,17 +1036,23 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                             val line=completed*h/partial.height
                             canvas.drawBitmap(partial,android.graphics.Rect(0,0,partial.width,completed),android.graphics.Rect(0,0,w,line),paint)
                             if(line in 1 until h){
-                                paint.color=0xff71ccff.toInt();paint.strokeWidth=2f
+                                paint.color=0xff86e4c8.toInt();paint.strokeWidth=2f
                                 canvas.drawLine(0f,line.toFloat(),w.toFloat(),line.toFloat(),paint)
                             }
                             liveImage=thumb
                         }
+                    }
+                    if(reuse==null && stageCache.eligible(n) && !stopped) {
+                        val stats=StudioStats.read(app)
+                        if(stats.mb>2300 && stats.thermalLevel<3)stageCache.store(n,previousImage,image)
+                        else stageCache.clear()
                     }
                     if(previousImage!==image)previousImage.recycle()
                     if(stage+1<post.size)checkpoint(stage+1,null,image)
                     fraction=0f
                     val took=android.os.SystemClock.elapsedRealtime()-began-waitedMs
                     StudioMetrics.current?.time(n.kind.name,took/1000.0)
+                    measurements=measurements+("#"+n.id+" "+n.title+" · "+took+" ms"+if(reuse!=null)" · cached" else "")
                     val done=StudioEvidence.node(n.kind.name,n.params,inW,inH,image.width,image.height,took)
                     StudioMetrics.current?.nodes?.add(done)
                     track("Node #${n.id} $done $took ms · "+runCatching{StudioStats.read(app).line()}.getOrDefault("no reading"))
@@ -1136,7 +1207,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                         if(launched)BackendProcess.newestLaunch() else emptyList())
                     val mode=when(LabShared.active?.direct){true->"handles";false->"links";null->"private"}
                     track("Backend startup · "+mode+" · "+summary)
-                    error("Backend could not start ("+mode+").\n"+detail+"\n\nMenu → Export logs saves the startup diagnosis.")
+                    error("Backend could not start ("+mode+").\n"+detail+"\n\nMenu → Studio settings → Export logs saves the startup diagnosis.")
                 }
                 error(problem + if (lastIssue.isBlank()) "" else "\n$lastIssue")
             }

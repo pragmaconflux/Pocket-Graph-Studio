@@ -59,13 +59,14 @@ internal class StudioChat(private val c:Context,private val scope:CoroutineScope
         if(nativeReady)PocketChatNative.stop()
     }
     fun clear(){if(!running){history.delete();turns=emptyList();answer="";question="";status=""}}
-    fun send(){
-        if(running || question.isBlank())return
-        val q=question.trim()
+    fun send(completion:String?=null,accept:((String)->Unit)?=null){
+        val q=completion?.takeLast(900)?:question.trim()
+        if(running || q.isBlank())return
         val limit=context.toInt()
-        val thinking=think
-        val past=turns
-        val systemText=system
+        val thinking=completion==null && think
+        val past=if(completion==null)turns else emptyList()
+        val systemText=if(completion==null)system else
+            "Continue this image prompt with one new short visual phrase in the same language. Match the existing intent. Only return the additional words."
         val temp=temperature.toFloat()
         running=true;cancelled=false;answer="";status="Opening local Huihui encoder…"
         scope.launch{
@@ -87,7 +88,7 @@ internal class StudioChat(private val c:Context,private val scope:CoroutineScope
                                     last=now
                                     val partial=ChatFormat.answer(tokens.toString("UTF-8"),thinking)
                                     status=if(partial.isEmpty() && thinking)"Thinking…" else "Writing…"
-                                    answer=partial
+                                    if(completion==null)answer=partial
                                 }
                                 !cancelled
                             }
@@ -110,7 +111,11 @@ internal class StudioChat(private val c:Context,private val scope:CoroutineScope
                 answer=""
                 if(cancelled)status="Stopped · model released"
                 else if(response.isBlank())status="No answer. Turn off thinking or increase context."
-                else{
+                else if(accept!=null){
+                    val phrase=response.removePrefix(q).trim().trimStart(',', ' ').lineSequence().first().take(280)
+                    status=if(phrase.isBlank())"No additional words suggested." else "Suggestion ready"
+                    accept(phrase)
+                }else{
                     turns=(past+(q to response)).takeLast(20)
                     question=""
                     status=if(clipped)"Token limit reached · model released" else "Model released"

@@ -16,7 +16,14 @@ internal fun importPhoto(c:Context,uri:Uri):String {
         val ratio=minOf(1.0,2048.0/maxOf(info.size.width,info.size.height))
         dec.setTargetSize(maxOf(1,(info.size.width*ratio).toInt()),maxOf(1,(info.size.height*ratio).toInt()))
     }
-    val data=LabEdit.png(b)
+    return storePhoto(c,b)
+}
+
+// Local working copies share the same storage and size limits as imported photos.
+internal fun storePhoto(c:Context,source:Bitmap):String {
+    val ratio=minOf(1.0,2048.0/maxOf(source.width,source.height))
+    val b=if(ratio==1.0)source else Bitmap.createScaledBitmap(source,maxOf(1,(source.width*ratio).toInt()),maxOf(1,(source.height*ratio).toInt()),true)
+    val data=try{LabEdit.png(b)}finally{if(b!==source)b.recycle()}
     val key=MessageDigest.getInstance("SHA-256").digest(data).joinToString(""){"%02x".format(it)}
     val f=imageFile(c,key)
     f.parentFile!!.mkdirs()
@@ -89,10 +96,7 @@ internal fun applyImageStep(c:Context,step:ImageStep,input:Bitmap,report:(String
     var mode=0
     val mask=when(node.kind) {
         StudioType.EXTEND -> {
-            val side=node.value("side")
-            fun pad(name:String)=if(side=="All" || side.contains(name,true) ||
-                (side=="Horizontal" && name in listOf("Left","Right")) ||
-                (side=="Vertical" && name in listOf("Top","Bottom")))node.value("pixels").toInt() else 0
+            fun pad(name:String)=node.border(name)
             val x=pad("Left");val y=pad("Top")
             val w=x+source.width+pad("Right");val h=y+source.height+pad("Bottom")
             require(w.toLong()*h<=9437184 && (w>source.width || h>source.height)){"Choose a smaller border or a valid side."}

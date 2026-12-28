@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +76,7 @@ internal object StudioTokens {
     OutlinedTextField(input,{accept(it)},modifier=Modifier.fillMaxWidth(),minLines=5,maxLines=16,label={Text("Prompt")},isError=overflow)
     if(overflow)Text(StudioPrompt.TOO_LONG,color=MaterialTheme.colorScheme.error)
     PromptMeter(input.text,vm)
+    Completion(vm,input.text,::appendText)
     var rewrite by remember(text){mutableStateOf<String?>(null)}
     var rewriteRange by remember{mutableStateOf(TextRange.Zero)}
     Tools{
@@ -153,33 +155,41 @@ internal object StudioTokens {
         }
     }
 }
-@Composable internal fun PhotoPicker(key:String,preview:Boolean=true,extra:@Composable ()->Unit={},change:(String)->Unit){
+@Composable internal fun PhotoPicker(key:String,preview:Boolean=true,busy:(Boolean)->Unit={},extra:@Composable ()->Unit={},change:(String)->Unit){
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
     var reading by remember{mutableStateOf(false)}
     var error by remember{mutableStateOf("")}
     val open=rememberLauncherForActivityResult(OpenDocument()){uri->if(uri!=null)scope.launch{
-        reading=true
+        reading=true;busy(true)
         try{ change(withContext(Dispatchers.IO){ importPhoto(c,uri) });error="" }
-        catch(e:Exception){error="Choose a local JPEG, PNG or WebP."}finally{reading=false}
+        catch(e:Exception){error="Choose a local JPEG, PNG or WebP."}finally{reading=false;busy(false)}
     }}
     val image by produceState<android.graphics.Bitmap?>(null,key){
         value=if(!preview)null else withContext(Dispatchers.IO){runCatching{ BitmapFactory.decodeFile(imageFile(c,key).path,BitmapFactory.Options().apply{inSampleSize=2}) }.getOrNull()}
     }
     image?.let{Image(it.asImageBitmap(),"Input photo",Modifier.fillMaxWidth().heightIn(max=220.dp))}
     Tools{
-        Tool(if(reading)"Reading…" else "Choose photo",enabled=!reading,on=key.isBlank()){open.launch(arrayOf("image/*"))}
+        Tool(if(reading)"Reading…" else if(key.isBlank())"Choose photo" else "Replace photo",enabled=!reading,on=key.isBlank()){open.launch(arrayOf("image/*"))}
         extra()
     }
     if(error.isNotBlank())Note(error,MaterialTheme.colorScheme.error) else Note("A local copy up to 2048 px stays on this device.")
 }
 
-@Composable internal fun PaintMask(vm:StudioEngine,raw:String,reference:android.graphics.Bitmap?=null,edit:(String)->Unit){
+@Composable internal fun PaintMask(vm:StudioEngine,raw:String,source:Int?,edit:(String)->Unit){
     val c=LocalContext.current
-    val photo=vm.graph.nodes.firstOrNull{it.kind==StudioType.PHOTO}
-    val b=reference?:remember(photo,vm.preview){photo?.let{runCatching{readPhoto(c,it)}.getOrNull()}?:vm.preview}
+    val photo=vm.graph.index[source]?.takeIf{it.kind==StudioType.PHOTO}
+    val loaded by produceState<android.graphics.Bitmap?>(null,photo){
+        value=withContext(Dispatchers.IO){photo?.let{runCatching{
+            BitmapFactory.decodeFile(imageFile(c,it.value("photo")).path,BitmapFactory.Options().apply{inSampleSize=2})
+        }.getOrNull()}}
+    }
+    val b=if(photo!=null)loaded else vm.preview
     if(b==null){Text("Run the first pass or choose a Load Image photo before painting.",fontSize=13.sp);return}
     var erase by remember{mutableStateOf(false)}
+    var penOnly by remember{mutableStateOf(false)}
+    var opacity by remember{mutableFloatStateOf(.52f)}
+    Toggle("S Pen only",penOnly,"Pressure at the start of each stroke sets its width."){penOnly=it}
     var brush by remember{mutableFloatStateOf(700f)}
     var shape by remember{mutableStateOf("")}
     val redo=remember{mutableStateListOf<String>()}
@@ -190,20 +200,25 @@ internal object StudioTokens {
     var points by remember{mutableStateOf("")}
     Box(Modifier.fillMaxWidth().heightIn(max=320.dp).aspectRatio(b.width.toFloat()/b.height).background(Color.Black)){
         Image(b.asImageBitmap(),"Mask background",Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.FillBounds)
-        val mask=remember(raw,points){
+        val mask=remember(b,raw,points){
             val f=560f/maxOf(b.width,b.height)
             runCatching{strokeMask(listOf(raw,points).filter{it.isNotBlank()}.joinToString(";"),maxOf(1,(b.width*f).toInt()),maxOf(1,(b.height*f).toInt()))}.getOrNull()
         }
-        mask?.let {Image(it.asImageBitmap(),"Region to redraw",Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.FillBounds,alpha=.52f,colorFilter=ColorFilter.tint(Color.Cyan))}
-        Box(Modifier.fillMaxSize().pointerInput(brush,raw,erase,shape){
+        mask?.let {Image(it.asImageBitmap(),"Region to redraw",Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.FillBounds,alpha=opacity,colorFilter=ColorFilter.tint(StudioChrome.mint))}
+        Box(Modifier.fillMaxSize().pointerInput(brush,raw,erase,shape,penOnly){
             fun xy(p:Offset)=","+(p.x/size.width*10000).toInt().coerceIn(0,10000)+","+(p.y/size.height*10000).toInt().coerceIn(0,10000)
             awaitEachGesture{
-                val down=awaitFirstDown();down.consume()
-                val start=(if(erase)"-" else "")+shape+brush.toInt().toString()+xy(down.position)
+                val down=awaitFirstDown()
+                val pen=down.type==PointerType.Stylus || down.type==PointerType.Eraser
+                if(penOnly && !pen)return@awaitEachGesture
+                down.consume()
+                val width=if(pen)brush*(down.pressure*1.5f).coerceIn(.25f,1.75f) else brush
+                val start=(if(erase || down.type==PointerType.Eraser)"-" else "")+shape+width.toInt().toString()+xy(down.position)
+                if(raw.length+start.length+16>=30000)return@awaitEachGesture
                 points=start
                 do {
-                    val m=awaitPointerEvent().changes.first()
-                    if(shape!="")points=start+xy(m.position) else if(m.pressed && points.length+raw.length<30000)points+=xy(m.position)
+                    val m=awaitPointerEvent().changes.firstOrNull{it.id==down.id}?:break
+                    if(shape!="")points=start+xy(m.position) else if(m.pressed && points.length+raw.length<29985)points+=xy(m.position)
                     m.consume()
                 }while(m.pressed)
                 if(raw.length+points.length<30000){redo.clear();edit(listOf(raw,points).filter{it.isNotBlank()}.joinToString(";"))}
@@ -211,6 +226,8 @@ internal object StudioTokens {
             }
         })
     }
+    Level("Mask opacity",(opacity*100).toInt().toString()+"%"){Slider(opacity,{opacity=it},it,valueRange=.05f..1f)}
+    if(raw.length>=29940)Note("Mask full. Undo a stroke or clear the mask.",MaterialTheme.colorScheme.error)
     if(shape=="")Level("Brush size","%.1f%%".format(brush/100f)){Slider(brush,{brush=it},it,valueRange=100f..2500f)}
     Tools{
         Tool("Undo",enabled=raw.isNotEmpty()){redo.add(raw);edit(raw.substringBeforeLast(';',""))}

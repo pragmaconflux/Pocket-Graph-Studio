@@ -74,12 +74,20 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
 }
 @Composable internal fun StudioPanel(vm:StudioEngine) {
     val ctx=LocalContext.current
+    val child=vm.panel in listOf("Templates","Sketch","Batch & variations","Node groups","Workflow versions","Generation timeline","Extend canvas")
     val close={vm.panel=""}
     val member=vm.graph.nodes.firstOrNull{it.id in vm.selectedIds}
     var name by remember(vm.panel){mutableStateOf(member?.group.orEmpty())}
     var tint by remember(vm.panel){mutableIntStateOf(member?.tint?:0)}
     PopupCard(close,640) {
-                Text(vm.panel,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+        key(vm.panel){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    if(child)IconButton(onClick={vm.panel="Create & manage"},modifier=Modifier.semantics{contentDescription="Back to Create and manage"}){
+                        StudioGlyph(StudioIcon.BACK)
+                    }
+                    Text(if(vm.panel=="History")"Gallery" else vm.panel,Modifier.weight(1f),fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                    IconButton(onClick=close,modifier=Modifier.semantics{contentDescription="Close panel"}){StudioGlyph(StudioIcon.CLOSE,18,StudioChrome.secondary)}
+                }
                 Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     when(vm.panel){
                         "Offline chat" -> ChatPanel(vm)
@@ -103,17 +111,26 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                         }
                         "Group"->{
                             OutlinedTextField(name,{name=it.take(40)},Modifier.fillMaxWidth(),singleLine=true,label={Text("Group name")})
+                            Tool("Save reusable copy",enabled=name.isNotBlank()){
+                                try{
+                                    vm.groups.save(name.trim(),vm.graph.extractGroup(vm.selectedIds),false)
+                                    vm.notice="Saved to Create & manage → Node groups."
+                                }catch(e:Exception){vm.notice=e.message?:"Could not save group."}
+                            }
                             Row {studioColors.forEachIndexed{i,c->TextButton(onClick={tint=i},modifier=Modifier.width(46.dp)){Text(if(i==tint)"◉" else "●",color=Color(c),fontSize=21.sp)}}}
                         }
                         "Queue"->{
+                            Toggle("Live previews",vm.live,"Native previews take effect at the start of each job."){vm.toggleLive()}
+                            RunSummary(vm)
                             if(vm.busy)RenderProgress(vm)
-                            if(vm.queue.isEmpty())Note(if(vm.busy)"Nothing else is waiting." else "Nothing is waiting. Queue Prompt adds the workflow in the open tab.")
+                            if(vm.queue.isEmpty())Note(if(vm.busy)"Nothing else is waiting." else "Nothing is waiting. Tap Generate to run the workflow in the open tab.")
                             else Heading("${vm.queue.size} waiting")
                             vm.queue.forEachIndexed{i,g->WaitingJob(vm,i,g)}
                         }
-                        "History"->History(vm)
+                        "History","Generation timeline"->History(vm)
                         "Test grid"->TestGrid(vm)
                         "Models"->Models(vm)
+                        else->ProjectPanel(vm)
                     }
                 }
                 Footer {
@@ -125,24 +142,26 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                         }){Text("Apply")}
                     } else Button(onClick=close){Text("Done")}
                 }
+        }
     }
 }
 
 @Composable private fun TestGrid(vm:StudioEngine) {
     val export=rememberLauncherForActivityResult(CreateDocument("text/csv")){ if(it!=null)vm.exportBench(it) }
     val results=rememberLauncherForActivityResult(CreateDocument("text/markdown")){if(it!=null)vm.exportResults(it)}
-    val sample=runCatching{vm.graph.samplerNode()}.getOrNull()
-    val options=listOf("sampler","scheduler","cfg","strength")
-    var makeSheet by remember{mutableStateOf(true)}
+    val sample=runCatching{vm.graph.index[vm.graph.pipeline().sampler]}.getOrNull()
+    RunSummary(vm)
+    val options=listOf("sampler","scheduler","cfg","steps","rescale","seed","strength")
+    var makeSheet by remember{mutableStateOf(vm.graph.saveNode()!=null)}
     Toggle("Save labeled comparison sheet",makeSheet){makeSheet=it}
-    var field by remember{mutableStateOf("sampler")}
-    var values by remember{mutableStateOf("euler, heun")}
+    var field by remember{mutableStateOf("cfg")}
+    var values by remember{mutableStateOf("1, 1.25, 1.5")}
     var axis by remember{mutableStateOf("None")}
     var second by remember{mutableStateOf("")}
     val loras=vm.graph.nodes.filter{it.kind==StudioType.LORA && !it.bypassed}
     var target by remember{mutableIntStateOf(loras.lastOrNull()?.id?:0)}
     var warning by remember{mutableStateOf("")}
-    Note("Compare one or two settings. Use comma-separated values. Jobs use one seed and run in row order. Up to 16 images.")
+    Note("Compare one or two settings. Use comma-separated values. Jobs share a seed unless you vary it and run in row order. Up to 16 images.")
     if(loras.isNotEmpty())Tools{Tool("LoRA sweep · 0 to 1"){field="strength";values="0, 0.5, 0.75, 1";axis="None"}}
     StudioChoice("Rows",field,options){field=it;values=""}
     OutlinedTextField(values,{values=it},Modifier.fillMaxWidth(),label={Text("Row values")})
@@ -167,7 +186,7 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                 }
                 val save=g.nodes.singleOrNull{it.kind==StudioType.SAVE}?:error("Connect Save Image for comparisons.")
                 g=g.replace(save.copy(params=mapOf("prefix" to "Grid_${r+1}_${c+1}")))
-                g.compile();jobs.add(g)
+                g.pipeline();jobs.add(g.batch().first.single())
             }
             val labels=rows.flatMap{x->cols.map{y->"$field $x"+if(axis=="None")"" else " / $axis $y"}}
             if(makeSheet)vm.submitSheet(jobs,labels,cols.size) else vm.submit(jobs)

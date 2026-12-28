@@ -31,10 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 private val quiet=Color(0xffc4ccd8)
-private val tile=Color(0xff191b1f)
+private val tile=StudioChrome.well
 
 private fun picture(f:File)=File(f.parent,f.nameWithoutExtension+".jpg")
 
@@ -76,7 +78,26 @@ private fun picture(f:File)=File(f.parent,f.nameWithoutExtension+".jpg")
 /** Saved pictures, newest first. Tap one to see it large and reopen its workflow. */
 @Composable internal fun History(vm:StudioEngine) {
     val prefs=Lab.prefs()
+    val timeline=vm.panel=="Generation timeline"
     val entries=remember{Lab.entries().toList()}
+    var query by remember{mutableStateOf("")}
+    val matches by produceState<Set<File>?>(null,entries,query){
+        value=null
+        if(query.isNotBlank()){
+            delay(250)
+            value=withContext(Dispatchers.IO){entries.filter{file->
+                ensureActive()
+                file.name.contains(query,true) || runCatching{
+                    val g=StudioGraph.read(file.readText())
+                    g.title().contains(query,true) || g.nodes.any{n->
+                        n.kind in listOf(StudioType.TEXT,StudioType.ADVANCED,StudioType.SAMPLE) &&
+                            n.params.values.any{it.contains(query,true)}
+                    }
+                }.getOrDefault(false)
+            }.toSet()}
+        }
+    }
+    val scope=rememberCoroutineScope()
     var stars by remember{mutableStateOf(entries.filter{prefs.getBoolean("star-"+it.name,false)}.toSet())}
     var only by remember{mutableStateOf(false)}
     var comparing by remember{mutableStateOf(false)}
@@ -84,10 +105,11 @@ private fun picture(f:File)=File(f.parent,f.nameWithoutExtension+".jpg")
     var open by remember{mutableStateOf<File?>(null)}
     var count by remember(only){mutableIntStateOf(18)}
     if(entries.isEmpty()) {
-        Note("No pictures yet. Tap Queue Prompt, and each picture you save appears here.")
+        Note("No pictures yet. Tap Generate. Each picture you save appears here.")
         return
     }
     Tools {
+        Tool(if(timeline)"Grid" else "Timeline"){vm.panel=if(timeline)"History" else "Generation timeline"}
         Tool("★ Favorites",on=only){only=!only}
         Tool("Compare two",on=comparing){comparing=!comparing;pair=emptyList()}
     }
@@ -95,10 +117,26 @@ private fun picture(f:File)=File(f.parent,f.nameWithoutExtension+".jpg")
         if(pair.size==2)key(pair){Compare(pair[0],pair[1])}
         else Note(if(pair.isEmpty())"Tap two pictures to compare them." else "Tap one more picture.")
     }
-    val shown=entries.filter{!only || it in stars}
-    if(shown.isEmpty())Note("No favorites yet. Open a picture and tap Favorite.")
+    OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),singleLine=true,label={Text("Search title, prompt or seed")})
+    val shown=entries.filter{(!only || it in stars) && (query.isBlank() || matches?.contains(it)==true)}
+    if(query.isNotBlank() && matches==null)Note("Searching…") else if(shown.isEmpty())Note("No matching pictures.")
     val columns=if(LocalConfiguration.current.screenWidthDp>=600)4 else 3
-    shown.take(count).chunked(columns).forEach { row ->
+    if(timeline)shown.take(count).forEach{f->key(f){
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            PictureTile(f,f in stars,pair.indexOf(f),Modifier.width(86.dp)){
+                if(comparing)pair=if(f in pair)pair-f else (pair+f).takeLast(2) else open=f
+            }
+            Column(Modifier.weight(1f).padding(start=10.dp)){
+                Note(savedAt(f.name))
+                Tool("Branch workflow"){scope.launch{
+                    try{
+                        val g=withContext(Dispatchers.IO){StudioGraph.read(f.readText())}
+                        vm.openBranch(g,"Branch "+g.title())
+                    }catch(e:Exception){vm.notice="Unable to read this workflow."}
+                }}
+            }
+        }
+    }} else shown.take(count).chunked(columns).forEach { row ->
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             row.forEach { f -> key(f) {
                 PictureTile(f,f in stars,pair.indexOf(f),Modifier.weight(1f)) {
@@ -143,10 +181,26 @@ private fun picture(f:File)=File(f.parent,f.nameWithoutExtension+".jpg")
     val words by produceState("" to "",f) {
         value=withContext(Dispatchers.IO){runCatching{StudioGraph.read(f.readText()).let{it.title() to pictureFacts(it)}}.getOrDefault("" to "")}
     }
+    val scope=rememberCoroutineScope()
+    val ctx=androidx.compose.ui.platform.LocalContext.current
+    val uri=remember(f){Lab.prefs().getString("original-"+f.nameWithoutExtension,null)}
+    var pending by remember{mutableStateOf(false)}
     PopupCard(close,640) {
         Text(words.first.ifBlank{"Picture"},fontSize=18.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
         if(bitmap!=null)ZoomResult(bitmap,Modifier.weight(1f,false).fillMaxWidth().aspectRatio(bitmap.width/bitmap.height.toFloat()).clip(RoundedCornerShape(8.dp)))
         Note(listOf(savedAt(f.name),words.second).filter{it.isNotBlank()}.joinToString("  ·  "))
+        if(uri!=null)Tools{
+            for(t in listOf(StudioTemplate.PHOTO,StudioTemplate.PAINT,StudioTemplate.EXTEND))Tool(t.label,enabled=!pending){
+                pending=true
+                scope.launch{
+                    try{
+                        val g=withContext(Dispatchers.IO){t.create(importPhoto(ctx,android.net.Uri.parse(uri)))}
+                        vm.openBranch(g,t.label)
+                    }catch(e:Exception){vm.notice="Could not read the original. Select a local image using Templates."}
+                    finally{pending=false}
+                }
+            }
+        }
         Footer({TextButton(onClick=favorite){Text(if(star)"★ Favorite" else "☆ Favorite")}}) {
             TextButton(onClick=close){Text("Close")}
             Button(onClick={

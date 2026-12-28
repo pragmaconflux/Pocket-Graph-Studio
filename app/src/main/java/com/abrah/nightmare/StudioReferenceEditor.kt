@@ -1,24 +1,13 @@
 package com.abrah.nightmare
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import java.util.Locale
 
 // Mask coordinates always refer to the uncropped source. The native bridge takes RGB.
@@ -47,65 +36,26 @@ internal fun prepareReference(src:Bitmap,p:Map<String,String>):Bitmap{
     return out
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun ReferenceEditor(vm:StudioEngine,p:Map<String,String>,change:(Map<String,String>)->Unit){
+@Composable internal fun ReferenceEditor(vm:StudioEngine,node:StudioNode,p:Map<String,String>,
+                                       busy:(Boolean)->Unit,change:(Map<String,String>)->Unit){
     val id=p.getValue("photo")
-    val locked=p["locked"]=="on"
-    val c=LocalContext.current
-    val image by produceState<Bitmap?>(null,id){
-        value=null
-        if(id.isNotBlank())value=withContext(Dispatchers.IO){
-            runCatching{BitmapFactory.decodeFile(imageFile(c,id).path,BitmapFactory.Options().apply{inSampleSize=2})}.getOrNull()
-        }
+    val wired=vm.graph.nodes.any{node.id in it.ins.values}
+    val target=remember(vm.graph){runCatching{
+        vm.graph.pipeline().takeIf { it.load==null && it.sampler!=0 && !StudioNative.classic(it.first.parts["model"]) }?.sampler
+    }.getOrNull()}
+    Note(when{
+        wired -> "Saved connection · this image follows the existing workflow."
+        p["auto"]!="on" -> "Older unconnected reference. Choose a photo again to use automatic guidance."
+        target==null -> "Waiting for a valid MOSS text-to-image pass. Photo edits are unaffected."
+        else -> "Guides KSampler #$target on the first text-to-image pass. No wiring needed."
+    })
+    PhotoPicker(id,busy=busy,extra={
+        if(id.isNotBlank())Tool("Clear image"){change(p+("photo" to ""))}
+    }){next->change(StudioType.REFERENCE.defaults+mapOf("photo" to next,"auto" to if(wired)"off" else "on",
+        "influence" to p.getValue("influence")))}
+    Level("Strength",p.getValue("influence")){
+        Slider(p.getValue("influence").toFloat(),{x->change(p+("influence" to "%.2f".format(Locale.US,x)))},
+            it,valueRange=0f..1.5f)
     }
-    val source=image
-    val preview by produceState<Bitmap?>(null,source,p["crop"],p["isolate"]){
-        value=null
-        if(source!=null){
-            delay(140)
-            value=withContext(Dispatchers.Default){runCatching{prepareReference(source,p)}.getOrNull()}
-        }
-    }
-    fun set(k:String,v:String)=change(p+(k to v))
-    fun choose(next:String)=change(p+mapOf("photo" to next,"crop" to "0,0,100,100","isolate" to ""))
-    if(id.isNotBlank()){
-        Toggle("Lock reference settings",locked){set("locked",if(it)"on" else "off")}
-        preview?.let{Image(it.asImageBitmap(),"Prepared reference",Modifier.fillMaxWidth().heightIn(max=206.dp))}
-            ?:Text("If the preview stays blank, choose the photo again.",fontSize=12.sp)
-    }
-    if(!locked){
-        var crop by remember(id){mutableStateOf(false)}
-        var mask by remember(id){mutableStateOf(false)}
-        PhotoPicker(id,preview=false,extra={
-            if(source!=null){
-                Tool("Crop",on=crop){crop=!crop}
-                Tool("Mask",on=mask){mask=!mask}
-            }
-            if(id.isNotBlank())Tool("Clear image"){choose("")}
-        },change=::choose)
-        Level("Reference strength",p["influence"].orEmpty()){
-            Slider(p.getValue("influence").toFloat(),{set("influence","%.2f".format(Locale.US,it))},it,valueRange=0f..1.5f)
-        }
-        Note("Zero skips this image. A reference can affect the whole result.")
-        Toggle("Ask to preserve details",p["preserveRef"]=="on","Adds a prompt hint through Advanced Prompt. Identity may vary."){set("preserveRef",if(it)"on" else "off")}
-        if(source!=null)key(id){
-            if(crop){
-                val a=cropBounds(p.getValue("crop"))
-                for(i in 0..1){
-                    Level(if(i==0)"Left / right" else "Top / bottom","${a[i]}% – ${a[i+2]}%"){size->RangeSlider(modifier=size,value=a[i].toFloat()..a[i+2].toFloat(),onValueChange={r->
-                        val v=a.toMutableList()
-                        v[i]=r.start.toInt()
-                        v[i+2]=r.endInclusive.toInt()
-                        if(v[i+2]-v[i]>=5)set("crop",v.joinToString(","))
-                    },valueRange=0f..100f)}
-                }
-                Tool("Reset crop"){set("crop","0,0,100,100")}
-            }
-            if(mask){
-                Note("Paint what to keep on the original. Gray hides the rest. Check the cropped preview above.")
-                PaintMask(vm,p.getValue("isolate"),source){set("isolate",it)}
-            }
-        }
-    }
-    Note("This workflow remembers a local image. On another device, choose it again.")
+    Note("Zero skips the reference. A photo can influence the whole picture.")
 }

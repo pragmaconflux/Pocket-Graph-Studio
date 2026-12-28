@@ -142,48 +142,35 @@ internal fun NodeActions(vm:StudioEngine,n:StudioNode,close:()->Unit) {
     }
     val actions=vm.graph.nodeActions(n)
     val colors=MaterialTheme.colorScheme
-    SafeDialog(close){
-        Surface(Modifier.padding(horizontal=12.dp,vertical=8.dp).widthIn(max=296.dp).fillMaxWidth(),
-            shape=RoundedCornerShape(16.dp),color=colors.surfaceContainerHigh,contentColor=colors.onSurface) {
-            Column {
-                Row(Modifier.fillMaxWidth().padding(start=16.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically){
-                    Box(Modifier.size(8.dp).background(Color(StudioCanvas.color(n.kind.output)),CircleShape))
-                    Spacer(Modifier.width(9.dp))
-                    Text(vm.graph.name(n),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=16.sp,
-                        lineHeight=20.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-                    Text("#"+n.id,Modifier.padding(start=6.dp),color=colors.onSurfaceVariant,fontSize=12.sp)
-                    IconButton(onClick=close,modifier=Modifier.semantics{contentDescription="Close node menu"}){
-                        ActionGlyph(NodeAction.CLOSE,colors.onSurfaceVariant)
-                    }
-                }
-                HorizontalDivider(color=colors.outlineVariant.copy(alpha=.65f))
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f,fill=false)){
-                    val columns=if(maxWidth.value/LocalDensity.current.fontScale>=256f)2 else 1
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=4.dp,vertical=3.dp)){
-                        for(row in actions.chunked(columns)){
-                            if(NodeAction.DELETE in row)
-                                HorizontalDivider(Modifier.padding(horizontal=10.dp),color=colors.outlineVariant.copy(alpha=.5f))
-                            Row(Modifier.fillMaxWidth()){
-                                for(action in row){
-                                    val danger=action==NodeAction.DELETE
-                                    val hint=when(action){
-                                        NodeAction.LOCK,NodeAction.UNLOCK -> action.label+" position"
-                                        NodeAction.BYPASS,NodeAction.ENABLE -> if(n.kind==StudioType.LORA)action.label+" LoRA" else action.label
-                                        else -> action.label
-                                    }
-                                    Row(Modifier.weight(1f).heightIn(min=48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable(role=Role.Button,onClickLabel=hint){invokeAction(action)}
-                                        .padding(horizontal=12.dp,vertical=6.dp),
-                                        verticalAlignment=Alignment.CenterVertically){
-                                        ActionGlyph(action,if(danger)colors.error else colors.primary)
-                                        Spacer(Modifier.width(9.dp))
-                                        Text(action.label,color=if(danger)colors.error else colors.onSurface,
-                                            fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.Medium)
-                                    }
-                                }
+    PopupCard(close,420){
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+            StudioGlyph(StudioIcon.SETTINGS,tint=colors.primary)
+            Text(vm.graph.name(n),Modifier.weight(1f).padding(start=10.dp),fontWeight=FontWeight.SemiBold,fontSize=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+            Text("#"+n.id,color=StudioChrome.secondary,fontSize=12.sp)
+            IconButton(onClick=close,modifier=Modifier.semantics{contentDescription="Close node menu"}){
+                ActionGlyph(NodeAction.CLOSE,StudioChrome.secondary)
+            }
+        }
+        BoxWithConstraints(Modifier.weight(1f,false).fillMaxWidth()){
+            val columns=if(maxWidth.value/LocalDensity.current.fontScale>=300f)3 else 2
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                for(row in actions.filter{it!=NodeAction.DELETE}.chunked(columns)){
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        for(action in row)Surface(onClick={invokeAction(action)},modifier=Modifier.weight(1f),
+                            color=StudioChrome.well,shape=RoundedCornerShape(12.dp)){
+                            Column(Modifier.padding(vertical=12.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                                ActionGlyph(action,StudioChrome.secondary)
+                                Spacer(Modifier.height(6.dp))
+                                Text(action.label,fontSize=13.sp)
                             }
                         }
+                        repeat(columns-row.size){Spacer(Modifier.weight(1f))}
+                    }
+                }
+                Surface(onClick={invokeAction(NodeAction.DELETE)},color=StudioChrome.well,shape=RoundedCornerShape(12.dp)){
+                    Row(Modifier.fillMaxWidth().padding(14.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        ActionGlyph(NodeAction.DELETE,colors.error)
+                        Text("Delete node",color=colors.error,fontSize=14.sp)
                     }
                 }
             }
@@ -200,8 +187,8 @@ internal fun StatsStrip(vm:StudioEngine) {
         }
     }
     stats?.let { s ->
-        Text("RAM %.1f GiB free   ·   %s   ·   %s   ·   %s".format(s.mb/1024.0,s.temperature,s.thermal,s.engine),
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp,vertical=3.dp),
+        Text("%.1f GiB free  ·  %s  ·  %s  ·  %s".format(s.mb/1024.0,s.temperature,s.thermal,s.engine),
+            Modifier.horizontalScroll(rememberScrollState()).padding(vertical=3.dp),
             fontSize=11.sp,color=Color(0xffc4ccd8),maxLines=1)
     }
 }

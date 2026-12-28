@@ -1,6 +1,6 @@
 # User guide
 
-For Pocket Graph Studio 0.8.12. See the [README](../README.md) for installing.
+For the Pocket Graph Studio development build. See the [README](../README.md) for installing.
 
 ## Moving around
 
@@ -8,22 +8,22 @@ For Pocket Graph Studio 0.8.12. See the [README](../README.md) for installing.
 - Drag from an output to an input to connect them. Tap a connected input to unplug it.
 - **+ Node** adds a node. The search box finds it by name.
 - Long-press a node, or right-click with a mouse, for Bypass, Lock, Duplicate, Delete and more. The supplied workflow opens with every card locked, so dragging a card pans the canvas. Unlock a card to move it.
-- **Menu → Edit** has separate switches for grid snapping and size snapping.
-- Each workflow you open gets its own tab, up to eight. Tabs come back after a restart.
+- **Menu → Studio settings → Edit & arrange** has separate switches for grid snapping and size snapping.
+- Each workflow you open gets its own tab, up to eight. Tap the workflow name at the top to switch, add or close tabs. Tabs come back after a restart.
 - **Ctrl+B** bypasses the selected node, and arrow keys move it.
 
 ## Making a picture
 
 1. Tap **Advanced Prompt** and describe the subjects and the scene. Blank fields are skipped. For animals, creatures and humanoids, see the [field examples](../README.md#animals-creatures-and-humanoids).
 2. Put things you do not want in the negative prompt. It only works when CFG is above 1.
-3. Tap **Queue Prompt**. You can type a title for the picture in the queue bar.
+3. Tap **Generate**. While a render runs, use **Add to queue** to schedule another one. To name your picture, tap the workflow name and choose **Image title**.
 4. Pinch the result to zoom. Pictures are saved in **Pictures/PocketGraphStudio**.
 
 A new tab opens with a complete 512 × 512 workflow. Its Notes node explains each step. Tap width or height in **Empty Latent Image** to change the size. Its seed is fixed, so running it again unchanged gives the same picture. For a different one, tap **KSampler** and choose **New seed every run**, then **Apply**.
 
 When several images are queued, the Queue button shows how many are still waiting, such as 4/5.
 
-**History**, beside Queue Prompt, shows your saved pictures, newest first. Tap one to see its size, steps, CFG and seed, mark it as a favorite, or reopen its workflow. **Compare two** puts a slider between two pictures. History keeps smaller copies of the last 40 pictures plus every favorite. Pictures shown only with Preview Image are not included.
+**Menu → Gallery** shows your saved pictures, newest first. Tap one to see its size, steps, CFG and seed, mark it as a favorite, or reopen its workflow. **Compare two** puts a slider between two pictures. History keeps smaller copies of the last 40 pictures plus every favorite. Pictures shown only with Preview Image are not included.
 
 To compare two settings, set the seed to a number such as 42 and set the control after it to **fixed**.
 
@@ -51,11 +51,42 @@ The default is Qwen3.5 9B (`llm.gguf`). To try Huihui, open **Load Text Encoder*
 
 ## Image References
 
-In **Advanced Prompt**, tap **+ Attach image** in a section to add, connect and name an Image Reference in one step. Or open an **Image Reference** node and choose a picture. Set the strength, crop it, or paint the part to keep. Up to three can be active. A reference guides the picture and does not guarantee the same face.
+Choose **+ Node → Image Reference → Choose photo**. Studio stores a private working copy on the device, up to 2,048 pixels on its long edge. Set Strength and tap **Apply**. Look above Generate for the KSampler number. Tap the node to replace or clear its photo, disable it, or set strength to zero. A reference can affect the entire picture and cannot guarantee facial identity.
+
+The first MOSS text-to-image sampler feeding the output takes up to three guides in total. Additional latent passes share that generation. Standalone photos stay inactive for photo edits, post-processing and classic checkpoints. **Load Image** still provides ordinary image connections for editing, masks, pose and upscaling.
+
+Saved reference links, masks, crops and subject associations still work. An older unconnected reference stays inactive until you choose a photo again. Remove a legacy link in its destination's Connections section, or in Preview for Advanced Prompt. Workflow JSON stores a photo identifier. When moving to a different device, select the local photo again.
+
+## Create & manage
+
+Open **Menu → Create & manage** or press **Ctrl+Shift+N** on DeX.
+
+- **Workflow templates** opens text generation, photo editing, selective regeneration, canvas expansion, upscaling, guided generation or a four-image batch. Choose your picture in Load Image or Image Reference as appropriate. Edit Advanced Prompt before generating.
+- **Sketch to image** provides a square drawing area, color, brush size, eraser and undo. Describe the result and open the sketch as an editable image-to-image workflow. Denoise starts at 0.72. Reduce it to follow the drawing more closely.
+- **Edit result** opens the same creation menu from the latest picture. Start a photo edit or select **Selective regeneration**, paint a mask over the object in Inpaint, then describe the replacement in Advanced Prompt. Use feathering for the edge. Pen-only mode ignores finger strokes. Pen pressure sets width continuously in Sketch and at the beginning of a mask stroke.
+- **Extend canvas** previews the added border in green. Select a side, corner, axis or all sides, set 32–512 pixels and describe the new area. Open the workflow and generate. Repeat from the result in any direction. Each branch uses a working copy up to 2,048 pixels on its long edge and each pass is limited to 9 MP. The original PNG stays unchanged.
+- **Batch & variations** creates random or sequential seeds, with an optional prompt addition per line. Each line uses the same seed series. Up to 16 jobs fit in the queue. Use **Parameter comparison** to vary one or two settings and save a labeled grid. A speed LoRA can restrict valid step counts and schedules.
+- **Generation timeline** opens a previous workflow as a new branch. Gallery also searches prompts, titles and seeds. New saved pictures link back to their original local PNG while it remains accessible. Mark favorites to retain their gallery entries beyond the latest 40.
+- **Workflow versions** keeps the last 12 distinct consecutive checkpoints and pre-overwrite copies per workflow name. Choose **Save checkpoint** before experimenting. **Ctrl+Shift+H** opens this list.
+- **Node groups** inserts saved selections with fresh node IDs and their internal wires. To save one, use **Studio settings → Edit & arrange → Box select**, drag across nodes, choose **Group**, enter a name and save a reusable copy. Apply the group name to collapse it in Node groups. Tap the collapsed header to expand. Folding is a workspace view and resets when switching tabs. **Arrange nodes** positions unlocked nodes in dependency order around locked cards.
+
+## Prompt tools
+
+In **Advanced Prompt → Scene & style**, drag the light and choose brightness, softness and color. Camera shows a framing guide with lens, angle, distance and aperture. Replace or append the resulting description. These controls write prompt text, so the model interprets the settings. **Styles** saves lighting, camera, mood and quality together while leaving subjects and scene intact.
+
+**Complete locally** in Text Encode or Scene tools asks the installed Huihui model for one more phrase. It releases the image engine, uses the end of your prompt as context and skips chat history. Append or dismiss the suggestion. Preview exports the assembled Advanced Prompt to a text file.
+
+## Performance and comparisons
+
+Open **Queue** to see output dimensions, a pixel buffer estimate, available RAM and the previous peak memory of the app for a similar run when available. The estimate excludes model weights and driver allocations. Live drafts appear when the backend supplies them. Drag the floating draft or open Queue for a larger view.
+
+**Performance & recovery** shows timings for image stages and available native phases. Chained latent sampling shares a timing. With Stage comparisons on, open a result, choose **Compare before and after**, select an image stage and move the slider. These previews last until a new result or app restart.
+
+Cooling pauses can wait before queued renders during severe heat. Local CPU tools limit threads under heat or memory pressure. Studio reuses the current compiled workflow and caches up to 12 MiB of exact-input sharpen and smooth or pixel resize results. It drops these copies under pressure or when clearing the cache.
 
 ## Getting a sharp picture
 
-Upscaling alone makes a picture bigger. To add detail, redraw first and enlarge after. The default workflow has no Refine or Upscale node. Import `PocketGraph-Refine-3072.json` from the [release page](../../../releases/latest), which has them connected.
+Upscaling alone makes a picture bigger. To add detail, redraw first and enlarge after. The default workflow has no Refine or Upscale node. Import `PocketGraph-Refine-3072.json` from the [workflows folder](../workflows/PocketGraph-Refine-3072.json), which has them connected.
 
 | Step | Setting | Result from 1024 × 1024 |
 | --- | --- | --- |
@@ -79,7 +110,7 @@ Faces and hands are found by detectors inside the app. Feet are estimated from t
 | --- | --- |
 | Load Diffusion Model, Text Encoder, VAE | The three parts of MOSS-Image |
 | Load LoRA | Adds a speed or style adapter |
-| Advanced Prompt | Structured subjects, scene, light and references |
+| Advanced Prompt | Structured subjects, scene, lighting, camera and styles |
 | CLIP Text Encode | A plain text prompt, positive or negative |
 | MOSS Layout Prompt | Places things in areas of the picture |
 | Negative Subtract | Pushes the prompt away from the negative text |
@@ -92,7 +123,8 @@ Faces and hands are found by detectors inside the app. Feet are estimated from t
 | Inpaint, Outpaint | Redraws a painted area, or extends past the edges |
 | Remove Background, Replace Background | Cuts out the subject, or puts it on another picture |
 | OpenPose Body | Reads a pose from a photo |
-| Reference Strength | Changes how strongly a reference counts |
+| Image Reference | Automatically guides a MOSS text generation from a local picture |
+| Reference Strength | Scales a wired guide in an existing workflow |
 | Apply ControlNet SD 1.5 | For SD 1.5 workflows. MOSS does not use it |
 | Face / Hand / Foot Detail | Optional, and off in a new workflow. Finds and redraws human faces, hands and feet, which can fix them or change how they look, and takes longer. Leave it off for animals |
 | High-res Refine | Enlarges, then redraws in tiles |
@@ -107,5 +139,5 @@ Faces and hands are found by detectors inside the app. Feet are estimated from t
 - **Out of memory:** use a smaller size, set the Refine tile to 512, or bypass Refine and Detail.
 - **Phone too hot:** let it cool down. Bypassing Refine and Detail shortens a run the most.
 - **An alternate model will not start:** choose the stock model again in the loader.
-- **Reporting a problem:** use **Menu → Export logs**. Read the file before sharing it.
-- **Before sharing a PNG:** check **Menu → Workflow → PNG workflow metadata…**. A saved picture can contain its workflow, including the prompt.
+- **Reporting a problem:** use **Menu → Studio settings → Export logs**. Read the file before sharing it.
+- **Before sharing a PNG:** check **Menu → Studio settings → PNG workflow metadata**. A saved picture can contain its workflow, including the prompt.

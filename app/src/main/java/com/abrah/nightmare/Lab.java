@@ -99,7 +99,8 @@ public class Lab extends Fragment {
    File[] files=entries();int regular=0;
    for(File old:files) {
     if(prefs().getBoolean("star-"+old.getName(),false)||++regular<=40)continue;
-    new File(history(),old.getName().replace(".json",".jpg")).delete();old.delete();
+    new File(history(),old.getName().replace(".json",".jpg")).delete();
+    if(old.delete())prefs().edit().remove("original-"+old.getName().replace(".json","")).apply();
    }
   }catch(Exception ex){note("Render saved, but history could not be written.");}});
   return name;
