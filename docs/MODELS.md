@@ -1,6 +1,6 @@
 # Model files
 
-These are the files Pocket Graph Studio is used with. The 0.9.6 prerelease contains only the APK. Obtain model weights separately. Some files may be renamed or split.
+These are the files Pocket Graph Studio is used with. The 0.9.8 prerelease contains only the APK. Obtain model weights separately. Some files may be renamed or split.
 
 GitHub accepts files up to 2 GiB, so `dit.gguf`, `llm.gguf` and the Huihui encoder are in parts.
 

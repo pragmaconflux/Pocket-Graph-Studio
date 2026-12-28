@@ -53,9 +53,12 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
     val save = rememberLauncherForActivityResult(CreateDocument("application/json")) { if (it != null) vm.export(it,vm.graph.json()) }
     val logs = rememberLauncherForActivityResult(CreateDocument("text/plain")) { if (it != null) vm.exportDiagnostics(it) }
     fun closeTab(t:WorkTab) { if(t.dirty) closing=t else vm.closeTab(t.id) }
+    val canRun=setup.ready || remember(vm.graph){
+        runCatching{!vm.graph.pipeline().needsDiffusion}.getOrDefault(false)
+    }
     fun queuePrompt() {
         if(vm.releasing || vm.importing) return
-        if(!setup.ready) setup.canvas=false
+        if(!canRun) setup.canvas=false
         else {
             val plan=runCatching { vm.graph.compile() }.getOrNull()
             if(plan!=null && maxOf(plan.width,plan.height)>1024) warn=plan else vm.submit()
@@ -185,7 +188,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                 }
                 HorizontalDivider(color = StudioChrome.divider)
                 if (busy) RenderProgress(vm,Modifier.padding(horizontal=8.dp,vertical=4.dp))
-                QueueBar(vm, wide, setup.ready, zoom, add = { library = true }, fit = { canvas?.fit() },
+                QueueBar(vm, wide, canRun, zoom, add = { library = true }, fit = { canvas?.fit() },
                     queue = { queuePrompt() })
             }
             if (showImage && preview!=null) {
@@ -324,6 +327,8 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                 val scroll=key(promptTab,connections){rememberScrollState()}
                 Column(Modifier.weight(1f,fill=advanced).verticalScroll(scroll),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     if(!connections){
+                    if(node.kind==StudioType.TEXT && vm.graph.nodes.none{node.id in it.ins.values})
+                        Note("Write a plain prompt. Connect this node to a positive or negative input on KSampler.")
                     if(node.kind==StudioType.DETAIL){
                         Note("Optional. Your picture is complete without it, and it is off in a new workflow. To switch it, hold the node and tap Enable or Bypass.",blue)
                         Note("Off: the picture passes through exactly as it was made, and finishes sooner.")
@@ -479,7 +484,7 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                             Hint("Euler · normal uses 1 → 0.91 → 0.717 → 0.024 → 0 with the SFT speed LoRA. CFG 1 is fastest. Above 1, standard guidance handles negatives and bypasses subtraction.")
                             if(!classic && !base && (values["cfg"]?.toDoubleOrNull()?:1.0)>1.5)Hint("Bright areas may lose detail with the speed LoRA. Try CFG 1.25.",Color(0xffffc183))
                         }
-                        StudioType.UPSCALE,StudioType.REFINE->Hint("KeepOriginal saves the original and the processed PNG. Turn it off to save just the final image. Neural runs an offline 3× model in tiles and fits the requested scale. A model loader overrides Filter. Photo 2x and Anime 2x run at native 2×. GPU test checks the first tile against CPU and falls back if needed.")
+                        StudioType.UPSCALE,StudioType.REFINE->Hint("KeepOriginal saves the original and the processed PNG. Turn it off to save just the final image. Neural runs an offline 3× model in tiles and fits the requested scale. A model loader overrides Filter. Photo 2x and Anime 2x run at native 2×. Auto times each processor. Studio checks the first accelerated tile against CPU and uses CPU if the check fails. The Performance processor override takes priority.")
                         StudioType.REGION->Hint("Describe one subject per region. Custom coordinates are percentages of the canvas.")
                         StudioType.BACKDROP->Hint("Connect Load Image to background or enter a solid hex color. The photo is center-cropped to fill.")
                         StudioType.ENCODE->Hint("Denoise changes how much is regenerated. Preserve blends the source back in after rendering.")

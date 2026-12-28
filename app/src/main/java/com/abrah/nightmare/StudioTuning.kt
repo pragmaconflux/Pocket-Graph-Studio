@@ -33,6 +33,11 @@ internal data class EngineTuning(val profile:String,val threads:Int,val tile:Int
             val s=StudioStats.read(c)
             return cappedThreads(read(c).threads,java.lang.Runtime.getRuntime().availableProcessors(),s.mb,s.thermalLevel)
         }
+        // After a severe reading wait for light heat, or for one stable minute
+        // below severe. Never resume at severe just because a timer expired.
+        fun needsCooling(thermal:Int,waiting:Boolean,stableMs:Long)=
+            thermal>=android.os.PowerManager.THERMAL_STATUS_SEVERE ||
+                (waiting && thermal>=android.os.PowerManager.THERMAL_STATUS_MODERATE && stableMs<60_000L)
         fun cappedThreads(requested:Int,cores:Int,free:Long,thermal:Int):Int{
             val cap=when{
                 thermal>=android.os.PowerManager.THERMAL_STATUS_SEVERE || free<1600->2

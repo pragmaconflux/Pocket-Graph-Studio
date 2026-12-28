@@ -9,6 +9,21 @@ import java.util.concurrent.CopyOnWriteArraySet
 internal class StudioMetrics {
     companion object {
         @Volatile var current:StudioMetrics?=null
+        val imageStages=listOf("GENERATION","UPSCALE","REFINE","DETAIL","SHARP","POSE","CUTOUT","BACKDROP","ENCODE","PAINT","EXTEND","LOAD","RESTORE","SAVE")
+        // Studio's RGB callback is independent of the backend's JPEG stream.
+        fun wantsJpeg(studio:Boolean,monitor:Boolean,rgb:Boolean,enabled:Boolean,filtered:Boolean)=
+            enabled && !filtered && (!studio || (monitor && !rgb))
+        // These counters may be nested inside the image stages above.
+        val subphases=listOf("SETUP","REFERENCES","CHECKPOINT","PICKER","COOLING","TILE_INPUT","TILE_MODEL","TILE_OUTPUT","SR_MODEL","SR_TOTAL","PNG")
+        fun migrateCsv(lines:List<String>,header:String):List<String>{
+            if(lines.isEmpty())return emptyList()
+            val old=lines.first().split(',')
+            val positions=header.split(',').map{old.indexOf(it)}
+            return lines.drop(1).filter{it.isNotBlank()}.takeLast(199).map{line->
+                val cells=line.split(',')
+                positions.joinToString(","){i->cells.getOrNull(i).orEmpty()}
+            }
+        }
         private val counts=Regex("""(\d+)\s*/\s*(\d+)\)?\s*(?:LoRA )?(?:tensors|layers|weights).*applied""",RegexOption.IGNORE_CASE)
         private val tokens=Regex("""(?:prompt|text).*?(\d+) tokens\b""",RegexOption.IGNORE_CASE)
         fun native(line:String) {
@@ -31,6 +46,34 @@ internal class StudioMetrics {
         }
     }
     val signals=CopyOnWriteArraySet<String>()
+    val imageDevices=CopyOnWriteArraySet<String>()
+    var inputSize:Pair<Int,Int>?=null
+    var outputSize:Pair<Int,Int>?=null
+    var queueMs=0L
+    var pausedMs=0L
+    var reusedNodes=0
+    var checkpoints=0
+    var checkpointBytes=0L
+    var editTiles=0
+    var skippedTiles=0
+    var srTiles=0
+    var hasSampler=true
+    @Volatile var requestRetention=false
+    @Volatile var attemptedRetention=false
+    @Volatile var retentionMode="off"
+    @Volatile var nativePreview=false
+    var previewFrames=0
+    var previewBytes=0L
+    var shownFrames=0
+    var firstPreviewMs:Long?=null
+    val textHit get()="Text embeddings reused" in signals || "Native text cache hit" in signals
+    fun elapsed(stage:String,start:Long){
+        time(stage,(SystemClock.elapsedRealtime()-start)/1000.0)
+    }
+    fun waitFor(stage:String,ms:Long){
+        pausedMs+=ms
+        time(stage,ms/1000.0)
+    }
     @Volatile var nativeHeap=0L
     @Volatile var peak=0
     @Volatile var low=Long.MAX_VALUE
@@ -62,7 +105,7 @@ internal class StudioMetrics {
             (degrees(hot)?.let{" (max $it)"}.orEmpty())
         return StudioEvidence.row(listOf(java.time.Instant.now().toString().take(16).replace('T',' '),BuildConfig.VERSION_NAME,
             android.os.Build.MODEL+" · Android "+android.os.Build.VERSION.RELEASE,
-            if(photo)"From photo" else "${p.width}x${p.height}",if(outW>0)"${outW}x$outH" else "",
+            if(photo)inputSize?.let{"${it.first}x${it.second}"}?:"From photo" else "${p.width}x${p.height}",if(outW>0)"${outW}x$outH" else "",
             if(photo)"" else p.steps.toString(),if(photo)"" else p.cfg.toString(),if(photo)"" else p.scheduler,if(photo)"" else p.seed.toString(),
             p.adapters.joinToString(", "){it.second.toString()},encoder(p),model(p),
             s(ms/1000.0),s(times["TEXT"]),s(times["DIT"]),s(times["DECODE"]),nodes.joinToString("; "),
@@ -70,16 +113,32 @@ internal class StudioMetrics {
             if(charged)"Charging" else last?.power.orEmpty(),first?.engine.orEmpty(),
             result+(if(cached)", base image reused" else "")+(if("Text embeddings reused" in signals || "Native text cache hit" in signals)", text reused" else "")))
     }
-    private fun model(p:StudioPlan)=when{StudioNative.classic(p.parts["model"])->"SD CPU";p.parts["model"] in StudioNative.quants->"SFT K";"model" in p.parts->"Base";else->"SFT"}
-    private fun encoder(p:StudioPlan)=if("encoder" in p.parts)"Huihui" else "Qwen"
+    private fun model(p:StudioPlan)=when{!hasSampler->"Image tools";StudioNative.classic(p.parts["model"])->"SD CPU";p.parts["model"] in StudioNative.quants->"SFT K";"model" in p.parts->"Base";else->"SFT"}
+    private fun encoder(p:StudioPlan)=if(!hasSampler)"" else if("encoder" in p.parts)"Huihui" else "Qwen"
     @Synchronized fun finish(dir:File,p:StudioPlan,ms:Long):String {
         val file=File(dir,"bench.csv")
-        val stages=listOf("GENERATION","UPSCALE","REFINE","DETAIL","SHARP","POSE","CUTOUT","BACKDROP","ENCODE")
-        val header="unix_ms,model,encoder,width,height,seed,steps,cfg,sampler,loras,elapsed_ms,app_peak_pss_mib,min_system_free_mib,cached,text_s,dit_s,decode_s,"+stages.joinToString(","){it.lowercase()+"_s"}+",app_native_heap_peak_mib"
-        val row=listOf(System.currentTimeMillis(),model(p),encoder(p),
-            p.width,p.height,p.seed,p.steps,p.cfg,p.scheduler,p.adapters.size,ms,peak,low,cached,times["TEXT"]?:"",times["DIT"]?:"",times["DECODE"]?:"").joinToString(",")+","+stages.joinToString(","){times[it]?.toString().orEmpty()}+","+nativeHeap
-        val history=if(file.exists())file.readLines().drop(1).takeLast(199).map{it+",".repeat((header.count{c->c==','}-it.count{c->c==','}).coerceAtLeast(0))} else emptyList()
+        val stages=imageStages+subphases
+        val base=linkedMapOf<String,Any?>(
+            "unix_ms" to System.currentTimeMillis(),"model" to model(p),"encoder" to encoder(p),
+            "width" to inputSize?.first,"height" to inputSize?.second,
+            "seed" to p.seed.takeIf{hasSampler},"steps" to p.steps.takeIf{hasSampler},"cfg" to p.cfg.takeIf{hasSampler},
+            "sampler" to p.scheduler.takeIf{hasSampler},"loras" to p.adapters.size,"elapsed_ms" to ms,
+            "app_peak_pss_mib" to peak,"min_system_free_mib" to low,"cached" to cached,
+            "text_s" to times["TEXT"],"dit_s" to times["DIT"],"decode_s" to times["DECODE"])
+        for(stage in stages)base[stage.lowercase()+"_s"]=times[stage]
+        base.putAll(mapOf("app_native_heap_peak_mib" to nativeHeap,"output_width" to outputSize?.first,
+            "output_height" to outputSize?.second,"queue_ms" to queueMs,"active_ms" to (ms-pausedMs).coerceAtLeast(0),
+            "text_reused" to textHit,"reused_nodes" to reusedNodes,"checkpoints" to checkpoints,
+            "checkpoint_bytes" to checkpointBytes,"edit_tiles" to editTiles,"skipped_tiles" to skippedTiles,
+            "sr_tiles" to srTiles,"preview_frames" to previewFrames,"preview_bytes" to previewBytes,
+            "rgb_frames" to shownFrames,"first_rgb_ms" to firstPreviewMs,
+            "retention" to retentionMode,"initial_thermal" to first?.thermal,"peak_thermal" to hottest?.thermal,"charging" to charged))
+        val header=base.keys.joinToString(",")
+        val row=base.values.joinToString(","){it?.toString().orEmpty()}
+        val history=if(file.exists())migrateCsv(file.readLines(),header) else emptyList()
         file.writeText((listOf(header)+history+row).joinToString("\n",postfix="\n"))
-        return "App native heap peak $nativeHeap MiB · sampled peak PSS ${peak} MiB · min system free ${low} MiB · cached=$cached · " + (signals.take(24).joinToString().ifBlank{"No native adapter counters reported"})
+        return "App native heap peak $nativeHeap MiB · sampled peak PSS ${peak} MiB · min system free ${low} MiB · cached=$cached · queue=${queueMs}ms · waits=${pausedMs}ms · "+
+            "edit=$editTiles skipped=$skippedTiles SR=$srTiles reused=$reusedNodes checkpoints=$checkpoints bytes=$checkpointBytes · "+
+            subphases.mapNotNull{k->times[k]?.let{"$k="+("%.3fs".format(Locale.US,it))}}.joinToString(" ")+" · " + (signals.take(24).joinToString().ifBlank{"No native adapter counters reported"})
     }
 }

@@ -209,7 +209,7 @@ internal fun RowScope.StudioMenu(vm: StudioEngine, closeTab: (WorkTab) -> Unit, 
 internal data class StudioField(val id:Int, val key:String, val x:Float, val y:Float)
 internal fun fieldOptions(k: String, vm: StudioEngine): List<String> = when(k) {
     "guidance" -> listOf("Fixed","Taper")
-    "device" -> listOf("CPU","GPU test")
+    "device" -> ImageNetwork.routes
     "placement" -> listOf("Left","Right","Top","Bottom","Center","Custom")
     "keepOriginal","pick" -> listOf("off","on")
     "scale" -> listOf("1","1.5","2","3","4")

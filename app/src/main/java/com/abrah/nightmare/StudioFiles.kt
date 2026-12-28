@@ -211,14 +211,22 @@ internal class StudioFiles(private val context:Context) {
         require(file.isFile && file.delete()) {"Could not remove the private copy."}
         registry.edit().remove("$key/$name").apply()
     }
-    fun resolve(p:StudioPlan):Map<String,File> {
+    // Only reuse expensive tensor schema checks for verified, private files
+    // in one queue. Re-check selection and compatibility on every pass.
+    data class Validated(val file:File,val length:Long,val modified:Long,val digest:String)
+    fun resolve(p:StudioPlan,checked:MutableSet<Validated>):Map<String,File> {
+        fun validate(file:File,hash:String?,check:()->Unit){
+            if(hash==null){check();return}
+            val stamp=Validated(file,file.length(),file.lastModified(),hash)
+            if(stamp !in checked){check();checked.add(stamp)}
+        }
         p.adapters.forEach { (name,_) ->
             val file=File(folder("lora"),name)
             require(StudioGraph.validAdapter(name) && file.isFile) { "Import the missing LoRA or bypass its node." }
             val hash=digest("lora",file)
             if(hash==BASE_SPEED)require(p.parts["model"]==BASE_NAME && p.speed==0.0) { "Select MOSS Base and bypass the SFT speed LoRA." }
             require(hash!=OLD_SPEED && hash!=PREVIOUS_SPEED) { "Bypass the retired eight-step SFT LoRA." }
-            weights.lora(file)
+            validate(file,hash){weights.lora(file)}
         }
         return p.parts.map { (key,name) ->
             require(StudioGraph.validPart(key,name))
@@ -233,7 +241,7 @@ internal class StudioFiles(private val context:Context) {
                     "dit.gguf"
                 }
                 "encoder" -> { require(hash==ENCODER_HASH && file.length()==ENCODER_BYTES); "llm.gguf" }
-                "vae" -> { weights.vae(file); "vae.safetensors" }
+                "vae" -> { validate(file,hash){weights.vae(file)}; "vae.safetensors" }
                 else -> error("Unknown component.")
             }
             part to file

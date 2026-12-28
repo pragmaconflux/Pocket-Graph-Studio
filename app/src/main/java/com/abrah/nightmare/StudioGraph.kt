@@ -19,7 +19,7 @@ internal enum class StudioType(
         mapOf("builder" to "","target0" to "s1","target1" to "s1.face","target2" to "s1.clothes")),
     REFERENCE("StudioImageReference","Image Reference","IMAGE", defaults=mapOf(
         "photo" to "","influence" to "1","crop" to "0,0,100,100","isolate" to "","locked" to "off","preserveRef" to "off","auto" to "on")),
-    TEXT("CLIPTextEncode", "CLIP Text Encode", "CONDITIONING", listOf("clip" to "CLIP"), mapOf("text" to "")),
+    TEXT("CLIPTextEncode", "Normal Prompt", "CONDITIONING", listOf("clip" to "CLIP"), mapOf("text" to "")),
     LAYOUT("StudioMossLayout", "MOSS Layout Prompt", "CONDITIONING",
         listOf("positive" to "CONDITIONING"), mapOf("layout" to "")),
     SUBTRACT("NegativeEmbeddingSubtraction", "Negative Subtract", "CONDITIONING",
@@ -40,9 +40,9 @@ internal enum class StudioType(
     POSE("StudioOpenPose","OpenPose · Body","IMAGE",listOf("image" to "IMAGE"),mapOf("threshold" to "0.30")),
     GUIDE("StudioReference","Reference Strength","IMAGE",listOf("image" to "IMAGE"),mapOf("influence" to "1")),
     CONTROL("StudioControlNet","Apply ControlNet · SD 1.5","IMAGE",listOf("image" to "IMAGE"),mapOf("control" to "","influence" to "1")),
-    UPSCALE("StudioUpscale","Upscale Image","IMAGE",listOf("image" to "IMAGE","upscale_model" to "UPSCALE_MODEL"),mapOf("scale" to "2","filter" to "Smooth","sharpen" to "0","blend" to "1","device" to "CPU","keepOriginal" to "off")),
+    UPSCALE("StudioUpscale","Upscale Image","IMAGE",listOf("image" to "IMAGE","upscale_model" to "UPSCALE_MODEL"),mapOf("scale" to "2","filter" to "Smooth","sharpen" to "0","blend" to "1","device" to "Auto","keepOriginal" to "off")),
     SHARP("StudioSharpen","Sharpen Detail","IMAGE",listOf("image" to "IMAGE"),mapOf("sharpen" to "0.35","radius" to "1")),
-    REFINE("StudioHires","High-res Refine","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("scale" to "1.5","denoise" to "0.28","tile" to "768","filter" to "Smooth","sharpen" to "0","blend" to "1","device" to "CPU","keepOriginal" to "off")),
+    REFINE("StudioHires","High-res Refine","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("scale" to "1.5","denoise" to "0.28","tile" to "768","filter" to "Smooth","sharpen" to "0","blend" to "1","device" to "Auto","keepOriginal" to "off")),
     PAINT("StudioPaint","Inpaint","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("mask" to "","denoise" to "0.65","tile" to "768","feather" to "6","invert" to "off")),
     EXTEND("StudioExtend","Outpaint","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("side" to "All","pixels" to "128","denoise" to "0.85","tile" to "768","feather" to "8","overlap" to "16","fill" to "Mirror")),
     DETAIL("StudioDetail","Face / Hand / Foot Detail","IMAGE",listOf("image" to "IMAGE","settings" to "LATENT"),mapOf("detect" to "Face","denoise" to "0.32","tile" to "768","target" to "Largest","confidence" to "0.30","padding" to "0.12","feather" to "6","hands" to "0.25","feet" to "0.25","pick" to "off")),
@@ -86,7 +86,7 @@ internal data class StudioNode @JvmOverloads constructor(
     val refLabels by lazy { sheet?.targets().orEmpty() }
     val bypassed get() = if(kind==StudioType.LORA) params["enabled"]=="off" else skipped
     fun toggleLora() = copy(params=params+("enabled" to if (bypassed) "on" else "off"))
-    val title get() = if (bypassed) kind.title+" · Off" else if (kind == StudioType.TEXT) "Text Encode" else kind.title
+    val title get() = if (bypassed) kind.title+" · Off" else kind.title
     val height get() = if (collapsed) 36f else extra + when (kind) {
         StudioType.ADVANCED -> 54f + 27f * visibleInputs.size + 68f
         StudioType.TEXT,StudioType.NOTE -> 172f
@@ -277,7 +277,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         val sampler = runCatching { samplerNode() }.getOrNull() ?: error("Connect KSampler to Save Image first.")
         val target = index[sampler.ins["positive"]]?.takeIf { it.kind == StudioType.SUBTRACT } ?: sampler
         val source = target.ins["positive"]?.takeIf { index[it]?.kind in listOf(StudioType.TEXT,StudioType.ADVANCED) }
-            ?: error("Connect one positive Text Encode before adding a layout.")
+            ?: error("Connect one positive Normal Prompt or Advanced Prompt before adding a layout.")
         val shifted = copy(nodes=nodes.map { n ->
             if(n.x+n.width>target.x && n.x<target.x+260 && n.y>=target.y) n.at(n.x,n.y+166f) else n
         })
@@ -290,7 +290,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         val sampler = runCatching { samplerNode() }.getOrNull()?.takeIf { it.kind == StudioType.SAMPLE }
             ?: error("Connect KSampler, VAE Decode and Save Image first.")
         fun textId(key: String) = sampler.ins[key]?.takeIf { index[it]?.kind in listOf(StudioType.TEXT,StudioType.ADVANCED) || (key=="positive" && index[it]?.kind==StudioType.LAYOUT) }
-            ?: error("Connect a Text Encode node directly to KSampler’s $key input first.")
+            ?: error("Connect a prompt node directly to KSampler’s $key input first.")
         val pos = textId("positive")
         val neg = textId("negative")
         val shifted = copy(nodes=nodes.map { n ->
@@ -361,7 +361,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
         val mix = parent(sampler,"positive",StudioType.TEXT,StudioType.SUBTRACT,StudioType.LAYOUT)
             .takeIf { it.kind == StudioType.SUBTRACT }
         if (mix != null) require(mix.ins["negative"] == sampler.ins["negative"]) {
-            "Connect the same negative Text Encode to Negative Subtract and KSampler."
+            "Connect the same negative prompt to Negative Subtract and KSampler."
         }
         val layoutNode=parent(mix ?: sampler,"positive",StudioType.TEXT,StudioType.LAYOUT)
             .takeIf { it.kind==StudioType.LAYOUT }
@@ -525,7 +525,7 @@ internal data class StudioGraph(val nodes: List<StudioNode>) {
                 "trigger" -> require(v.length<=TRIGGER_LIMIT){"Keep trigger words under 1,000 characters."}
                 "keepOriginal","pick"->require(v in listOf("on","off"))
                 "guidance"->require(v in listOf("Fixed","Taper")){"Choose Fixed or Taper guidance."}
-                "device"->require(v in listOf("CPU","GPU test"))
+                "device"->require(v in ImageNetwork.routes || v=="GPU test")
                 "placement"->require(v in listOf("Left","Right","Top","Bottom","Center","Custom"))
                 "fillColor"->require(Regex("#[a-fA-F0-9]{6}").matches(v)){"Use a color like #14314A."}
                 "x","y"->require(v.toIntOrNull() in 0..99){"Use 0–99 percent."}

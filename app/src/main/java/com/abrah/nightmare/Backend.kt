@@ -882,6 +882,9 @@ object Ops {
         scheduler: String? = null,
         onProgress: (Progress) -> Unit = {},
     ): Result<Decoded> {
+        val studio=StudioMetrics.current
+        val sendJpeg=StudioMetrics.wantsJpeg(studio!=null,LabRuntime.monitorOpen,studio?.nativePreview==true,
+            Prefs.ditLivePreview,Prefs.contentFilter)
         val body = JSONObject()
             .put("prompt", prompt)
             .put("negative_prompt", negative)
@@ -907,7 +910,7 @@ object Ops {
                 // ⭐ TG-046: the picture forming, every step ([Prefs.ditLivePreview]). The engine's cheap projection
                 // (`PREVIEW_PROJ`, no VAE decode, `dit/017`), JPEG over the same SSE stream as the step count.
                 // ⚠ Not while the nudity filter is on: frames still forming are never checked (guide, Content filter).
-                if (Prefs.ditLivePreview && !Prefs.contentFilter) {
+                if (sendJpeg) {
                     put("show_diffusion_process", true)
                     LabMoss.previewSettings(this)
                     put("preview_format", "jpeg")
@@ -952,14 +955,14 @@ object Ops {
         var streamError: String? = null
         var previewFrames = 0
         var previewBytes = 0L
-        val mossPreview = BackendProcess.launchedHexAnima && MossPreview.file != null && Prefs.ditLivePreview && !Prefs.contentFilter
+        val mossPreview = BackendProcess.launchedHexAnima && MossPreview.file != null && sendJpeg
         if (mossPreview) MossPreview.begin()
         val r = Backend.postSse("/generate?stream=1", body, readTimeoutMs = Backend.DIT_SSE_READ_TIMEOUT_MS) { ev ->
             val j = try { JSONObject(ev.data) } catch (e: Exception) { null }
             when (j?.optString("type")) {
                 "progress" -> {
                     // ⚠ A frame without a picture is normal (the first steps, a failed preview decode): no picture this step.
-                    val b64 = j.optString("image")
+                    val b64 = if(sendJpeg && (studio==null || LabRuntime.monitorOpen))j.optString("image") else null
                     val bytes = if (b64.isNullOrEmpty()) null else runCatching {
                         android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
                     }.getOrNull()
@@ -977,6 +980,7 @@ object Ops {
             }
         }
         // ⭐ TG-046: what the picture forming cost on the wire (a run log reader sees whether this family sends any).
+        studio?.let{it.previewFrames+=previewFrames;it.previewBytes+=previewBytes}
         if (previewFrames > 0) android.util.Log.i("Backend", "generate: $previewFrames preview frames, ${previewBytes / 1024} KB")
         if (r.code != 200) return Result.Err(r.code, r.body)
         streamError?.let { return Result.Err(200, it) }

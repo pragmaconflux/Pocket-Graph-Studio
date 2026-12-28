@@ -34,6 +34,9 @@ internal class StudioStageCache {
     }
 
     @Synchronized fun store(n:StudioNode,input:Bitmap,output:Bitmap){
+        // In-place edits have already overwritten the input. Caching it would
+        // silently turn a second identical Sharpen into a no-op.
+        if(input===output)return
         if(!eligible(n) || input.config!=Bitmap.Config.ARGB_8888 || output.config!=Bitmap.Config.ARGB_8888)return
         val bytes=input.allocationByteCount.toLong()+output.allocationByteCount
         if(bytes>limit)return

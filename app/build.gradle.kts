@@ -56,8 +56,8 @@ android {
         // stop. The middle segment moves only when a release is called a
         // release. âš  versionCode stays a plain incrementing integer; Android
         // requires that.
-        versionCode = 798
-        versionName = "0.9.6"
+        versionCode = 800
+        versionName = "0.9.8"
         // ⭐ Which build the logs name ([com.abrah.nightmare.ErrorReport.storeName]). ⚠ The Play flavour sets its own over this one.
         buildConfigField("boolean", "PLAY", "false")
         ndk { abiFilters += "arm64-v8a" }
@@ -167,6 +167,10 @@ android {
             useLegacyPackaging = true
             keepDebugSymbols += "**/libstable_diffusion_core.so"
             keepDebugSymbols += "**/liblab*.so"
+            keepDebugSymbols += "**/libQnn*Skel.so"
+            // Only the two Hexagon targets supported by PocketRuntime are shipped.
+            excludes += setOf("**/libQnnDsp*.so","**/libQnnHtpV68*.so","**/libQnnHtpV69*.so",
+                "**/libQnnHtpV73*.so","**/libQnnHtpV79*.so")
             // ⭐ The music engine's Hexagon skels ship byte for byte (MusicEngine checks their exact sizes; a host strip
             // must never touch a DSP ELF). Its executables (libace_synth, libace_lm, libyue_synth) are stripped like any
             // lib: 28 MB to ~2.5 MB each, the same programs.
@@ -203,10 +207,9 @@ dependencies {
     // above) whether or not a single icon is referenced. Add individual icons,
     // or the base `material-icons-core`, if one is actually needed.
 
-    // â­ Tap to select (`docs/SEGMENTER.md`): SAM 2.1 on ORT's CPU build, as
-    // DreamUI. NOT onnxruntime-android-qnn â€” QNN cannot create an HTP device on
-    // this SoC through ORT, and the split graph costs 28 ms a tap on the CPU.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.29.0")
+    // CPU remains available in the QNN build. The two QNN providers
+    // run in the private :image_accelerator process, separate from MOSS.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0")
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")

@@ -22,6 +22,37 @@ Every run adds one row to a results table, including runs that fail or are stopp
 - **Export logs…** in the menu saves the table and the event log in one text file. Best for finding a problem.
 - **Test grid & benchmarks → Export results table** saves the table alone, ready to paste into a GitHub page.
 
+## Image processors in 0.9.8
+
+1. Open **Menu → Performance & recovery → Image processing** on a cool phone with at least 1600 MiB of available RAM. Choose **Benchmark image processors**. The test unloads MOSS and uses local synthetic inputs for four upscalers, two detectors, MoveNet and U²-Net.
+2. Each route runs once from startup and three more times with the same session. Auto estimates job time by adding startup and first inference to the median warm time for each remaining call. It includes the CPU first-tile check for accelerated upscaling. The table estimates cost per tile for 16 tiles or the total for one detection, pose or mask. Real jobs use the actual tile count.
+3. Run a fixed photo through each neural upscale model. Repeat with Auto and with CPU, NPU and GPU selected. Check **Latest node times** and **Export logs** for the actual routes. Repeat with a face, hands, a pose and a cutout. Confirm that a rejected route recomputes on CPU and cancellation stops the job. Run the benchmark again to retry rejected routes.
+4. Compare the same output dimensions, tile edges, transparency, detections, body landmarks and foreground boundaries. For multi-tile images repeat after changing the RGB tile size. Timings are scoped to APK version, system build, model, tile size and CPU threads. Existing workflows can retain a fixed device.
+
+Accelerated sessions require full provider support for the graph. The comparison rejects nonfinite results, absolute errors above 0.002 for luminance or 0.004 for RGB, box differences above one model pixel and differences above 0.01 for scores, pose values or masks. On a driver failure Studio retries the current input on CPU. A rejected accelerator remains excluded for that configuration until retested.
+
+The host check `CheckHardware` runs the model shape rewrite against the packaged models, compares CPU outputs, checks native library packaging and exercises simulated errors and cancellation. Actual NPU and GPU eligibility and speed require a compatible phone.
+
+## Engine comparison in 0.9.7
+
+Open **Menu → Performance & recovery**. The 512 px probe runs two different seeds with a shared prompt. **Benchmark MOSS · 1024 px** first restarts the local backend and clears the graph cache. It runs three four-step previews without saving to the gallery or replacing your canvas.
+
+| Run | Change | What to look for |
+| --- | --- | --- |
+| 1 | Fresh engine, fixed seed | Startup, prompt encoding, sampling and decode |
+| 2 | Same prompt, new seed | Text cache hit and repeated-generation time |
+| 3 | Same seed as run 2, changed prompt | Cost of encoding new text |
+
+Android may still have files cached. Exclude whole-image cache hits from sampling comparisons.
+
+On Hexagon v81, test **Keep MOSS weights · experimental** off and on with matching starting heat, charger state and app settings. It starts off. The experiment applies to stock single-pass generation up to 1024 pixels per edge without extra adapters or references. It requires at least 8 GiB free at launch, respects learned memory caps and uses streaming when conditions are unsuitable. It leaves v75 unchanged. A retention request means Studio asked to keep diffusion weights. Confirm any benefit from completed run times.
+
+Alternate at least five pairs, cooling between tests. Compare the median and range for each run separately. Check for changes in output, failures and peak heat. **Cooling pauses** waits at job, pass, crop and tile boundaries when Android reports severe heat. Stop cancels that wait. A single native call may take time to return.
+
+**Export logs** includes benchmark rows for the latest 200 completed jobs. The results table also includes failures. Queue time precedes the job. Elapsed time includes picker and cooling waits during the job. Active time excludes those waits. Text, diffusion and decode occur inside base generation. Checkpoint, tile, resizing and PNG times overlap their parent stages. Avoid adding all columns together. App PSS is sampled for the app process alone. Lowest free memory is device-wide.
+
+Compare the same 1024 input with and without the 3072 workflow's Detail, Refine and Upscale stages. Inspect edges, transparency, texture and seams. Compare sparse and dense masks. Test cancel and resume between crops. Calibration reports the median of three warm Real-ESRGAN CPU calls per setting plus one complete four-tile Neural resize with setup.
+
 ## Size test
 
 This times the first picture alone.

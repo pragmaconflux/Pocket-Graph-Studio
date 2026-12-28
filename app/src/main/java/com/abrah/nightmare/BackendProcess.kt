@@ -1055,12 +1055,19 @@ object BackendProcess {
                 )
                 // ⭐ The run log says which route ran and why (the user, 2026-12-13).
                 if (dit && spec != null) say(routeLine(spec, gpuRoute, hmxCaps(context, DeviceProbe.caps())))
-                val memPlan = if (dit) DitMemoryPlan.launch(
-                    keyBudget = budget,
-                    req = ditReq.copy(gpu = gpuRoute),
-                    device = ditDevice,
-                    maxVramOverride = readDitMaxVramOverride(context),
-                ) else null
+                val memPlan = if(dit){
+                    val request=ditReq.copy(gpu=gpuRoute)
+                    val override=readDitMaxVramOverride(context)
+                    val normal=DitMemoryPlan.launch(budget,request,ditDevice,override)
+                    val metrics=StudioMetrics.current
+                    val trial=metrics?.requestRetention==true && !diagnosing && !DitRoute.hexAnima(spec) &&
+                        !gpuRoute && modelId==PocketPack.MODEL && DeviceProbe.ditMapCapFor(modelId)==null
+                    DitMemoryPlan.studioLaunch(normal,request,ditDevice,trial,override).also{chosen->
+                        if(trial && chosen.keepDit)metrics?.attemptedRetention=true
+                        metrics?.signals?.add("DiT launch · "+(if(chosen.keepDit)"retention requested" else "budget "+(chosen.budget?:"auto"))+
+                            " · disk="+chosen.allDisk+" · "+when{gpuRoute->"GPU";npu->"NPU requested";else->"auto"})
+                    }
+                }else null
                 launchedKeptBytes = if (memPlan?.keepDit == true) DitMemoryPlan.keptDitBytes(ditReq) else 0L
                 if (launchedKeptBytes > 0L) say("the model stays loaded between pictures (${"%.1f".format(ditDevice.availBytes / 1e9)} GB free)")
                 launchedDitCeiling = if (dit) DitMemoryPlan.streamingCeiling(ditReq, ditDevice) else null

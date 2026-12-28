@@ -4,8 +4,6 @@ import android.content.Context
 import android.graphics.*
 import android.net.Uri
 import java.io.*
-import java.nio.FloatBuffer
-import java.nio.IntBuffer
 import java.security.MessageDigest
 import ai.onnxruntime.*
 import org.json.JSONObject
@@ -16,79 +14,53 @@ internal object StudioVision {
         return OrtSession.SessionOptions().use{opts->
             opts.setIntraOpNumThreads(EngineTuning.threads(c))
             opts.setInterOpNumThreads(1)
-            c.assets.open(if(name=="photo2" || name=="anime2") "studio94/$name.onnx" else if(name=="u2netp") "studio70/u2netp.onnx" else "studio60/$name.onnx").use{env.createSession(it.readBytes(),opts)}.use{block(env,it)}
+            c.assets.open("studio60/$name.onnx").use{env.createSession(it.readBytes(),opts)}.use{block(env,it)}
         }
     }
 
     // Direct 2x photo/art or native 4x Real-ESRGAN. Overlap protects tile joins and keeps scratch memory bounded.
     fun superRes(c:Context,src:Bitmap,w:Int,h:Int,report:(String)->Unit,stop:()->Boolean,draft:(Bitmap,Int)->Unit,
-                 name:String="realesr",gpuTest:Boolean=false):Bitmap=
-        session(c,name){env,model->
-            val zoom=if(name=="realesr")4 else 2
-            val label=when(name){"photo2"->"Photo 2×";"anime2"->"Anime 2×";else->"Real-ESRGAN"}
-            val dest=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
-            val out=Canvas(dest)
-            val n=minOf(EngineTuning.read(c).tile,if(StudioStats.read(c).mb>=3500)224 else 160,if(zoom==2)160 else 224)
-            val pad=if(zoom==2)7 else 34
-            val stride=n-2*pad;val side=n*zoom
-            StudioMetrics.current?.signals?.add("$label tile $n · core $stride")
-            var gpu:StudioGpu?=null
-            fun direct(count:Int)=java.nio.ByteBuffer.allocateDirect(count*4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer()
-            val inBuffer=direct(3*n*n)
-            val outBuffer=direct(3*side*side)
-            val buf=FloatArray(n*n*3)
-            val rgb=IntArray(side*side)
-            val tile=Bitmap.createBitmap(n,n,Bitmap.Config.ARGB_8888)
-            val patch=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
-            val sample=Canvas(tile)
-            val shader=BitmapShader(src,Shader.TileMode.MIRROR,Shader.TileMode.MIRROR)
-            val mirror=Paint().apply{this.shader=shader}
-            val smooth=Paint(Paint.FILTER_BITMAP_FLAG)
-            val total=((src.width+stride-1)/stride)*((src.height+stride-1)/stride)
-            var idx=0
-            try{
-                if(gpuTest){
-                    val worker=StudioGpu()
-                    try{worker.open(c,name,n);gpu=worker}
-                    catch(e:Exception){worker.close();StudioMetrics.current?.signals?.add("$label GPU unavailable · CPU fallback")}
-                }
-                OnnxTensor.createTensor(env,inBuffer,longArrayOf(1,3,n.toLong(),n.toLong())).use{t->
-                OnnxTensor.createTensor(env,outBuffer,longArrayOf(1,3,side.toLong(),side.toLong())).use{target->
-                val feed=mapOf("input" to t)
-                val output=mapOf("output" to target)
+                 name:String="realesr",device:String="Auto"):Bitmap{
+        val zoom=if(name=="realesr")4 else 2
+        val label=when(name){"photo2"->"Photo 2×";"anime2"->"Anime 2×";else->"Real-ESRGAN"}
+        val dest=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        val out=Canvas(dest)
+        val n=ImageNetwork.forTile(name,StudioHardware.tile(c)).side
+        val pad=if(zoom==2)7 else 34
+        val stride=n-2*pad;val side=n*zoom
+        StudioMetrics.current?.signals?.add("$label tile $n · core $stride")
+        val buf=FloatArray(n*n*3)
+        val rgb=IntArray(side*side)
+        val tile=Bitmap.createBitmap(n,n,Bitmap.Config.ARGB_8888)
+        val patch=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
+        val sample=Canvas(tile)
+        val shader=BitmapShader(src,Shader.TileMode.MIRROR,Shader.TileMode.MIRROR)
+        val mirror=Paint().apply{this.shader=shader}
+        val smooth=Paint(Paint.FILTER_BITMAP_FLAG)
+        val total=((src.width+stride-1)/stride)*((src.height+stride-1)/stride)
+        var idx=0
+        try{
+            ImageExecution(c,ImageNetwork(name,n),total,device,stop).use{work->
+                val inBuffer=work.input
+                val outBuffer=work.output
                 for(y in 0 until src.height step stride)for(x in 0 until src.width step stride){
                     check(!stop()){"cancelled"}
-                    val device=if(gpu!=null)"GPU test" else "CPU"
-                    report("$label · $device · ${++idx} / $total")
+                    report("$label · ${work.device} · ${++idx} / $total")
                     shader.setLocalMatrix(Matrix().apply{setTranslate(pad-x.toFloat(),pad-y.toFloat())})
                     if(src.hasAlpha())tile.eraseColor(Color.TRANSPARENT)
                     sample.drawPaint(mirror)
-                    val directInput=gpu==null && !src.hasAlpha() && StudioPixels.transfer(tile,inBuffer,false)
+                    val directInput=!src.hasAlpha() && StudioPixels.transfer(tile,inBuffer,false)
                     if(!directInput){
-                    tile.getPixels(rgb,0,n,0,0,n,n)
-                    for(i in 0 until n*n){
-                        val p=rgb[i]
-                        buf[i]=Color.red(p)/255f;buf[n*n+i]=Color.green(p)/255f;buf[2*n*n+i]=Color.blue(p)/255f
-                    }
-                    inBuffer.rewind();inBuffer.put(buf);inBuffer.rewind()
-                    }
-                    var cpuReady=false
-                    val worker=gpu
-                    if(worker!=null)try{
-                        val values=worker.runRgb(buf,stop)
-                        if(idx==1){
-                            model.run(feed,output).close()
-                            cpuReady=true
-                            check(gpuMatches(values,outBuffer))
-                            StudioMetrics.current?.signals?.add("$label GPU · first tile matched CPU")
+                        tile.getPixels(rgb,0,n,0,0,n,n)
+                        for(i in 0 until n*n){
+                            val p=rgb[i]
+                            buf[i]=Color.red(p)/255f;buf[n*n+i]=Color.green(p)/255f;buf[2*n*n+i]=Color.blue(p)/255f
                         }
-                        outBuffer.rewind();outBuffer.put(values);outBuffer.rewind()
-                    }catch(e:Exception){
-                        worker.close();gpu=null
-                        check(!stop()){"cancelled"}
-                        StudioMetrics.current?.signals?.add("$label GPU check failed · CPU fallback")
+                        inBuffer.rewind();inBuffer.put(buf);inBuffer.rewind()
                     }
-                    if(gpu==null && !cpuReady)model.run(feed,output).close()
+                    val modelStart=android.os.SystemClock.elapsedRealtime()
+                    work.run(report)
+                    StudioMetrics.current?.apply{srTiles++;elapsed("SR_MODEL",modelStart)}
                     if(!StudioPixels.transfer(patch,outBuffer,true)){
                         fun channel(j:Int)=(255*outBuffer.get(j)+0.5f).toInt().coerceIn(0,255)
                         for(i in rgb.indices)rgb[i]=Color.rgb(channel(i),channel(i+rgb.size),channel(i+rgb.size*2))
@@ -99,14 +71,14 @@ internal object StudioVision {
                         Rect(x*w/src.width,y*h/src.height,right*w/src.width,bottom*h/src.height),smooth)
                     if(right==src.width)draft(dest,bottom*h/src.height)
                 }
-                }}
-                if(src.hasAlpha()){
-                    smooth.xfermode=PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-                    out.drawBitmap(src,null,Rect(0,0,w,h),smooth)
-                }
-                dest
-            }catch(t:Throwable){dest.recycle();throw t}finally{gpu?.close();tile.recycle();patch.recycle()}
-        }
+            }
+            if(src.hasAlpha()){
+                smooth.xfermode=PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                out.drawBitmap(src,null,Rect(0,0,w,h),smooth)
+            }
+            return dest
+        }catch(t:Throwable){dest.recycle();throw t}finally{tile.recycle();patch.recycle()}
+    }
 
     fun sharpen(src:Bitmap,amount:Float,radius:Int,stop:()->Boolean):Bitmap{
         if(amount<=0f)return src
@@ -134,7 +106,7 @@ internal object StudioVision {
         return dest
     }
 
-    fun bodyPoints(c:Context,src:Bitmap):List<DetailPoint> = session(c,"movenet"){env,model->
+    fun bodyPoints(c:Context,src:Bitmap,stop:()->Boolean):List<DetailPoint> {
         val scale=192f/maxOf(src.width,src.height)
         val ox=(192-src.width*scale)/2;val oy=(192-src.height*scale)/2
         val sample=Bitmap.createBitmap(192,192,Bitmap.Config.ARGB_8888)
@@ -143,13 +115,15 @@ internal object StudioVision {
         sample.getPixels(pixels,0,192,0,0,192,192);sample.recycle()
         val data=IntArray(pixels.size*3){i->(pixels[i/3] ushr ((2-i%3)*8)) and 255}
         val scores=FloatArray(51)
-        OnnxTensor.createTensor(env,IntBuffer.wrap(data),longArrayOf(1,192,192,3)).use{t->
-            model.run(mapOf("input" to t)).use{r->(r[0] as OnnxTensor).floatBuffer.get(scores)}
+        ImageExecution(c,ImageNetwork("movenet",192),1,stopped=stop).use{work->
+            work.bytes.asIntBuffer().put(data)
+            work.run()
+            work.output.get(scores)
         }
-        (0..16).map{i->DetailPoint((scores[3*i+1]*192-ox)/scale,(scores[3*i]*192-oy)/scale,scores[3*i+2])}
+        return (0..16).map{i->DetailPoint((scores[3*i+1]*192-ox)/scale,(scores[3*i]*192-oy)/scale,scores[3*i+2])}
     }
-    fun pose(c:Context,src:Bitmap,threshold:Float):Bitmap {
-        val points=bodyPoints(c,src).map{if(it.score<threshold)null else PointF(it.x,it.y)}
+    fun pose(c:Context,src:Bitmap,threshold:Float,stop:()->Boolean):Bitmap {
+        val points=bodyPoints(c,src,stop).map{if(it.score<threshold)null else PointF(it.x,it.y)}
         require(points.count{it!=null}>=4){"No clear body pose. Choose one visible person or lower the threshold."}
         val neck=points[5]?.let{l->points[6]?.let{r->PointF((l.x+r.x)/2,(l.y+r.y)/2)}}
         val joints=listOf(points[0],neck)+listOf(6,8,10,5,7,9,12,14,16,11,13,15,2,1,4,3).map{points[it]}
@@ -167,11 +141,11 @@ internal object StudioVision {
         }}
         return out
     }
-    fun reference(c:Context,n:StudioNode):Bitmap{
+    fun reference(c:Context,n:StudioNode,stop:()->Boolean):Bitmap{
         val b=readPhoto(c,n)
         if(n.kind==StudioType.REFERENCE)return try{prepareReference(b,n.params)}finally{b.recycle()}
         val t=n.params["threshold"]?.toFloat()?:return b
-        return try{pose(c,b,t)}finally{b.recycle()}
+        return try{pose(c,b,t,stop)}finally{b.recycle()}
     }
     fun controlFile(c:Context,id:String):File{
         require(id.matches(Regex("[a-f0-9]{64}")))

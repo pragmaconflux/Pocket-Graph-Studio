@@ -10,6 +10,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.util.Log
 import com.abrah.nightmare.BackendProcess
+import com.abrah.nightmare.ImageExecution
+import com.abrah.nightmare.ImageNetwork
 import com.abrah.nightmare.ModelInstaller
 import com.abrah.nightmare.UpscalerCatalog
 import com.abrah.nightmare.segment.IdleRelease
@@ -172,6 +174,19 @@ object PartDetector {
     }
 
     /** RGB in 0..1, NCHW, on Ultralytics' grey (114) — what the export was traced with. */
+    /** Studio ships both detectors. Keep the same letterbox, NMS and inverse transform. */
+    internal fun detectStudio(context: Context, image: Bitmap, part: Part, conf: Float, stop: () -> Boolean): List<YoloDecode.Box> {
+        val lb = YoloDecode.Letterbox.of(image.width, image.height)
+        val net = ImageNetwork(if (part == Part.FACE) "face" else "hand", DIM)
+        val raw = FloatArray(net.outputCount)
+        ImageExecution(context, net, 1, stopped = stop).use { work ->
+            work.input.put(letterbox(image, lb))
+            work.run()
+            work.output.get(raw)
+        }
+        return YoloDecode.boxes(raw, raw.size / 5, conf, IOU).map { lb.toSource(it) }
+    }
+
     private fun letterbox(image: Bitmap, lb: YoloDecode.Letterbox): java.nio.FloatBuffer {
         val frame = Bitmap.createBitmap(DIM, DIM, Bitmap.Config.ARGB_8888)
         Canvas(frame).apply {

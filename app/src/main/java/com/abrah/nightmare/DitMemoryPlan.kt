@@ -175,6 +175,19 @@ object DitMemoryPlan {
         return dit > 0 && device.availBytes >= dit + KEEP_DIT_ROOM
     }
 
+    // A user-selected experiment for Studio's stock, small MOSS jobs only.
+    // Never relax a learned map limit, an override, a GPU route or a RAM rule.
+    // Preserve disk backing, reference caps and VAE tiling for the encoder and decoder.
+    fun studioLaunch(normal:Plan,req:Request,device:Device,enabled:Boolean,override:String?):Plan{
+        if(!enabled || !device.known || device.arch!=81 || req.spec?.id!="moss_image" ||
+            req.family!=Family.MOSS || req.gpu || req.clip!=null || req.snapRef || req.pictures!=0 ||
+            normal.keyBudget!=null || override!=null || normal.budget!="2.75" ||
+            !normal.allDisk || req.width !in 1..1024 || req.height !in 1..1024)return normal
+        if(!keepsDit(req,device) || device.availBytes<maxOf(8L shl 30,req.ditBytes+KEEP_DIT_ROOM))return normal
+        if(footprint(req,device)?.let{freeRamBudget(it,device.availBytes)}!=null)return normal
+        return normal.copy(budget=null,keepDit=true)
+    }
+
     /** ⭐ What [keepsDit] keeps: the DiT alone (a run-time LoRA is dropped with its stage), or an import's whole [Request.ditBytes]. */
     fun keptDitBytes(req: Request): Long {
         val spec = req.spec ?: return 0L

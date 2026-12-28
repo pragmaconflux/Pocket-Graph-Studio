@@ -2,12 +2,10 @@ package com.abrah.nightmare
 
 import android.content.Context
 import android.graphics.*
-import ai.onnxruntime.OnnxTensor
-import java.nio.FloatBuffer
 import kotlin.math.roundToInt
 
 internal object StudioMatte {
-    private fun matte(c:Context,src:Bitmap,threshold:Float,softness:Float):Bitmap{
+    private fun matte(c:Context,src:Bitmap,threshold:Float,softness:Float,stop:()->Boolean):Bitmap{
         val b=Bitmap.createScaledBitmap(src,320,320,true)
         val count=320*320
         val rgb=IntArray(count)
@@ -21,10 +19,10 @@ internal object StudioMatte {
             features[i+2*count]=(Color.blue(rgb[i])/max-.406f)/.225f
         }
         val mask=FloatArray(count)
-        StudioVision.session(c,"u2netp"){env,model->
-            OnnxTensor.createTensor(env,FloatBuffer.wrap(features),longArrayOf(1,3,320,320)).use{t->
-                model.run(mapOf("input.1" to t),setOf("1959")).use{r->(r[0] as OnnxTensor).floatBuffer.get(mask)}
-            }
+        ImageExecution(c,ImageNetwork("u2netp",320),1,stopped=stop).use{work->
+            work.input.put(features)
+            work.run()
+            work.output.get(mask)
         }
         val lo=mask.min();val range=mask.max()-lo
         require(range.isFinite() && range>.005f){"No clear foreground. Try a photo with a distinct subject."}
@@ -35,7 +33,7 @@ internal object StudioMatte {
         return Bitmap.createBitmap(rgb,320,320,Bitmap.Config.ARGB_8888)
     }
     fun apply(c:Context,src:Bitmap,n:StudioNode,stop:()->Boolean):Bitmap{
-        val mask=matte(c,src,n.value("edge").toFloat(),n.value("softness").toFloat())
+        val mask=matte(c,src,n.value("edge").toFloat(),n.value("softness").toFloat(),stop)
         check(!stop()){"cancelled"}
         val result=if(src.isMutable)src else src.copy(Bitmap.Config.ARGB_8888,true)
         result.setHasAlpha(true)

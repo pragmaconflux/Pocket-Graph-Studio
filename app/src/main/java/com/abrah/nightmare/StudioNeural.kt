@@ -20,7 +20,7 @@ internal object StudioNeural {
     }
 
     // Reconstruct Y from a 3x sub-pixel CNN. Discard a 12px border from every tile.
-    fun upscale(c:Context,src:Bitmap,w:Int,h:Int,report:(String)->Unit,stop:()->Boolean,accelerate:Boolean,draft:(Bitmap,Int)->Unit):Bitmap=run(c,"sr"){env,session->
+    fun upscale(c:Context,src:Bitmap,w:Int,h:Int,report:(String)->Unit,stop:()->Boolean,device:String,forceCpu:Boolean=false,draft:(Bitmap,Int)->Unit):Bitmap{
         val dest=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
         val canvas=Canvas(dest)
         val filter=Paint(Paint.FILTER_BITMAP_FLAG)
@@ -35,56 +35,53 @@ internal object StudioNeural {
         val mirrored=Paint().apply{this.shader=shader}
         val count=((src.width+199)/200)*((src.height+199)/200)
         fun clip(f:Float)=f.roundToInt().coerceIn(0,255)
-        var gpu:StudioGpu?=if(accelerate)StudioGpu() else null
-        val signals=StudioMetrics.current?.signals
-        fun fallback(){
-            signals?.add("GPU unavailable or pixel mismatch. Neural resumed on CPU.")
-            gpu?.close();gpu=null
-        }
         var step=0
+        val transform=Matrix()
+        val outputRect=Rect(0,0,672,672)
+        val core=Rect()
+        val scaled=Rect()
         try{
-            try{gpu?.let{signals?.add("GL device "+it.open(c))}}catch(_:Exception){fallback()}
-            for(y in 0 until src.height step 200)for(x in 0 until src.width step 200){
-                check(!stop()){"cancelled"}
-                report("Neural ${if(gpu==null)"CPU" else "GPU"} tile ${++step} / $count")
-                shader.setLocalMatrix(Matrix().apply{setTranslate(12f-x,12f-y)})
-                if(src.hasAlpha()){tile.eraseColor(Color.TRANSPARENT);full.eraseColor(Color.TRANSPARENT)}
-                inCanvas.drawPaint(mirrored)
-                tile.getPixels(pixels,0,224,0,0,224,224)
-                for(i in pixels.indices){
-                    val p=pixels[i]
-                    data[i]=(.299f*Color.red(p)+.587f*Color.green(p)+.114f*Color.blue(p))/255f
-                }
-                outCanvas.drawBitmap(tile,null,Rect(0,0,672,672),filter)
-                full.getPixels(rgb,0,672,0,0,672,672)
-                var accelerated=try{gpu?.run(data)}catch(_:Exception){fallback();null}
-                fun applyLuma(values:FloatBuffer){
-                    for(i in rgb.indices){
-                        val p=rgb[i];val r=Color.red(p);val g=Color.green(p);val b=Color.blue(p)
-                        val d=255f*values.get(i)-(.299f*r+.587f*g+.114f*b)
-                        rgb[i]=Color.argb(Color.alpha(p),clip(r+d),clip(g+d),clip(b+d))
+            ImageExecution(c,ImageNetwork("sr",224),count,device,stop,forceCpu).use{work->
+                for(y in 0 until src.height step 200)for(x in 0 until src.width step 200){
+                    check(!stop()){"cancelled"}
+                    report("Neural ${work.device} tile ${++step} / $count")
+                    transform.setTranslate(12f-x,12f-y)
+                    shader.setLocalMatrix(transform)
+                    if(src.hasAlpha()){tile.eraseColor(Color.TRANSPARENT);full.eraseColor(Color.TRANSPARENT)}
+                    inCanvas.drawPaint(mirrored)
+                    tile.getPixels(pixels,0,224,0,0,224,224)
+                    for(i in pixels.indices){
+                        val p=pixels[i]
+                        data[i]=(.299f*Color.red(p)+.587f*Color.green(p)+.114f*Color.blue(p))/255f
                     }
-                }
-                if(accelerated==null || step==1){
-                    OnnxTensor.createTensor(env,FloatBuffer.wrap(data),longArrayOf(1,1,224,224)).use {t->
-                        session.run(mapOf("input" to t)).use {output->
-                            val cpu=(output[0] as OnnxTensor).floatBuffer
-                            accelerated?.let{test->
-                                if(test.indices.any{abs(test[it]-cpu.get(it))>.002f})fallback()
-                                else signals?.add("Neural GPU first tile matched CPU within 0.002")
-                            }
-                            applyLuma(cpu)
+                    outCanvas.drawBitmap(tile,null,outputRect,filter)
+                    val right=min(x+200,src.width);val bottom=min(y+200,src.height)
+                    core.set(36,36,36+3*(right-x),36+3*(bottom-y))
+                    scaled.set(x*w/src.width,y*h/src.height,right*w/src.width,bottom*h/src.height)
+                    // The border is discarded. Retain a two-pixel halo for bilinear filtering.
+                    val start=34*672+34
+                    val cols=core.width()+4
+                    val rows=core.height()+4
+                    full.getPixels(rgb,start,672,34,34,cols,rows)
+                    val modelStart=android.os.SystemClock.elapsedRealtime()
+                    work.input.clear();work.input.put(data);work.run(report)
+                    fun applyLuma(values:FloatBuffer){
+                        for(row in 0 until rows)for(i in start+row*672 until start+row*672+cols){
+                            val p=rgb[i];val r=Color.red(p);val g=Color.green(p);val b=Color.blue(p)
+                            val d=255f*values.get(i)-(.299f*r+.587f*g+.114f*b)
+                            rgb[i]=Color.argb(Color.alpha(p),clip(r+d),clip(g+d),clip(b+d))
                         }
                     }
-                }else applyLuma(FloatBuffer.wrap(accelerated))
-                full.setPixels(rgb,0,672,0,0,672,672)
-                val right=min(x+200,src.width);val bottom=min(y+200,src.height)
-                canvas.drawBitmap(full,Rect(36,36,36+3*(right-x),36+3*(bottom-y)),
-                    Rect(x*w/src.width,y*h/src.height,right*w/src.width,bottom*h/src.height),filter)
-                if(right==src.width)draft(dest,bottom*h/src.height)
+                    StudioMetrics.current?.apply{srTiles++;elapsed("SR_MODEL",modelStart)}
+                    applyLuma(work.output)
+                    full.setPixels(rgb,start,672,34,34,cols,rows)
+                    canvas.drawBitmap(full,core,scaled,filter)
+                    if(right==src.width)draft(dest,bottom*h/src.height)
+                }
             }
-            dest
-        }finally{gpu?.close();tile.recycle();full.recycle()}
+            return dest
+        }catch(t:Throwable){dest.recycle();throw t}
+        finally{tile.recycle();full.recycle()}
     }
 
     private fun words(text:String,vocab:Map<String,Int>):LongArray {

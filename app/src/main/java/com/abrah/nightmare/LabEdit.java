@@ -34,6 +34,8 @@ final class LabEdit {
  final AlertDialog dialog;
  java.util.function.Consumer<String> observer;
  java.util.function.BooleanSupplier cancelled;
+ boolean requireMask;
+ Runnable beforeTile;
  // Headless worker for the graph. Same tiled inference and overlap blending as the brush tool.
  LabEdit(Bitmap src,StudioPlan p,java.util.function.Consumer<String> onStatus,java.util.function.BooleanSupplier stopJob){
   source=src;plan=p;observer=onStatus;cancelled=stopJob;
@@ -178,16 +180,23 @@ final class LabEdit {
   return out.toByteArray();
  }
  Bitmap diffuse(Bitmap input,Bitmap mask,String text,double amount,int seed,String progress)throws Exception{
+  StudioMetrics metrics=StudioMetrics.Companion.getCurrent();
+  long begin=SystemClock.elapsedRealtime();
   byte[] data=png(input),stencil=mask==null?null:png(mask);
+  if(metrics!=null){metrics.elapsed("TILE_INPUT",begin);metrics.setEditTiles(metrics.getEditTiles()+1);}
+  begin=SystemClock.elapsedRealtime();
   Object r=BuildersKt.runBlocking(kotlin.coroutines.EmptyCoroutineContext.INSTANCE,(scope,continuation)->
    Ops.INSTANCE.generate(text,plan.getNegative(),plan.getSteps(),plan.getCfg(),seed,input.getWidth(),input.getHeight(),data,amount,stencil,Collections.emptyList(),plan.getAdapters(),false,0,plan.getScheduler(),
     p->{message(progress+"  •  Step "+p.getStep()+" / "+p.getTotal());return Unit.INSTANCE;},continuation));
   if(r instanceof Ops.Result.Err){
    String reason=String.valueOf(((Ops.Result.Err)r).getBody());throw new IOException(reason.substring(0,Math.min(180,reason.length())));
   }
+  if(metrics!=null)metrics.elapsed("TILE_MODEL",begin);
+  begin=SystemClock.elapsedRealtime();
   byte[] bytes=((Ops.Decoded)((Ops.Result.Ok)r).getValue()).getPng();
   Bitmap output=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
   if(output==null||output.getWidth()!=input.getWidth()||output.getHeight()!=input.getHeight())throw new IOException("Backend returned unexpected image dimensions");
+  if(metrics!=null)metrics.elapsed("TILE_OUTPUT",begin);
   return output;
  }
  static Rect extent(Bitmap mask){
@@ -200,15 +209,21 @@ final class LabEdit {
  }
  static Bitmap sample(Bitmap b,RectF region,int w,int h,boolean mask){
   Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+  sampleInto(b,region,out,mask);
+  return out;
+ }
+ static void sampleInto(Bitmap b,RectF region,Bitmap out,boolean mask){
+  int w=out.getWidth(),h=out.getHeight();
   Canvas c=new Canvas(out);c.drawColor(Color.BLACK);
   Paint p=new Paint(2);if(mask)p.setColorFilter(new PorterDuffColorFilter(Color.WHITE,PorterDuff.Mode.SRC_IN));
   Matrix matrix=new Matrix();matrix.setRectToRect(region,new RectF(0,0,w,h),Matrix.ScaleToFit.FILL);
-  c.drawBitmap(b,matrix,p);return out;
+  c.drawBitmap(b,matrix,p);
  }
  Bitmap process(Bitmap raw,String text,int mode,int edge,int blur,double strength)throws Exception{
   check();
   int sw=source.getWidth(),sh=source.getHeight(),mw=raw.getWidth(),mh=raw.getHeight();
   Rect area=extent(raw);boolean masked=!area.isEmpty(),detail=mode==3;
+  if(!masked && requireMask)throw new IOException("Paint a mask before rendering.");
   if(!masked&&detail)throw new IOException("Paint over the detail first.");
   Bitmap mask=raw;
   if(masked&&blur>0){
@@ -241,27 +256,49 @@ final class LabEdit {
   if(th<edge&&th<h&&h-th<32)th+=64;
   int[] xs=axis(w,tw),ys=axis(h,th);
   int count=0;
-  for(int j=0;j<ys.length;j++)for(int i=0;i<xs.length;i++){
-   check();int x=xs[i],y=ys[j],rw=Math.min(w,tw),rh=Math.min(h,th);
-   String status="Tile "+(++count)+" / "+(xs.length*ys.length);
-   RectF region=new RectF((float)x/w,(float)y/h,(float)(x+rw)/w,(float)(y+rh)/h);
-   Bitmap matte=null;
-   if(masked){
-    matte=sample(mask,new RectF(region.left*mw,region.top*mh,region.right*mw,region.bottom*mh),tw,th,true);
-    if(!hasWhite(matte)){matte.recycle();continue;}
+  // A tile finishes encoding, inference and blending before we repaint either
+  // scratch bitmap. Both buffers are completely filled by sampleInto.
+  Bitmap input=null,matte=null;
+  boolean complete=false;
+  try{
+   if(masked)matte=Bitmap.createBitmap(tw,th,Bitmap.Config.ARGB_8888);
+   for(int j=0;j<ys.length;j++)for(int i=0;i<xs.length;i++){
+    check();int x=xs[i],y=ys[j],rw=Math.min(w,tw),rh=Math.min(h,th);
+    String status="Tile "+(++count)+" / "+(xs.length*ys.length);
+    RectF region=new RectF((float)x/w,(float)y/h,(float)(x+rw)/w,(float)(y+rh)/h);
+    if(matte!=null){
+     sampleInto(mask,new RectF(region.left*mw,region.top*mh,region.right*mw,region.bottom*mh),matte,true);
+     if(!hasWhite(matte)){
+      StudioMetrics metrics=StudioMetrics.Companion.getCurrent();
+      if(metrics!=null)metrics.setSkippedTiles(metrics.getSkippedTiles()+1);
+      continue;
+     }
+    }
+    if(beforeTile!=null){beforeTile.run();check();}
+    if(input==null)input=Bitmap.createBitmap(tw,th,Bitmap.Config.ARGB_8888);
+    sampleInto(source,new RectF(region.left*sw,region.top*sh,region.right*sw,region.bottom*sh),input,false);
+    long start=SystemClock.elapsedRealtime();message(status);
+    Bitmap result=diffuse(input,matte,text,strength,seed,status),patch=null,opacity=null;
+    try{
+     check();
+     patch=Bitmap.createScaledBitmap(result,rw,rh,true);
+     opacity=matte==null?null:Bitmap.createScaledBitmap(matte,rw,rh,true);
+     LabBlend.merge(out,patch,opacity,x,y,i==0?0:xs[i-1]+tw-x,j==0?0:ys[j-1]+th-y);
+    }finally{
+     if(patch!=null && patch!=result)patch.recycle();
+     result.recycle();
+     if(opacity!=null && opacity!=matte)opacity.recycle();
+    }
+    message(status+" • "+(SystemClock.elapsedRealtime()-start)/1000.+" s");
    }
-   Bitmap input=sample(source,new RectF(region.left*sw,region.top*sh,region.right*sw,region.bottom*sh),tw,th,false);
-   long start=SystemClock.elapsedRealtime();message(status);
-   Bitmap result=diffuse(input,matte,text,strength,seed,status);
-   input.recycle();check();
-   Bitmap patch=Bitmap.createScaledBitmap(result,rw,rh,true);
-   Bitmap opacity=matte==null?null:Bitmap.createScaledBitmap(matte,rw,rh,true);
-   LabBlend.merge(out,patch,opacity,x,y,i==0?0:xs[i-1]+tw-x,j==0?0:ys[j-1]+th-y);
-   patch.recycle();if(result!=patch)result.recycle();
-   if(opacity!=null)opacity.recycle();if(matte!=null&&matte!=opacity)matte.recycle();
-   message(status+" • "+(SystemClock.elapsedRealtime()-start)/1000.+" s");
+   complete=true;
+   return out;
+  }finally{
+   if(!complete)out.recycle();
+   if(input!=null)input.recycle();
+   if(matte!=null)matte.recycle();
+   if(mask!=raw)mask.recycle();
   }
-  return out;
  }
  static boolean hasWhite(Bitmap m){
   int[] line=new int[m.getWidth()];

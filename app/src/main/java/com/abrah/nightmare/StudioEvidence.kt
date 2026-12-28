@@ -16,7 +16,7 @@ internal object StudioEvidence {
         "Battery °C","Hottest level","Power","Engine at start","Result")
     val header=line(columns)+"\n"+line(columns.map{"---"})
 
-    private val words=setOf("off","on","CPU","GPU test","Neural","Real-ESRGAN","Photo 2x","Anime 2x","Smooth","Pixel","Mirror","Edge",
+    private val words=setOf("off","on","CPU","Auto","NPU","GPU","GPU test","Neural","Real-ESRGAN","Photo 2x","Anime 2x","Smooth","Pixel","Mirror","Edge",
         "Largest","Highest confidence","Leftmost","Rightmost","All","Left","Right","Top","Bottom","Horizontal","Vertical",
         "Top left","Top right","Bottom left","Bottom right")+detailModes
     private val number=Regex("-?[0-9]{1,10}([.][0-9]{1,10})?")

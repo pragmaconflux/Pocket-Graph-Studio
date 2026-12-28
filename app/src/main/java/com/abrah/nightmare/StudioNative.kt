@@ -78,7 +78,7 @@ internal object StudioNative {
             require(family(file)=="SD 1.x"){"ControlNet needs SD 1.5."}
             val weights=StudioVision.controlFile(c,guide.value("control"))
             require(weights.isFile){"Reimport the ControlNet in Apply ControlNet."}
-            writeRgb(StudioVision.reference(c,guide),p.width,p.height,rgbGuide)
+            writeRgb(StudioVision.reference(c,guide,stop),p.width,p.height,rgbGuide)
             arrayOf(weights.path,rgbGuide.path,guide.value("influence"))
         }
         val child=tool(c,"classic",file.path,p.width.toString(),p.height.toString(),p.steps.toString(),
@@ -91,8 +91,22 @@ internal object StudioNative {
         }finally{if(child.isAlive)child.destroyForcibly()}
         }finally{output.delete();rgbGuide.delete()}
     }
-    fun clear(c:Context){
-        for(name in listOf("curve","curve-ack","complete","plan","plan.tmp","reference.rgb","reference1.rgb","reference2.rgb","preview.tmp","preview.rgb","reading.rgb"))File(dir(c),name).delete()
+    private data class GuideSource(val kind:StudioType,val params:Map<String,String>,val size:Long,val modified:Long)
+    private data class PreparedGuide(val source:GuideSource,val width:Int,val height:Int,val file:File){
+        fun intact()=file.length()==width.toLong()*height*3
+        fun line()="$width $height "+(source.params["influence"]?:"1")
+    }
+    // Only the immediately preceding ordered set can be reused. These RGB files
+    // live in Studio's private staging area and are deleted when the queue drains.
+    private var prepared=emptyList<PreparedGuide>()
+    fun clear(c:Context,keepGuides:Boolean=false){
+        StudioMetrics.current?.nativePreview=false
+        val root=dir(c)
+        for(name in listOf("curve","curve-ack","complete","plan","plan.tmp","preview.tmp","preview.rgb","reading.rgb"))File(root,name).delete()
+        if(!keepGuides){
+            prepared=emptyList()
+            for(name in listOf("reference.rgb","reference1.rgb","reference2.rgb"))File(root,name).delete()
+        }
     }
     fun confirm(c:Context){
         if(File(dir(c),"curve").exists())check(File(dir(c),"curve-ack").isFile){
@@ -136,21 +150,32 @@ internal object StudioNative {
             }
         }finally{if(image!==b)image.recycle();b.recycle()}
     }
-    fun prepare(c:Context,p:StudioPlan,guides:List<StudioNode>,passes:List<Pair<Int,Double>>,live:Boolean,compact:Boolean){
-        clear(c)
+    fun prepare(c:Context,p:StudioPlan,guides:List<StudioNode>,passes:List<Pair<Int,Double>>,live:Boolean,compact:Boolean,stop:()->Boolean){
+        val sources=guides.map{node->
+            val file=imageFile(c,node.value("photo"))
+            require(file.isFile && file.length()>0){"Select the reference photo again."}
+            GuideSource(node.kind,node.params.toMap(),file.length(),file.lastModified())
+        }
+        val reuse=sources.isNotEmpty() && sources==prepared.map{it.source} && prepared.all{it.intact()}
+        clear(c,reuse)
         if(p.taper)File(dir(c),"curve").writeText("1")
-        val refs=guides.mapIndexed{i,n->
-            val b=StudioVision.reference(c,n)
+        if(reuse)StudioMetrics.current?.signals?.add("Reference pixels reused")
+        else prepared=guides.mapIndexed{i,n->
+            val b=StudioVision.reference(c,n,stop)
             val scale=minOf(1.0,(if(guides.size==1)768.0 else 512.0)/maxOf(b.width,b.height))
             val w=maxOf(16,(b.width*scale/16).toInt()*16)
             val h=maxOf(16,(b.height*scale/16).toInt()*16)
-            writeRgb(b,w,h,File(dir(c),if(i==0)"reference.rgb" else "reference$i.rgb"))
-            "$w $h "+(n.params["influence"]?:"1")
+            val file=File(dir(c),if(i==0)"reference.rgb" else "reference$i.rgb")
+            writeRgb(b,w,h,file)
+            PreparedGuide(sources[i],w,h,file)
         }
+        val refs=prepared.map{it.line()}
+        val rgbPreview=live && !Prefs.contentFilter
+        StudioMetrics.current?.nativePreview=rgbPreview
         val first=refs.firstOrNull()?.substringBeforeLast(" ")?:"0 0"
         val temp=File(dir(c),"plan.tmp")
         temp.writeText(buildString{
-            appendLine("${p.rescale} ${if(live)1 else 0} $first ${passes.size}")
+            appendLine("${p.rescale} ${if(rgbPreview)1 else 0} $first ${passes.size}")
             passes.forEach{appendLine("${it.first} ${it.second}")}
             appendLine("${if(compact)1 else 0} ${refs.size}")
             refs.forEach{appendLine(it)}

@@ -58,7 +58,7 @@ internal class StudioRecovery(c:Context){
     private val file=AtomicFile(File(c.noBackupFilesDir,"studio-recovery.bin"))
     fun available()=file.baseFile.isFile
     fun clear()=file.delete()
-    fun save(graph:StudioGraph,stage:Int,crops:CropCursor?,bitmap:Bitmap){
+    fun save(graph:StudioGraph,stage:Int,crops:CropCursor?,bitmap:Bitmap):Long{
         val stream=file.startWrite()
         try{
             val out=DataOutputStream(BufferedOutputStream(stream))
@@ -66,6 +66,7 @@ internal class StudioRecovery(c:Context){
             check(bitmap.compress(Bitmap.CompressFormat.PNG,100,out))
             out.flush()
             file.finishWrite(stream)
+            return file.baseFile.length()
         }catch(t:Throwable){file.failWrite(stream);throw t}
     }
     fun read(pixels:Boolean):RenderCursor=file.openRead().buffered().let{buffer->

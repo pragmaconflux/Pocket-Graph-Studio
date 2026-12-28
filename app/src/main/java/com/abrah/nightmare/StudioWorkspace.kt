@@ -111,6 +111,7 @@ internal fun nodeCategories(search:String)=StudioType.entries.groupBy{t->
     val keywords=when(t){
         StudioType.SUPER,StudioType.UPSCALE,StudioType.REFINE->"upscale hires neural real-esrgan super resolution"
         StudioType.GUIDE->"image conditioning weight"
+        StudioType.TEXT->"normal plain simple basic positive negative clip text encode"
         StudioType.ADVANCED->"structured character subject scene"
         StudioType.REFERENCE->"photo crop mask strength"
         StudioType.DETAIL->"automatic face hand feet foot detailer"

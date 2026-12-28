@@ -25,8 +25,17 @@ internal fun StudioGraph.insertGroup(fragment:StudioGraph,label:String):StudioGr
     return StudioGraph(nodes+added)
 }
 
+// Keep the standard CLIPTextEncode wire format. Never replace a sampler's
+// positive or negative connection just because the user added a new prompt.
+internal fun StudioGraph.connectPromptEncoder():StudioGraph{
+    val prompt=nodes.last()
+    val encoder=nodes.singleOrNull{it.kind==StudioType.CLIP && !it.bypassed} ?: return this
+    return if(prompt.kind==StudioType.TEXT && "clip" !in prompt.ins)connect(encoder.id,prompt.id,"clip") else this
+}
+
 internal enum class StudioTemplate(val label:String,val hint:String) {
-    TEXT("Text to image","Structured prompt · 512 px"),
+    TEXT("Text to image","Advanced Prompt · 512 px"),
+    NORMAL("Normal Prompt","Plain positive and negative text · 512 px"),
     PHOTO("Image to image","Pick a photo and adjust denoise"),
     PAINT("Selective regeneration","Paint over what should change"),
     EXTEND("Extend canvas","Choose a side and describe the new area"),
@@ -37,6 +46,8 @@ internal enum class StudioTemplate(val label:String,val hint:String) {
     fun create(photo:String=""):StudioGraph {
         val base=StudioGraph.starter()
         if(this==TEXT)return base
+        if(this==NORMAL)return StudioGraph.starter(PocketComfy.Plan(
+            "A red fox in a snowy pine forest at dawn, warm sunlight, photograph",512,512,170593567))
         if(this==REFERENCE)return base.add(StudioType.REFERENCE,-336f,28f)
         if(this==VARIANTS){
             val n=base.samplerNode()
@@ -88,6 +99,26 @@ internal fun StudioNode.border(edge:String):Int{
         (side=="Vertical" && edge in listOf("Top","Bottom")))value("pixels").toInt() else 0
 }
 
+internal fun StudioNode.checkOutputSize(w:Int,h:Int,scaled:Boolean){
+    require(w>0 && h>0 && w.toLong()*h<=9_437_184 && (!scaled || maxOf(w,h)<=6144)){
+        "Stage #$id ($title) at $w × $h exceeds the image limit. Reduce the size, border or scale."
+    }
+}
+
+// Validate the entire expanded batch before mutating the queue or the canvas.
+// A recovery cursor supplies its own working image, even after removing the source.
+internal fun preflight(jobs:List<StudioGraph>,resume:StudioGraph?,bounds:(StudioPipeline)->Pair<Int,Int>):List<Pair<Int,Int>?> =
+    jobs.mapIndexed{index,job->
+        if(job===resume)null else try{
+            val pipe=job.pipeline()
+            val size=bounds(pipe)
+            pipe.estimate(size.first,size.second)
+            size
+        }catch(e:IllegalArgumentException){
+            throw IllegalArgumentException("Job ${index+1} · ${e.message}",e)
+        }
+    }
+
 internal fun StudioPipeline.estimate(w:Int,h:Int):PixelEstimate{
     var width=w
     var height=h
@@ -107,9 +138,7 @@ internal fun StudioPipeline.estimate(w:Int,h:Int):PixelEstimate{
             height+=n.border("Top")+n.border("Bottom")
         }
         val next=width.toLong()*height
-        require(next<=9437184 && (factor==1.0 || maxOf(width,height)<=6144)){
-            "Stage #"+n.id+" exceeds the image limit. Reduce the size, border or scale."
-        }
+        n.checkOutputSize(width,height,factor!=1.0)
         comparisons+=minOf(area,edge*edge.toLong())*4
         peak=maxOf(peak,area*4+next*12+comparisons)
     }

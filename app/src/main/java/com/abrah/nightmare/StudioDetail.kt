@@ -96,22 +96,19 @@ internal fun detailStrength(n:StudioNode,part:String):Double {
 private fun detectDetails(c:Context,src:Bitmap,n:StudioNode,stop:()->Boolean):List<DetailArea>{
     val confidence=n.value("confidence").toFloat()
     val areas=mutableListOf<DetailArea>()
-    try{
-        for((name,part) in listOf("Face" to PartDetector.Part.FACE,"Hand" to PartDetector.Part.HAND)){
-            if(detailStrength(n,name)==0.0)continue
-            check(!stop()){"cancelled"}
-            LabDetect.install()
-            val found=PartDetector.detect(c,src,part,confidence)?:error("Cannot open the local $name detector. Bypass Detail and retry.")
-            for(b in found){
-                val x=max(0f,b.x1);val y=max(0f,b.y1)
-                val w=min(src.width.toFloat(),b.x2)-x;val h=min(src.height.toFloat(),b.y2)-y
-                if(w>=12 && h>=12)areas.add(DetailArea(name,x+w/2,y+h/2,w,h,b.score))
-            }
+    for((name,part) in listOf("Face" to PartDetector.Part.FACE,"Hand" to PartDetector.Part.HAND)){
+        if(detailStrength(n,name)==0.0)continue
+        check(!stop()){"cancelled"}
+        val found=PartDetector.detectStudio(c,src,part,confidence,stop)
+        for(b in found){
+            val x=max(0f,b.x1);val y=max(0f,b.y1)
+            val w=min(src.width.toFloat(),b.x2)-x;val h=min(src.height.toFloat(),b.y2)-y
+            if(w>=12 && h>=12)areas.add(DetailArea(name,x+w/2,y+h/2,w,h,b.score))
         }
-    }finally{PartDetector.trim()}
+    }
     if(detailStrength(n,"Feet")>0){
         check(!stop()){"cancelled"}
-        areas.addAll(footAreas(StudioVision.bodyPoints(c,src),src.width,src.height,confidence))
+        areas.addAll(footAreas(StudioVision.bodyPoints(c,src,stop),src.width,src.height,confidence))
     }
     return areas
 }

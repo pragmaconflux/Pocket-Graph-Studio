@@ -224,7 +224,8 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             next.replace(next.nodes.last().copy(ins=save.ins))
         } else if (type==StudioType.REGION) vm.graph.appendRegion() else if (type == StudioType.LAYOUT) vm.graph.addLayout() else if (type == StudioType.SUBTRACT) vm.graph.addSubtraction() else if (type == StudioType.LORA) vm.graph.insertLora((width/2f-dx)/scale,(height/2f-dy)/scale) else {
             fun place(v:Float)=if(vm.snapNodes)snapCoordinate(v) else v
-            vm.graph.add(type,place((width/2f-dx)/scale-W/2),place((height/2f-dy)/scale-65f))
+            val added=vm.graph.add(type,place((width/2f-dx)/scale-W/2),place((height/2f-dy)/scale-65f))
+            if(type==StudioType.TEXT)added.connectPromptEncoder() else added
         }
         val g=if(custom==null)base else base.replace(base.nodes.last().copy(params=custom))
         vm.change(g)
@@ -509,7 +510,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             val positive = n.kind == StudioType.TEXT && (map[prompts?.ins?.get("positive")]?.takeIf { it.kind == StudioType.LAYOUT } ?: prompts)?.ins?.get("positive") == n.id
             val negative = prompts?.ins?.get("negative") == n.id
             val accent = if(n.bypassed)0xffffbf78.toInt() else if(vm.accent!=0)studioColors[vm.accent] else if (positive) 0xff8bd7a5.toInt() else if (negative) 0xfff29b99.toInt() else color(out)
-            val title = when { positive -> "Text Encode · Positive"; negative -> "Text Encode · Negative"; else -> graph.name(n) }
+            val title = when { positive -> "Normal Prompt · Positive"; negative && n.kind==StudioType.TEXT -> "Normal Prompt · Negative"; else -> graph.name(n) }
             val W = n.width
             val card = RectF(0f,0f,W,n.height)
             paint.color = 0x66000000
@@ -521,7 +522,7 @@ internal class StudioCanvas(ctx: Context) : View(ctx) {
             paint.color = accent
             text(c,if(n.collapsed) "▸" else "▾",9f,24f,accent,18f,true)
             if(n.bypassed){
-                val brief=if(n.kind==StudioType.TEXT)"Text Encode" else if(n.kind==StudioType.REFERENCE)graph.name(n).removeSuffix(" · Off") else n.kind.title
+                val brief=if(n.kind==StudioType.REFERENCE)graph.name(n).removeSuffix(" · Off") else n.kind.title
                 text(c,"OFF",29f,24f,accent,14f,true)
                 c.save()
                 c.clipRect(64f,0f,W-56f,36f)

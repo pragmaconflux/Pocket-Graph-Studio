@@ -6,11 +6,11 @@
 
 You build a workflow by connecting nodes: models, prompts, a sampler, detail and upscale steps, then save. The phone's own Snapdragon NPU runs the [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) model. The app has no network permission, so prompts and pictures stay on the phone. There is no account, server or subscription.
 
-- **[Download the 0.9.6 debug APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v0.9.6/Pocket-Graph-Studio-0.9.6.apk)**
+- **[Download the 0.9.8 debug APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v0.9.8/Pocket-Graph-Studio-0.9.8.apk)**
 - **[Test results and pictures](docs/TESTING.md#results)**: speed, heat and memory on a real phone
 - **[User guide](docs/GUIDE.md)**: how to use the app
 - **[Model files](docs/MODELS.md)**: what each file is and where it came from
-- **[What's new](#whats-new-in-096)**: latest changes
+- **[What's new](#098-prerelease)** in 0.9.8
 
 ## Sample pictures
 
@@ -63,9 +63,9 @@ All results here use the 4-step LoRA.
 
 ## Install
 
-The [0.9.6 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v0.9.6) includes the app. The [MOSS model files](docs/MODELS.md) are separate.
+The [0.9.8 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v0.9.8) includes the app. The [MOSS model files](docs/MODELS.md) are separate.
 
-1. Download `Pocket-Graph-Studio-0.9.6.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
+1. Download `Pocket-Graph-Studio-0.9.8.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
 2. On a PC, download the MOSS files into one folder. If you have a split pack, put [`join-models.ps1`](tools/join-models.ps1) in that folder and run:
 
    ```powershell
@@ -157,9 +157,15 @@ flowchart LR
 - **Start from 1024 × 1024 or smaller.** 1.5× then 2× from a larger size goes over the app's limit. For a wide picture, 1280 × 704 gives 3840 × 2112.
 - If memory runs low, set tile to 512.
 
+## Normal Prompt
+
+Open **Node library → Prompts → Normal Prompt** for one plain text box. Tap the node to type. Connect its output to the positive or negative input on KSampler. Studio connects the text encoder automatically if there is a single active encoder. Adding a node leaves existing sampler connections alone.
+
+For a complete starting graph, select **Workflow templates → Normal Prompt**. It includes separate positive and negative text boxes. A negative prompt needs CFG above 1 for standard guidance. The node uses the same CLIPTextEncode format as earlier workflows, so existing CLIP Text Encode nodes open under the new name.
+
 ## Advanced Prompt (experimental, but working)
 
-Advanced Prompt is the newest way to write the **positive prompt**. Instead of one long paragraph, you fill in small fields and the node writes the prompt for you. It works today, but it is still being tuned, so fields and results may change between versions. The plain **CLIP Text Encode** node is still there if you prefer one text box.
+Advanced Prompt builds a **positive prompt** from smaller fields. It remains the default in new tabs. The fields and how they combine may change as the editor develops.
 
 **How it works**
 
@@ -286,7 +292,7 @@ These two show a negative prompt at work. Same prompt, same seed 901, 512 × 512
 | Group | Nodes |
 | --- | --- |
 | Loaders | Load Diffusion Model, Load Text Encoder, Load VAE, Load LoRA, Load Image, Load Upscale Model |
-| Prompts | Advanced Prompt, CLIP Text Encode, MOSS Layout Prompt, Negative Subtract, Regional Prompt, Subject, Environment, Lighting, Camera |
+| Prompts | Advanced Prompt, Normal Prompt (CLIP Text Encode), MOSS Layout Prompt, Negative Subtract, Regional Prompt, Subject, Environment, Lighting, Camera |
 | Sampling | Empty Latent Image, KSampler (up to eight chained), VAE Decode |
 | Reference and pose | Image Reference, Reference Strength, OpenPose Body, Apply ControlNet (SD 1.5) |
 | Editing | Image to Image, Inpaint, Outpaint, Remove Background, Replace Background |
@@ -295,6 +301,20 @@ These two show a negative prompt at work. Same prompt, same seed 901, 512 × 512
 | Notes | Notes |
 
 What each one does, and the settings to try first, is in the [user guide](docs/GUIDE.md).
+
+## 0.9.8 prerelease
+
+Open **Menu → Performance & recovery → Image processing** to choose Auto, NPU, GPU or CPU. The setting applies to Neural, Photo 2×, Anime 2× and Real-ESRGAN upscaling, face and hand detection, pose and background masks. It leaves MOSS generation settings alone.
+
+**Benchmark image processors** compares the available routes to CPU output on this phone. Studio stores timings locally and chooses a verified route for each model and tile size. Some models or devices may only pass on CPU. See [how to test the routes](docs/TESTING.md#image-processors-in-098).
+
+## Also included from 0.9.7
+
+- [Normal Prompt](#normal-prompt) and its template are available alongside Advanced Prompt.
+- The queue checks projected dimensions across the whole batch. Repeated sharpening applies every requested pass, including on writable images.
+- Basic photo tools such as **Upscale a photo** can run without the MOSS pack. From setup, choose **Explore the canvas without a model**. Diffusion still needs MOSS.
+- The engine reuses unchanged reference data within a queue and image buffers within each stage. It avoids unnecessary preview transfers and repeated checkpoint writes.
+- **Performance & recovery** includes a [1024 px benchmark](docs/TESTING.md#engine-comparison-in-097), detailed timings and optional tile-level cooling. The v81 weight retention experiment starts off. Model files and sampling defaults are unchanged.
 
 ## What's new in 0.9.6
 
@@ -330,11 +350,24 @@ The UI-02 prerelease keeps the existing canvas nodes and updates the surrounding
 Windows, JDK 21, Android SDK platform 35 and build tools 34.0.0.
 
 ```powershell
-.\tools\build-pocket.ps1 -Offline
+.\tools\build-pocket.ps1
 python tools\check_all.py --quick
 ```
 
-The native engine, Qualcomm libraries and detector models are **not in the source tree**, because they have their own licences. A clean clone therefore does not build by itself. The matching files are all inside the release APK, which is a ZIP: copy its `lib/arm64-v8a` files to `app/src/main/jniLibs/arm64-v8a` and any missing files under `assets` to `app/src/main/assets`. Those files match the ones used for this release, but the route has not been tried on a second PC. You also need your own signing key, and an APK signed with a different key cannot update the released one.
+Some native binaries and model files are distributed separately from the source tree. Before building, open the matching release APK as a ZIP and copy any missing files under `assets` to `app/src/main/assets`. From `lib/arm64-v8a`, copy only the following files into `app/src/main/jniLibs/arm64-v8a` to avoid duplicating libraries provided by Gradle.
+
+```text
+liblabblend.so
+liblabmoss.so
+libnmjs.so
+libnmmp3.so
+libnmqnn.so
+libpocketchat.so
+libpocketpixels.so
+libstable_diffusion_core.so
+```
+
+Gradle resolves ONNX Runtime and the image processor QNN libraries on the first build. Use `-Offline` once dependencies are cached. These setup steps have not been tested on a second PC. An APK signed with a different key cannot update the released one.
 
 `backend/`, `backend-patches/`, `engines/`, `guide/` and `docs/BUILDING.md` come from the original project and describe Nightmare Mobile. Studio's own engine changes are in `tools/shared/`.
 

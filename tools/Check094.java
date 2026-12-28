@@ -23,7 +23,8 @@ class Check094 {
         g=insertImage(g,StudioType.DETAIL);
         g=set(set(set(g,11,"detect","Face + hands + feet"),11,"target","All"),11,"denoise","0.25");
         g=insertImage(g,StudioType.UPSCALE).add(StudioType.SUPER,0,0).connect(13,12,"upscale_model");
-        g=set(set(g,13,"upscaler","Photo 2x"),12,"filter","Photo 2x").arrange();
+        // The archived 0.9.4 workflow selected CPU explicitly.
+        g=set(set(set(g,13,"upscaler","Photo 2x"),12,"filter","Photo 2x"),12,"device","CPU").arrange();
         float x=g.getIndex().get(11).getX(),y=0;
         for(int id:new int[]{11,13,12,10}){
             var n=g.getIndex().get(id);

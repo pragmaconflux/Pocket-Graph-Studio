@@ -166,7 +166,7 @@ internal class StudioChat(private val c:Context,private val scope:CoroutineScope
     if(chat.turns.isEmpty() || !enabled)return
     val targets=buildMap<String,Pair<StudioNode,String>>{
         for(n in vm.graph.nodes){
-            if(n.kind==StudioType.TEXT)put("#"+n.id+" · Text Encode",n to "text")
+            if(n.kind==StudioType.TEXT)put("#"+n.id+" · Normal Prompt",n to "text")
             if(n.kind==StudioType.ADVANCED)n.sheet?.targets()?.forEach{(key,label)->
                 if(key in sharedFields || key.substringAfter('.') in traits)put("#"+n.id+" · "+label,n to key)
             }

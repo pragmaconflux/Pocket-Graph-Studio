@@ -84,6 +84,16 @@ Open **Queue** to see output dimensions, a pixel buffer estimate, available RAM 
 
 Cooling pauses can wait before queued renders during severe heat. Local CPU tools limit threads under heat or memory pressure. Studio reuses the current compiled workflow and caches up to 12 MiB of exact-input sharpen and smooth or pixel resize results. It drops these copies under pressure or when clearing the cache.
 
+### Choosing an image processor
+
+In **Performance & recovery → Image processing**, leave **Processor** on **Auto** for normal use. New Upscale Image and High-res Refine nodes also default to Auto. Older workflows retain saved CPU and GPU choices. A fixed processor in Performance overrides the choices in individual nodes.
+
+- **Auto** checks available processors the first time each image model and tile size runs. This can take longer than a regular render. Studio uses the CPU result from the check for that first tile or detection.
+- **NPU** requests Qualcomm Hexagon. **GPU** uses OpenGL for upscaling and Qualcomm GPU inference for the other models. Unsupported models, driver errors and failed comparisons revert to CPU.
+- **CPU** skips accelerator trials. Smooth and Pixel resize do not use a neural model. MOSS generation has its own settings.
+
+To test without providing an image, choose **Benchmark image processors**. This frees the MOSS engine and runs local test patterns. It saves timings and availability on this device. A dash means that route failed or was unavailable. Run the benchmark again to retry. **Latest node times** shows which processor handled each image model in the last render.
+
 ## Getting a sharp picture
 
 Upscaling alone makes a picture bigger. To add detail, redraw first and enlarge after. The default workflow has no Refine or Upscale node. Import `PocketGraph-Refine-3072.json` from the [workflows folder](../workflows/PocketGraph-Refine-3072.json), which has them connected.

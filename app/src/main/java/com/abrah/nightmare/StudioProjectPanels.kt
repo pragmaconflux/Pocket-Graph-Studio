@@ -21,12 +21,8 @@ internal fun StudioEngine.openBranch(g:StudioGraph,title:String){
         val estimate by produceState("",p){
             value=withContext(Dispatchers.IO){
                 runCatching{
-                    val source=p.load
-                    val est=if(source==null)p.estimate(p.first.width,p.first.height) else{
-                        val info=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
-                        android.graphics.BitmapFactory.decodeFile(imageFile(ctx,source.value("photo")).path,info)
-                        p.estimate(info.outWidth,info.outHeight)
-                    }
+                    val (width,height)=p.sourceSize(ctx)
+                    val est=p.estimate(width,height)
                     val last=vm.options.getInt(p.memoryKey(),0)
                     val free=StudioStats.read(ctx).mb
                     val peak=if(last>0)" · previous app peak $last MiB" else ""

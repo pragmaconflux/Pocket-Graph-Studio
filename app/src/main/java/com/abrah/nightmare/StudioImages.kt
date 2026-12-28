@@ -33,6 +33,18 @@ internal fun storePhoto(c:Context,source:Bitmap):String {
     }
     return key
 }
+// Read only the local working copy's header. Imported photos have already been
+// rotated and downscaled. A batch can share these bounds across all its seeds.
+internal fun StudioPipeline.sourceSize(c:Context,known:MutableMap<String,Pair<Int,Int>> = mutableMapOf()):Pair<Int,Int>{
+    val photo=load?.value("photo") ?: return first.width to first.height
+    return known.getOrPut(photo){
+        val info=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        BitmapFactory.decodeFile(imageFile(c,photo).path,info)
+        require(info.outWidth>0 && info.outHeight>0){"Choose a local image again in Load Image."}
+        info.outWidth to info.outHeight
+    }
+}
+
 internal fun readPhoto(c:Context,n:StudioNode)=BitmapFactory.decodeFile(imageFile(c,n.value("photo")).path)
     ?:error("Choose this image again in Load Image. Workflow files do not contain photos.")
 
@@ -65,27 +77,37 @@ internal fun strokeMask(value:String,w:Int,h:Int):Bitmap {
     return mask
 }
 
-internal fun applyImageStep(c:Context,step:ImageStep,input:Bitmap,report:(String)->Unit,stop:()->Boolean,
+internal fun applyImageStep(c:Context,step:ImageStep,input:Bitmap,report:(String)->Unit,stop:()->Boolean,pause:(()->Unit)?,
                             choose:(Bitmap,List<DetailPick>,List<Int>)->List<DetailPick>,progress:CropProgress?,draft:(Bitmap,Int)->Unit):Bitmap {
     val node=step.node
     if(node.kind in listOf(StudioType.CUTOUT,StudioType.BACKDROP)){
         report("Separating foreground")
         return StudioMatte.apply(c,input,node,stop)
     }
-    if(node.kind==StudioType.POSE)return StudioVision.pose(c,input,node.value("threshold").toFloat())
+    if(node.kind==StudioType.POSE)return StudioVision.pose(c,input,node.value("threshold").toFloat(),stop)
     var source=input
     val factor=node.params["scale"]?.toDouble() ?: 1.0
     if(factor!=1.0){
         val w=(factor*input.width).toInt();val h=(factor*input.height).toInt()
-        require(w.toLong()*h<=9437184 && maxOf(w,h)<=6144) { "Output exceeds 9 MP. Reduce the scale or original size." }
+        node.checkOutputSize(w,h,true)
         val mix=node.params["blend"]?.toFloat()?:1f
         val neural=node.params["filter"] in listOf("Real-ESRGAN","Neural","Photo 2x","Anime 2x")
+        var nextCheck=0L
+        val progress:(String)->Unit={label->
+            if(pause!=null && android.os.SystemClock.elapsedRealtime()>=nextCheck){
+                pause()
+                nextCheck=android.os.SystemClock.elapsedRealtime()+1000
+            }
+            report(label)
+        }
+        val scaling=android.os.SystemClock.elapsedRealtime()
         source=when(if(neural && mix==0f)"Smooth" else node.params["filter"]){
-            "Real-ESRGAN","Photo 2x","Anime 2x"->StudioVision.superRes(c,input,w,h,report,stop,draft,
-                when(node.params["filter"]){"Photo 2x"->"photo2";"Anime 2x"->"anime2";else->"realesr"},node.params["device"]=="GPU test")
-            "Neural"->StudioNeural.upscale(c,input,w,h,report,stop,node.params["device"]=="GPU test",draft)
+            "Real-ESRGAN","Photo 2x","Anime 2x"->StudioVision.superRes(c,input,w,h,progress,stop,draft,
+                when(node.params["filter"]){"Photo 2x"->"photo2";"Anime 2x"->"anime2";else->"realesr"},node.params["device"]?:"Auto")
+            "Neural"->StudioNeural.upscale(c,input,w,h,progress,stop,node.params["device"]?:"Auto",draft=draft)
             else->Bitmap.createScaledBitmap(input,w,h,node.params["filter"]!="Pixel")
         }
+        if(neural && mix>0f)StudioMetrics.current?.elapsed("SR_TOTAL",scaling)
         if(neural && mix>0f && mix<1f)source=StudioMatte.blend(input,source,1f-mix)
     }
     val sharp=node.params["sharpen"]?.toFloat()?:0f
@@ -99,7 +121,8 @@ internal fun applyImageStep(c:Context,step:ImageStep,input:Bitmap,report:(String
             fun pad(name:String)=node.border(name)
             val x=pad("Left");val y=pad("Top")
             val w=x+source.width+pad("Right");val h=y+source.height+pad("Bottom")
-            require(w.toLong()*h<=9437184 && (w>source.width || h>source.height)){"Choose a smaller border or a valid side."}
+            node.checkOutputSize(w,h,false)
+            require(w>source.width || h>source.height){"Choose a smaller border or a valid side."}
             val old=source
             source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
             val fill=if(node.params["fill"]=="Edge")Shader.TileMode.CLAMP else Shader.TileMode.MIRROR
@@ -116,15 +139,21 @@ internal fun applyImageStep(c:Context,step:ImageStep,input:Bitmap,report:(String
             if(node.params["invert"]=="on"){
                 Canvas(it).drawColor(Color.WHITE,PorterDuff.Mode.SRC_OUT)
             }
-            require(!LabEdit.extent(it).isEmpty) { "Paint a mask before rendering." }
+            // The worker verifies the mask while computing its extent.
         }
         StudioType.DETAIL -> return refineDetails(c,step,input,report,stop,choose,progress)
         else -> Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888)
     }
     val worker=LabEdit(source,p,{report(it)},{stop()})
+    if(pause!=null)worker.beforeTile=Runnable{pause()}
+    worker.requireMask=node.kind==StudioType.PAINT
     LabRuntime.editSpeed=p.speed
     try {
         val edited=worker.process(mask,p.positive,mode,node.params["tile"]?.toInt()?:768,node.params["feather"]?.toInt()?:6,node.value("denoise").toDouble())
         return StudioMatte.blend(input,edited,node.params["preserve"]?.toFloat()?:0f)
-    } finally { LabRuntime.editSpeed=Double.NaN; mask.recycle() }
+    } finally {
+        LabRuntime.editSpeed=Double.NaN
+        mask.recycle()
+        if(source!==input)source.recycle()
+    }
 }

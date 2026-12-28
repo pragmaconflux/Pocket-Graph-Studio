@@ -12,7 +12,17 @@ sr = model("sr")
 ramp = np.linspace(0, 1, 224 * 224, dtype=np.float32).reshape(1, 1, 224, 224)
 result = sr.run(None, {"input": ramp})[0]
 assert result.shape == (1, 1, 672, 672) and np.isfinite(result).all() and result.std() > 0.1
-print("PASS 224 to 672 neural reconstruction")
+# Same pinned buffers reused across consecutive, different tiles as in StudioNeural.
+bound = sr.io_binding()
+data = np.empty_like(ramp)
+output = np.empty_like(result)
+bound.bind_input("input", "cpu", 0, np.float32, data.shape, data.ctypes.data)
+bound.bind_output("output", "cpu", 0, np.float32, output.shape, output.ctypes.data)
+for source in [ramp, 1 - ramp, ramp]:
+    np.copyto(data, source)
+    sr.run_with_iobinding(bound)
+    np.testing.assert_array_equal(output, sr.run(None, {"input": data})[0])
+print("PASS 224 to 672 neural reconstruction with repeated buffer reuse")
 
 mini = model("mini")
 vocab = (root / "vocab.txt").read_text(encoding="utf8").splitlines()

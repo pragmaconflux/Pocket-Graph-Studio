@@ -11,6 +11,7 @@ tools/shared/check_fd.c is not included. It needs an ARM64 build and the Unicorn
 A check whose input is missing is reported as SKIP with the reason, never as a pass.
 """
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from pathlib import Path
 import os
 import shutil
@@ -71,7 +72,8 @@ def class_path():
         if not p.exists():
             raise SystemExit(f"Missing {p}. Build the app first.")
     # The real JSON and Kotlin libraries must come before the stubs in android.jar.
-    return [classes, *build, cache / "json.jar", *first(libs, "**/kotlin-stdlib-2.0.21.jar"),
+    resources=repo / "app/build/intermediates/compile_and_runtime_not_namespaced_r_class_jar/debug/processDebugResources/R.jar"
+    return [classes, *build, resources, cache / "json.jar", *first(libs, "**/kotlin-stdlib-2.0.21.jar"),
             *first(libs, "**/collection-jvm*.jar")[:1], *first(libs, "**/kotlinx-coroutines-core-jvm*.jar")[-1:],
             *compose, cache / "sdk/platforms/android-35/android.jar"]
 
@@ -92,12 +94,20 @@ def host(name, *args, needs=()):
     return name, go
 
 
+# The two standalone GL tests can fail in the Windows driver if they
+# create contexts concurrently. Keep all other host checks parallel.
+gpu_lock = Lock()
+
+
 def python(name, *args, needs=(), modules=()):
     def go():
         need(*needs)
         for m in modules:
             if subprocess.run([sys.executable, "-c", f"import {m}"], capture_output=True).returncode:
                 raise Skip(f"Python module {m} is not installed")
+        if name.endswith("_gpu.py"):
+            with gpu_lock:
+                return run(sys.executable, tools / name, *args)
         return run(sys.executable, tools / name, *args)
     return Path(name).stem, go
 
@@ -144,7 +154,25 @@ def out(name):
     return tmp / name
 
 
+def check_bitmap_cache():
+    # Keep the minimal graphics doubles out of all other host checks.
+    target = tmp / "bitmap"
+    target.mkdir()
+    run(java / "javac", "-encoding", "UTF-8", "-cp", paths, "-d", target,
+        *sorted((tools / "engine").glob("*.java")))
+    return run(java / "java", "-cp", str(target) + os.pathsep + paths, "CacheProbe")
+
+
+def check_hardware():
+    shapes = out("shapes")
+    result = host("CheckHardware", shapes, apk, needs=[apk])[1]()
+    return result + python("check_hardware.py", shapes, modules=["numpy", "onnxruntime"])[1]()
+
+
 jobs = [
+    ("CheckHardware", check_hardware),
+    ("CheckBitmapCache", check_bitmap_cache),
+    host("CheckEngine", workflow, needs=[workflow]),
     ("Check050Graphs", host("Check050")[1]),
     host("Check050", optional / "MOSS-Base-Transfer", needs=[optional / "MOSS-Base-Transfer"]),
     host("Check051", old, needs=[fixtures]),

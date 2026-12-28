@@ -7,7 +7,7 @@ internal object StudioDefault {
     val GUIDE="""
 HOW IT WORKS
 1. Advanced Prompt is what you want to see. Tap it to edit. Sections left blank or switched off are skipped.
-2. The negative Text Encode is what to avoid. It works while CFG in KSampler is above 1.
+2. The negative Normal Prompt is what to avoid. It works while CFG in KSampler is above 1.
 3. Empty Latent Image is the picture size. It starts at 512 × 512. Tap width or height to change it any time. Bigger takes longer.
 4. KSampler makes the picture. The speed LoRA is made for 4 steps. The seed is fixed, so nothing changed means the same picture. Set After generation to randomize for a new one each time.
 5. Tap Generate. Pictures save to Pictures/PocketGraphStudio. Open Menu → Gallery to see them again.

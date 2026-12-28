@@ -13,6 +13,10 @@ internal fun expandChoices(text:String,seed:Int):String {
 internal data class ImageStep(val node:StudioNode,val settings:StudioPlan?,val detailSheet:PromptSheet?=null)
 internal val referencePorts=listOf("reference","reference_2","reference_3")
 internal data class StudioPipeline(val first:StudioPlan,val load:StudioNode?,val stages:List<ImageStep>,val save:Boolean,val sampler:Int,val reference:StudioNode?=null,val continuations:List<Pair<Int,Double>> = emptyList(),val guides:List<StudioNode> = emptyList())
+// Only local image tools with a photo source can run without the MOSS pack.
+internal val StudioPipeline.needsDiffusion:Boolean
+    get()=load==null || sampler!=0 || stages.any{it.settings!=null}
+
 // Bypass is evaluated on a transient graph. Never change the stored wires,
 // descriptions, reference assignments or image settings to skip an operation.
 private fun StudioType.passPort():String? = when(this){
@@ -145,7 +149,7 @@ internal fun StudioGraph.buildPipeline():StudioPipeline {
                     val previous=source(part,"positive")
                     part=resolved[previous.id]?:previous
                 }
-                require(part.kind==StudioType.TEXT) { "Connect prompt sections after a Text Encode node." }
+                require(part.kind==StudioType.TEXT) { "Connect prompt sections after a Normal Prompt node." }
                 val phrase=(listOf(part.value("text"))+words.reversed()).filter { it.isNotEmpty() }.joinToString(", ")
                 require(phrase.length<=StudioPrompt.CHARACTERS) { "Combined prompt exceeds 65,536 characters. Shorten your prompt sections." }
                 node.copy(kind=StudioType.TEXT,ins=part.ins,params=mapOf("text" to phrase))
