@@ -64,6 +64,18 @@ All results here use the 4-step LoRA.
 
 ## StreamCore video samples
 
+### Walking and talking for 10 seconds
+
+[![Five frames of a woman in a blue jacket walking toward the camera on a city sidewalk](docs/samples/walk-720p.png)](docs/samples/walk-720p.mp4)
+
+**[Watch with sound](docs/samples/walk-720p.mp4)** · [Download the benchmark CSV](docs/samples/walk-720p.csv)
+
+A Galaxy S26 Ultra took **14 minutes 45 seconds** to generate this clip entirely on the phone. This experimental build came after the published 1.0.0-rc1 APK. FastH3 generated 243 frames at 288 × 512 in one pass using seed 42. Studio upscaled them to 720 × 1280 and kept 240 frames at 24 fps. The picture and sound each last exactly 10 seconds. Fine detail is limited by the source resolution.
+
+This was one cold-weather run. The battery started at 7.0 °C and peaked at 30.9 °C. The 885.19 seconds include encoding through preview readiness and exclude saving to Movies. Indoor performance may differ.
+
+### Red paper boat
+
 These two clips came from earlier MiniMax H3 runs on a Galaxy S26 Ultra. Select a preview to open the original MP4 with sound. Both clips use 384 × 384 pixels, 24 fps and seed 42.
 
 [![Three frames from the first clip showing a red paper boat on water](docs/samples/boat-serial.png)](docs/samples/boat-serial.mp4)
