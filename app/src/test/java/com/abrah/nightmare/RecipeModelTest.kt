@@ -379,7 +379,7 @@ class RecipeModelTest {
             assertTrue("${spec.id} offered the 14B flow",
                 com.abrah.nightmare.canvas.T2V14 !in com.abrah.nightmare.canvas.RECIPES.filter { it.runsOn(spec) }.map { it.id })
         }
-        assertTrue(com.abrah.nightmare.canvas.RECIPES.any { it.id == com.abrah.nightmare.canvas.T2V14 })
+        assertFalse(com.abrah.nightmare.canvas.RECIPES.any { it.id == com.abrah.nightmare.canvas.T2V14 })
     }
 
     /**

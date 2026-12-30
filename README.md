@@ -61,6 +61,14 @@ All results here use the 4-step LoRA.
 
 **Will it run on mine?** You need Android 12 or newer and one of the two chips above. Other chips are not supported. 12 GB of RAM is the least it has been tested with.
 
+## StreamCore direction (development branch)
+
+MOSS-Image remains the primary image engine, including text-to-image, image-to-image and inpainting.
+MiniMax H3 is the sole supported video generator in this branch (text, first-frame and reference video, with native audio).
+Older video graphs remain readable but must be updated to H3 to run. No existing model folders are deleted.
+H3 is not bundled or downloadable by this offline APK. Local-pack integration and Snapdragon testing are pending.
+The [H3 license](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) restricts some territories, including the US; separate authorization is required there.
+
 ## Install
 
 The [0.9.8 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v0.9.8) includes the app. The [MOSS model files](docs/MODELS.md) are separate.

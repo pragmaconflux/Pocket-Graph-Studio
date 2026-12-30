@@ -852,6 +852,7 @@ class Executor(
      * Null (the default, and every JVM test) screens nothing.
      */
     private val screen: ((Value) -> String?)? = null,
+    private val graphPolicy: ((Graph) -> String?)? = null,
 ) {
 
     suspend fun run(
@@ -894,6 +895,7 @@ class Executor(
         val t0 = wallNanos()
         fun sinceMs() = (wallNanos() - t0) / 1_000_000
 
+        graphPolicy?.invoke(graph)?.let { return GraphRun(emptyList(), emptyMap(), sinceMs(), it) }
         val order = when (val o = topoSort(graph)) {
             is Order.Broken -> return GraphRun(emptyList(), emptyMap(), sinceMs(), o.why)
             is Order.Ok -> o.nodes

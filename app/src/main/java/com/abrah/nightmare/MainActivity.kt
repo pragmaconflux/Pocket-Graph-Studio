@@ -221,8 +221,7 @@ class MainActivity : ComponentActivity() {
                 viewModelStoreOwner = AppViewModels,
                 factory = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(application),
             )
-            // ⭐ Ask the chip once, at first launch (the user's call, 2026-09-17).
-            androidx.compose.runtime.LaunchedEffect(Unit) { vm.probeVideoSupport() }
+            // The retired Neodragon QNN canary is unrelated to H3's DiT backend.
             // ⭐ GitHub #107: pictures shared in from another app go to the Send to dialog.
             val sharedNow = shared.value
             androidx.compose.runtime.LaunchedEffect(sharedNow) {
@@ -1029,7 +1028,7 @@ fun HarnessScreen(
                         controlnets = vm.cnRows,
                         onInstallControlNet = { askToNotify(); vm.installControlNet(it) },
                         onDeleteControlNet = vm::deleteControlNet,
-                        video = vm.videoRow.takeIf { !com.abrah.nightmare.npu.VideoGate.hidden },
+                        video = null, // Neodragon is retired; H3 is shown via the video model rows.
                         wans = vm.wanRows,
                         onUseWan = vm::askUseWan,
                         onInstallVideo = { askToNotify(); vm.installVideoModels() },

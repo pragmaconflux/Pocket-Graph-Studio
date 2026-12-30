@@ -93,7 +93,7 @@ internal fun draftFits(fresh: Graph, draft: Graph): Boolean {
     // version passed every check here and came back as that flow's draft. Each port the fresh flow wires into its
     // main node must still be wired: a flow with its picture input gone is another flow.
     if (want.inputs.keys.any { it !in got.inputs }) return false
-    if (want.type in VIDEO_MODEL_TYPES) return true
+    if (want.type in VIDEO_MODEL_TYPES) return got.type == want.type
     // ⭐ A picture flow's draft renders the model it is filed under: the same generator type and the same model.
     // ⚠ Saved #8080 (1.6.293, a screen recording): Use on FLUX.3, Text to image, and the canvas stayed on Fibo 2.0 Edit's
     // Text to image, its current model unchanged. Both flows feed Output from a `generate` node that is not a video one,
@@ -1937,7 +1937,7 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
                 // ⭐ Adult models only with Show mature content on ([ModelSpec.mature]).
                 val shown = withProgress.filter { !it.spec.mature || Prefs.matureContent }
                 modelRows = shown.filter { it.spec !in ModelCatalog.video }
-                wanRows = shown.filter { it.spec in ModelCatalog.video }
+                wanRows = shown.filter { it.spec in ModelCatalog.video && PocketVideoPolicy.allowsVideoModel(it.spec.id) }
                 ModelCatalog.installedIds = ids
                 // ⚠ …and the video models, for the same reason. ⚠⚠
                 // `probeVideoSupport` is NOT called here: it starts the QNN
@@ -2201,7 +2201,11 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun installModel(spec: ModelSpec) {
-        if (PocketPack.OFFLINE) return toast("Offline build. Use Set up for MOSS or import local files.")
+        if (PocketPack.OFFLINE) return toast(
+            if (PocketVideoPolicy.allowsVideoModel(spec.id))
+                "H3 local-pack installation is not available yet. Use only weights you are authorized to run."
+            else "Offline build. Use Set up for MOSS or import local files."
+        )
         // ⭐⭐ A model with terms the person must accept (MiniMax H3's territories) asks first, here, where every
         // download the screen starts passes: the Models tab, the queue, a flow's missing-model offer.
         if (spec.licence != null && !Prefs.licenceAccepted(getApplication(), spec.id)) {
@@ -3222,6 +3226,20 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
      * directory fails seconds later naming a path.
      */
     private fun modelsPresentOrAsk(): Boolean {
+        val graph = canvas.workflow.graph
+        PocketVideoPolicy.graphError(graph)?.let {
+            missingModel = null
+            runError = it
+            return false
+        }
+        val ctx = getApplication<Application>()
+        val absentH3 = graph.nodes.filter { it.type == PocketVideoPolicy.H3_NODE }
+            .map { com.abrah.nightmare.npu.H3Node.specFor(it) }.firstOrNull { !it.installed(ctx) }
+        if (PocketPack.OFFLINE && absentH3 != null) {
+            missingModel = null
+            runError = "${absentH3.label} weights are not installed. This offline build does not download H3; an authorized local pack is required."
+            return false
+        }
         if (firstMissingOrAsk()) return true
         // ⭐ What is missing is DOWNLOADING (a run beside a download, GitHub #68): say so, never offer it again.
         val m = missingModel
@@ -6215,7 +6233,8 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
      * ⭐ Use on a Wan model: Wan 2.2 Turbo offers Text and Image to video, Fun Control Motion transfer
      * (neither binds a global selection).
      */
-    fun askUseWan(spec: ModelSpec = ModelCatalog.WAN22) {
+    fun askUseWan(spec: ModelSpec = ModelCatalog.MINIMAX_H3) {
+        if (!PocketVideoPolicy.allowsVideoModel(spec.id)) return toast("Pocket Graph uses MiniMax H3 for video.")
         offerUse(PendingUse(
             spec = null,
             title = text(R.string.models_use_named, spec.label),
@@ -6265,15 +6284,7 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** ⭐ Use on Neodragon: Text or Image to video, the video node switched to Neodragon. */
-    fun askUseVideo() {
-        offerUse(PendingUse(
-            spec = null,
-            title = text(R.string.models_use_video),
-            offer = com.abrah.nightmare.canvas.recipesWithId(com.abrah.nightmare.canvas.T2V, com.abrah.nightmare.canvas.I2V),
-            unsavedFlow = unsavedFlow(),
-            neodragon = true,
-        ))
-    }
+    fun askUseVideo() = askUseWan(ModelCatalog.MINIMAX_H3)
 
     /**
      * ⭐ Use on the model the node already is: nothing to switch, but a blank or leftover opening prompt still becomes this
@@ -6302,7 +6313,7 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
     fun setVideoModel(nodeId: String, newType: String) {
         val g = canvas.workflow.graph
         val node = g.byId[nodeId] ?: return
-        if (newType !in com.abrah.nightmare.VIDEO_MODEL_TYPES) return
+        if (newType != PocketVideoPolicy.H3_NODE) return
         if (node.type == newType) { refillOpeningPrompt(node); return }
         val ports = nodeTypes[newType]?.inputs?.map { it.name }?.toSet().orEmpty()
         val outs = nodeTypes[newType]?.outputs?.map { it.name }?.toSet().orEmpty()
@@ -8294,8 +8305,9 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun videoPairNode(): Node? {
         val g = canvas.workflow.graph
-        val video = g.nodes.singleOrNull { it.type in SAMPLER_TYPES }?.takeIf { it.type in com.abrah.nightmare.VIDEO_MODEL_TYPES }
-            ?: return null
+        val video = g.nodes.singleOrNull { it.type in SAMPLER_TYPES }?.takeIf {
+            it.type == PocketVideoPolicy.H3_NODE && it.inputs[com.abrah.nightmare.npu.H3Node.REFERENCE] == null
+        } ?: return null
         return video.takeIf { g.nodes.all { it === video || it.type in setOf("core.prompt", "core.image", "core.output") } }
     }
 
@@ -8362,7 +8374,12 @@ class HarnessViewModel(app: Application) : AndroidViewModel(app) {
     /** @param draft false for [swapFlow], which carries the old flow's settings onto a FRESH build. */
     private fun openRecipeNow(r: com.abrah.nightmare.canvas.Recipe, draft: Boolean = true) {
         openedRecipeId = r.id
-        val key = "recipe:" + r.id + if (r.usesCheckpoint) ":" + SelectedModel.id else ""
+        // A separate draft namespace preserves the previous Wan/Neodragon drafts.
+        val key = "recipe:" + r.id + when {
+            r.id == com.abrah.nightmare.canvas.T2V || r.id == com.abrah.nightmare.canvas.I2V -> ":h3"
+            r.usesCheckpoint -> ":" + SelectedModel.id
+            else -> ""
+        }
         val fresh = r.build()
         val kept = (if (draft && keepsDraft(key, Prefs.keepFlowEdits)) loadDraft(key) else null)?.let { d ->
             // ⚠ Saved #8046: a draft of another flow kept under this key is dropped, and the flow opens fresh.

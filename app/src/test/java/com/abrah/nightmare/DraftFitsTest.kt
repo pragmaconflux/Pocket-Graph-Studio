@@ -28,6 +28,8 @@ class DraftFitsTest {
         // ⭐ Edits stay a draft: a moved node, a changed prompt, another video model on the same node.
         val edited = Graph(t2v.nodes.map { if (it.type in VIDEO_MODEL_TYPES) it.copy(type = com.abrah.nightmare.npu.H3Node.name) else it })
         assertTrue(draftFits(t2v, edited))
+        val legacy = Graph(t2v.nodes.map { if (it.type == PocketVideoPolicy.H3_NODE) it.copy(type = "wan.sample") else it })
+        assertFalse("A retired model cannot replace the H3 default draft", draftFits(t2v, legacy))
     }
 
     /** ⭐ Saved #8080: FLUX.3's Text to image draft held Fibo 2.0 Edit's canvas, same node id, neither a video. */

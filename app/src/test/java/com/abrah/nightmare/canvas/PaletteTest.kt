@@ -31,7 +31,7 @@ class PaletteTest {
      */
     @Test fun commonHoldsTheAgnosticNodes() = assertEquals(
         // ⭐ 2026-10-15: the Video node (Motion transfer's driving clip) joined them; 2026-10-21 Face edit and Animate portrait (no checkpoint).
-        listOf("core.image", "core.prompt", "core.video", "core.output", "face.animate", "face.edit"),
+        listOf("core.image", "core.prompt", "core.video", "core.output", "face.edit"),
         sections.getValue("common").map { it.single().name },
     )
 
@@ -51,13 +51,14 @@ class PaletteTest {
         // 2026-10-14: Wan 2.2 joined Neodragon as the second video sampler; 2026-10-15 Fun Control.
         // 2026-10-29: NSFW Wan 1.3B, a community fine-tune.
         // 2026-10-29: MiniMax H3, video with sound.
-        assertEquals(listOf("Image", "MiniMax H3", "Music", "Neodragon", "Wan 2.2 14B", "Wan 2.2 Fun Control", "Wan 2.2 Turbo"), generate.map { it.first().paletteName })
+        assertEquals(listOf("Image", "MiniMax H3", "Music"), generate.map { it.first().paletteName })
         // ⭐ The adult model's node only with Show mature content on (the user, 2026-10-30).
         assertEquals(
-            listOf("Image", "MiniMax H3", "Music", "Neodragon", "NSFW Wan 1.3B", "Wan 2.2 14B", "Wan 2.2 Fun Control", "Wan 2.2 Turbo"),
+            listOf("Image", "MiniMax H3", "Music"),
             paletteTabs(NODE_TYPES, mature = true).toMap().getValue("generate").map { it.first().paletteName },
         )
-        assertTrue(generate.any { card -> card.any { it.name == "nd.sample" } })
+        assertTrue(generate.any { card -> card.any { it.name == "h3.sample" } })
+        assertFalse(generate.flatten().any { it.name == "nd.sample" || it.name.startsWith("wan") })
     }
 
     @Test fun inpaintIsItsOwnTab() {
