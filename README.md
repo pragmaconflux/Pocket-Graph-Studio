@@ -61,13 +61,14 @@ All results here use the 4-step LoRA.
 
 **Will it run on mine?** You need Android 12 or newer and one of the two chips above. Other chips are not supported. 12 GB of RAM is the least it has been tested with.
 
-## StreamCore direction (development branch)
+## StreamCore in the 0.9.9 development branch
 
 MOSS-Image remains the primary image engine, including text-to-image, image-to-image and inpainting.
 MiniMax H3 is the sole supported video generator in this branch (text, first-frame and reference video, with native audio).
 Older video graphs remain readable but must be updated to H3 to run. No existing model folders are deleted.
-H3 is not bundled or downloadable by this offline APK. Local-pack integration and Snapdragon testing are pending.
-The [H3 license](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) restricts some territories, including the US; separate authorization is required there.
+Open **Menu → MiniMax H3 video** to import an authorized folder, generate a clip, review its sound and save an MP4. **Animate** starts from a saved MOSS result. **Menu → MOSS image to image** opens an editable workflow.
+See [StreamCore setup and testing](docs/STREAMCORE.md) for filenames, storage, scheduling and current limitations. These controls need a new build. The published 0.9.8 APK predates them.
+H3 weights are separate. The [H3 license](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) excludes the US, EU, UK and South Korea, including offline use. Separate authorization is required there.
 
 ## Install
 
