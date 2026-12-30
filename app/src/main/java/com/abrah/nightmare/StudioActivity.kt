@@ -75,9 +75,17 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var canResume by mutableStateOf(recovery.available())
     private var pendingResume:StudioGraph?=null
     override fun onCleared(){stopImageTest=true;stageCache.clear();chat.cancel();super.onCleared()}
-    val chat=StudioChat(app,viewModelScope){job->exclusive(job)}
-    private suspend fun exclusive(job:()->Unit){
-        check(!busy && !importing && !releasing){"Wait for the active job."}
+    val chat=StudioChat(app,viewModelScope){job->exclusive { job() }}
+    val stream by lazy {
+        StreamCore(app, viewModelScope, { ops }) { task ->
+            exclusive {
+                stageCache.clear()
+                task()
+            }
+        }
+    }
+    private suspend fun exclusive(job: suspend () -> Unit){
+        check(!busy && !importing && !releasing && !LabEdit.running && !LabShared.working.get()){"Wait for the active job."}
         releasing=true
         try{
             withContext(Dispatchers.IO){

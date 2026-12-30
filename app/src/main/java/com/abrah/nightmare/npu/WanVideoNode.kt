@@ -849,7 +849,9 @@ object WanVideoNode : NodeType {
         }
         // ⭐ The battery's heat around the whole clip, every part ([com.abrah.nightmare.BatteryHeat]): a warning when it is
         // warm, and with Settings' pause on, the render waits between steps while it is hot.
-        val clip = com.abrah.nightmare.BatteryHeat.watch(android, com.abrah.nightmare.Prefs.heatPause, ctx, { Ops.pauseVideo(it) }) {
+        val clip = com.abrah.nightmare.BatteryHeat.watch(android,
+            com.abrah.nightmare.Prefs.heatPause || com.abrah.nightmare.StreamSession.forModel(spec.id) != null,
+            ctx, { Ops.pauseVideo(it) }) {
         if ((motion == null || plan == null) && partCount > 1) runParts(
             ctx, node, spec, arch, partCount, partPrompts, keepColours, neg.text, used, w, h, clipFrames, fps, prof,
             startPng, clipLoras, vaeTile, dir, key, raw, ::unwrap,

@@ -90,6 +90,7 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                 }
                 Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     when(vm.panel){
+                        STREAM_PANEL -> StreamPanel(vm)
                         "Offline chat" -> ChatPanel(vm)
                         "Performance & recovery" -> PerformancePanel(vm)
                         "Appearance" -> {

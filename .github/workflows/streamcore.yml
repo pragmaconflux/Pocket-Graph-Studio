@@ -1,0 +1,36 @@
+name: StreamCore checks
+on:
+  push:
+    branches: [streamcore/moss-h3]
+    paths:
+      - 'app/src/**'
+      - 'app/build.gradle.kts'
+      - 'tools/StreamCoreCheck.java'
+      - '.github/workflows/streamcore.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test pack imports and scheduling without weights
+        run: |
+          mkdir -p "$RUNNER_TEMP/streamcore"
+          javac -d "$RUNNER_TEMP/streamcore" app/src/main/java/com/abrah/nightmare/Stream*.java tools/StreamCoreCheck.java
+          java -Xmx32m -cp "$RUNNER_TEMP/streamcore" com.abrah.nightmare.StreamCoreCheck
+      - name: Compile Studio and run focused tests
+        run: |
+          bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest \
+            --tests 'com.abrah.nightmare.StreamDraftTest' \
+            --tests 'com.abrah.nightmare.PocketVideoPolicyTest' \
+            --tests 'com.abrah.nightmare.npu.H3NodeTest'

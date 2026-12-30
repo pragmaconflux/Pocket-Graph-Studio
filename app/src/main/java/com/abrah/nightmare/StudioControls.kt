@@ -62,6 +62,14 @@ internal fun RowScope.StudioMenu(vm: StudioEngine, closeTab: (WorkTab) -> Unit, 
                         StudioRow("Models & LoRAs", StudioIcon.MODELS) { section = "Models" }
                     }
                     StudioSection("Generation") {
+                        StudioRow("MOSS image to image", StudioIcon.PICTURE) {
+                            close()
+                            vm.openTab(StudioDefault.imageEdit(), "MOSS image to image", null)
+                        }
+                        StudioRow(STREAM_PANEL, StudioIcon.GRAPH, if (vm.stream.active) "Running" else "With sound") {
+                            close()
+                            vm.panel = STREAM_PANEL
+                        }
                         StudioRow("Queue", StudioIcon.QUEUE, if (vm.waiting > 0) "${vm.waiting} waiting" else "") {
                             close(); vm.panel = "Queue"
                         }

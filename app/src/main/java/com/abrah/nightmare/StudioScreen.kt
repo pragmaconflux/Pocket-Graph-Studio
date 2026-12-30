@@ -44,9 +44,9 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
     var closing by remember { mutableStateOf<WorkTab?>(null) }
     var renaming by remember { mutableStateOf(false) }
     val view = LocalView.current
-    DisposableEffect(vm.busy,vm.importing,view) {
+    DisposableEffect(vm.busy,vm.importing,vm.stream.active,view) {
         val original = view.keepScreenOn
-        if (vm.busy || vm.importing) view.keepScreenOn = true
+        if (vm.busy || vm.importing || vm.stream.active) view.keepScreenOn = true
         onDispose { view.keepScreenOn = original }
     }
     val pick = rememberLauncherForActivityResult(OpenDocument()) { if (it != null) vm.read(it) }
@@ -187,6 +187,9 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                     }
                 }
                 HorizontalDivider(color = StudioChrome.divider)
+                if (vm.stream.active) TextButton(onClick = { vm.panel = STREAM_PANEL }) {
+                    Text("H3 · " + vm.stream.status, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 if (busy) RenderProgress(vm,Modifier.padding(horizontal=8.dp,vertical=4.dp))
                 QueueBar(vm, wide, canRun, zoom, add = { library = true }, fit = { canvas?.fit() },
                     queue = { queuePrompt() })
@@ -208,6 +211,11 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                                 if(image!=null)Text(image.title,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 Text(if(vm.lastSaved)"Pictures/PocketGraphStudio" else "Preview only",fontSize=13.sp,color=Color(0xffc4ccd8))
                             }
+                            if (image != null && !vm.stream.active) TextButton(onClick = {
+                                vm.stream.draft = vm.stream.draft.copy(input = ClipInput.FIRST, picture = image.uri)
+                                showImage = false
+                                vm.panel = STREAM_PANEL
+                            }) { Text("Animate") }
                             if(image!=null)TextButton(onClick={renaming=true}) { Text("Rename") }
                         }
                     }
@@ -487,7 +495,14 @@ private fun StudioEditor(node: StudioNode, vm: StudioEngine, close: () -> Unit) 
                         StudioType.UPSCALE,StudioType.REFINE->Hint("KeepOriginal saves the original and the processed PNG. Turn it off to save just the final image. Neural runs an offline 3× model in tiles and fits the requested scale. A model loader overrides Filter. Photo 2x and Anime 2x run at native 2×. Auto times each processor. Studio checks the first accelerated tile against CPU and uses CPU if the check fails. The Performance processor override takes priority.")
                         StudioType.REGION->Hint("Describe one subject per region. Custom coordinates are percentages of the canvas.")
                         StudioType.BACKDROP->Hint("Connect Load Image to background or enter a solid hex color. The photo is center-cropped to fill.")
-                        StudioType.ENCODE->Hint("Denoise changes how much is regenerated. Preserve blends the source back in after rendering.")
+                        StudioType.ENCODE -> {
+                            Hint("Denoise changes how much is regenerated. Preserve blends the source back in after rendering.")
+                            Tools {
+                                Tool("Light edit") { values = values + mapOf("denoise" to "0.25", "preserve" to "0.20") }
+                                Tool("Balanced") { values = values + mapOf("denoise" to "0.45", "preserve" to "0") }
+                                Tool("Restyle") { values = values + mapOf("denoise" to "0.75", "preserve" to "0") }
+                            }
+                        }
                         StudioType.SAVE -> Hint("Saves a PNG in Pictures/PocketGraphStudio. The title starts the file name, followed by the date and time. Rename a finished image from Result.")
                         else -> Unit
                     }
