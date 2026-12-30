@@ -2,6 +2,8 @@
 
 How to measure Pocket Graph Studio on a phone, and where the measurements go. Needs 0.8.11 or newer.
 
+See the [S26 Ultra video results](STREAMCORE.md#galaxy-s26-ultra-results) for H3 render timings, recovery tests and 10-second export checks in the 1.0.0-rc1 development cycle.
+
 ## What the app records
 
 Every run adds one row to a results table, including runs that fail or are stopped. The newest 300 are kept.

@@ -1,6 +1,6 @@
 # Model files
 
-These are the files Pocket Graph Studio is used with. The 0.9.8 prerelease contains only the APK. Obtain model weights separately. Some files may be renamed or split.
+These are the files Pocket Graph Studio is used with. The [1.0.0-rc1 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v1.0.0-rc1) includes the app. See [StreamCore](STREAMCORE.md) for MiniMax H3 video files and permissions. Obtain model weights separately. Some files may be renamed or split.
 
 GitHub accepts files up to 2 GiB, so `dit.gguf`, `llm.gguf` and the Huihui encoder are in parts.
 
