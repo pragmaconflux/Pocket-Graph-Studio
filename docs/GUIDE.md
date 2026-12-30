@@ -1,6 +1,12 @@
 # User guide
 
-For the Pocket Graph Studio development build. See the [README](../README.md) for installing.
+For Pocket Graph Studio 1.0.0-rc1. See the [installation instructions](../README.md#install).
+
+## Make a video
+
+Open **Menu → MiniMax H3 video** and follow the [model setup guide](STREAMCORE.md). Choose a resolution or type a width and height. Enter the total length in seconds. Try **960 × 544** and **10**. Studio joins the parts automatically. More parts extend the video and can introduce visible changes between sections.
+
+Use **Hide** to return to the canvas while Studio works. Open the panel again to review the result. **Save to Movies** writes the clip to **Movies/PocketGraphStudio**. Save it before restarting Studio.
 
 ## Moving around
 

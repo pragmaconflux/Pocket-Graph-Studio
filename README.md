@@ -6,12 +6,12 @@
 
 You build a workflow by connecting nodes: models, prompts, a sampler, detail and upscale steps, then save. The phone's own Snapdragon NPU runs the [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) model. The app has no network permission, so prompts and pictures stay on the phone. There is no account, server or subscription.
 
-- **[Watch the H3 samples and see Galaxy S26 Ultra timings](#streamcore-video-samples)** · 1.0.0-rc1 development build
-- **[Download the 0.9.8 debug APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v0.9.8/Pocket-Graph-Studio-0.9.8.apk)**
+- **[Watch the H3 samples and see Galaxy S26 Ultra timings](#streamcore-video-samples)** · 1.0.0-rc1 prerelease
+- **[Download the 1.0.0-rc1 Android APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v1.0.0-rc1/Pocket-Graph-Studio-1.0.0-rc1-video-controls-debug.apk)**
 - **[Test results and pictures](docs/TESTING.md#results)**: speed, heat and memory on a real phone
 - **[User guide](docs/GUIDE.md)**: how to use the app
 - **[Model files](docs/MODELS.md)**: what each file is and where it came from
-- **[What's new](#098-prerelease)** in 0.9.8
+- **[What's new in 1.0.0-rc1](#streamcore-in-100-rc1)**
 
 ## Sample pictures
 
@@ -89,14 +89,18 @@ MOSS-Image remains the primary image engine, including text-to-image, image-to-i
 MiniMax H3 is the sole supported video generator in this branch (text, first-frame and reference video, with native audio).
 Older video graphs remain readable but must be updated to H3 to run. No existing model folders are deleted.
 Open **Menu → MiniMax H3 video** to import an authorized folder, generate a clip, review its sound and save an MP4. **Animate** starts from a saved MOSS result. **Menu → MOSS image to image** opens an editable workflow.
-See [StreamCore setup and testing](docs/STREAMCORE.md) for filenames, storage, scheduling and current limitations. These controls need a new build. The published 0.9.8 APK predates them.
+See [StreamCore setup and testing](docs/STREAMCORE.md) for filenames, storage, scheduling and current limitations. The prerelease APK includes these controls.
 H3 weights are separate. The [H3 license](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) excludes the US, EU, UK and South Korea, including offline use. Separate authorization is required there.
 
 ## Install
 
-The [0.9.8 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v0.9.8) includes the app. The [MOSS model files](docs/MODELS.md) are separate.
+The [1.0.0-rc1 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v1.0.0-rc1) includes a debug-signed ARM64 APK. See the [tagged source](https://github.com/pragmaconflux/Pocket-Graph-Studio/tree/v1.0.0-rc1) for the matching build. Download [MOSS](docs/MODELS.md) or [MiniMax H3](docs/STREAMCORE.md) weights separately.
 
-1. Download `Pocket-Graph-Studio-0.9.8.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
+APK SHA-256 `7ad880a5436217b64f173481480a8ec9cfb0a97b5a64b18b72469435e3d0c17b`
+
+Save any open previews before updating. Installing an update restarts Studio. For video, open **Menu → MiniMax H3 video** after installation and follow the [video guide](docs/STREAMCORE.md). Steps 2–6 below set up MOSS for images.
+
+1. Download `Pocket-Graph-Studio-1.0.0-rc1-video-controls-debug.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
 2. On a PC, download the MOSS files into one folder. If you have a split pack, put [`join-models.ps1`](tools/join-models.ps1) in that folder and run:
 
    ```powershell
