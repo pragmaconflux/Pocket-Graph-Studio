@@ -71,22 +71,38 @@ object WanParts {
 
     /** ⚠ Pure: [Stats] of packed RGB, every [stride]-th pixel (a frame's statistics need far fewer than all). */
     fun stats(rgb: ByteArray, stride: Int = 4): Stats {
-        val sum = DoubleArray(3)
-        val sq = DoubleArray(3)
-        var n = 0
+        require(stride > 0 && rgb.size >= 3)
+        // Even a maximum-sized byte array fits safely in Long for each sum of squares.
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        var rr = 0L
+        var gg = 0L
+        var bb = 0L
+        val step = 3 * minOf(stride, rgb.size / 3)
         var i = 0
-        val step = 3 * stride
-        while (i + 2 < rgb.size) {
-            for (c in 0 until 3) {
-                val v = (rgb[i + c].toInt() and 0xFF).toDouble()
-                sum[c] += v; sq[c] += v * v
-            }
+        var n = 0
+        while (true) {
+            val red = rgb[i].toInt() and 255
+            val green = rgb[i + 1].toInt() and 255
+            val blue = rgb[i + 2].toInt() and 255
+            r += red
+            g += green
+            b += blue
+            rr += red * red
+            gg += green * green
+            bb += blue * blue
             n++
+            if (i > rgb.size - 3 - step) break
             i += step
         }
-        val mean = FloatArray(3) { (sum[it] / n).toFloat() }
-        val sd = FloatArray(3) { kotlin.math.sqrt(maxOf(0.0, sq[it] / n - (sum[it] / n) * (sum[it] / n))).toFloat() }
-        return Stats(mean, sd)
+        val count = n.toDouble()
+        fun sd(sum: Long, square: Long): Float {
+            val mean = sum / count
+            return kotlin.math.sqrt(maxOf(0.0, square / count - mean * mean)).toFloat()
+        }
+        return Stats(floatArrayOf((r / count).toFloat(), (g / count).toFloat(), (b / count).toFloat()),
+            floatArrayOf(sd(r, rr), sd(g, gg), sd(b, bb)))
     }
 
     /** ⚠ The most a frame's spread is scaled, either way: a frame meant to look different is nudged, never repainted. */
@@ -107,13 +123,23 @@ object WanParts {
             val room = MAX_SHIFT * maxOf(anchor.mean[c], 8f)
             cur.mean[c] + (anchor.mean[c] - cur.mean[c]).coerceIn(-room, room)
         }
+        // Every byte of a channel uses the same transform for the entire frame.
+        val table = ByteArray(3 * 256)
+        var changed = false
+        for (c in 0 until 3) {
+            for (v in 0..255) {
+                val o = (v - cur.mean[c]) * gain[c] + target[c]
+                val mapped = Math.round(o).coerceIn(0, 255)
+                if (mapped != v) changed = true
+                table[c * 256 + v] = mapped.toByte()
+            }
+        }
+        if (!changed) return
         var i = 0
         while (i + 2 < rgb.size) {
-            for (c in 0 until 3) {
-                val v = (rgb[i + c].toInt() and 0xFF)
-                val o = (v - cur.mean[c]) * gain[c] + target[c]
-                rgb[i + c] = Math.round(o).coerceIn(0, 255).toByte()
-            }
+            rgb[i] = table[rgb[i].toInt() and 255]
+            rgb[i+1] = table[256 + (rgb[i+1].toInt() and 255)]
+            rgb[i+2] = table[512 + (rgb[i+2].toInt() and 255)]
             i += 3
         }
     }
@@ -124,6 +150,15 @@ object WanParts {
      */
     class Lock(private val anchor: Stats) {
         private var seen: Stats? = null
+
+        companion object {
+            // Matching the initial frame to itself is an identity. Seed the next
+            // frame's smoothing from the same samples without another RGB pass.
+            fun fromFirstFrame(frame: ByteArray): Lock {
+                val first = stats(frame)
+                return Lock(first).also { it.seen = first }
+            }
+        }
 
         /**
          * ⚠⚠ At every join: the new part's first frame is corrected by its OWN statistics. Smoothed across the join, a

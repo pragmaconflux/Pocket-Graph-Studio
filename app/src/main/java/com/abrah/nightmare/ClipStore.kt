@@ -61,8 +61,8 @@ object ClipStore {
         if (frames.isEmpty()) return
         val w = WIDTH
         val h = (frames[0].height.toLong() * w / frames[0].width).toInt().coerceAtLeast(1)
-        keep(id, frames.filterIndexed { i, _ -> i % EVERY == 0 }.map {
-            Bitmap.createScaledBitmap(it, w, h, true).asImageBitmap()
+        keep(id, loopIndices(frames.size).map { index ->
+            Bitmap.createScaledBitmap(frames[index], w, h, true).asImageBitmap()
         })
     }
 
@@ -72,10 +72,13 @@ object ClipStore {
     }
 
     /** ⭐ One loop frame from a full-size [frame], for [putThinned]. */
-    fun thumb(frame: Bitmap): Bitmap =
-        Bitmap.createScaledBitmap(
+    fun thumb(frame: Bitmap): Bitmap {
+        // Scaling to identical dimensions can return the reusable encoder bitmap.
+        if (frame.width == WIDTH) return frame.copy(Bitmap.Config.ARGB_8888, false)
+        return Bitmap.createScaledBitmap(
             frame, WIDTH, (frame.height.toLong() * WIDTH / frame.width).toInt().coerceAtLeast(1), true,
         )
+    }
 
     /**
      * ⭐ A FILM's loop ([com.abrah.nightmare.npu.FilmJoin], GitHub #29): the film so far's loop, then
@@ -93,6 +96,14 @@ object ClipStore {
 
     /** ⚠ A 5 s clip's loop at [EVERY]: the most frames one film keeps. */
     const val MAX_FILM = 61
+
+    // Select before scaling. Long loops use the film budget while retaining both ends.
+    internal fun loopIndices(count: Int, enabled: Boolean = true): IntArray {
+        if (!enabled || count <= 0) return IntArray(0)
+        val last = (count - 1) / EVERY
+        if (last < MAX_FILM) return IntArray(last + 1) { it * EVERY }
+        return IntArray(MAX_FILM) { (it.toLong() * last / (MAX_FILM - 1)).toInt() * EVERY }
+    }
 
     private fun keep(id: String, thumbs: List<ImageBitmap>) {
         synchronized(entries) {

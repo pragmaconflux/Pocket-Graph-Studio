@@ -109,9 +109,9 @@ object WanFun {
      * to start over (no marker, unreadable, or nothing left to do: a finished clip is not resumed into).
      */
     fun resumeFrom(marker: String?, parts: Int): Pair<Int, Int>? {
-        val v = marker?.trim()?.split(" ")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 } ?: return null
-        val done = v[0]
-        val made = v[1]
+        val v = marker?.trim()?.split(" ")?.takeIf { it.size == 2 } ?: return null
+        val done = v[0].toIntOrNull() ?: return null
+        val made = v[1].toIntOrNull() ?: return null
         return if (done in 1 until parts && made > 0) done to made else null
     }
 

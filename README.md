@@ -2,10 +2,11 @@
 
 # Pocket Graph Studio
 
-**A ComfyUI-style node editor that makes images on your phone, with no internet connection.**
+**A ComfyUI-style node editor for offline image and video generation on Android.**
 
 You build a workflow by connecting nodes: models, prompts, a sampler, detail and upscale steps, then save. The phone's own Snapdragon NPU runs the [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) model. The app has no network permission, so prompts and pictures stay on the phone. There is no account, server or subscription.
 
+- **[Watch the H3 samples and see Galaxy S26 Ultra timings](#streamcore-video-samples)** · 1.0.0-rc1 development build
 - **[Download the 0.9.8 debug APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v0.9.8/Pocket-Graph-Studio-0.9.8.apk)**
 - **[Test results and pictures](docs/TESTING.md#results)**: speed, heat and memory on a real phone
 - **[User guide](docs/GUIDE.md)**: how to use the app
@@ -61,7 +62,28 @@ All results here use the 4-step LoRA.
 
 **Will it run on mine?** You need Android 12 or newer and one of the two chips above. Other chips are not supported. 12 GB of RAM is the least it has been tested with.
 
-## StreamCore in the 0.9.9 development branch
+## StreamCore video samples
+
+These two clips came from earlier MiniMax H3 runs on a Galaxy S26 Ultra. Select a preview to open the original MP4 with sound. Both clips use 384 × 384 pixels, 24 fps and seed 42.
+
+[![Three frames from the first clip showing a red paper boat on water](docs/samples/boat-serial.png)](docs/samples/boat-serial.mp4)
+
+**[Watch the single part](docs/samples/boat-serial.mp4)** · 22 frames · 0.92 seconds of video · 109.96 seconds to render.
+
+[![Three frames from the recovered clip showing the boat moving to the right](docs/samples/boat-parts.png)](docs/samples/boat-parts.mp4)
+
+**[Watch the resumed clip](docs/samples/boat-parts.mp4)** · 43 frames · 1.79 seconds of video · 131.04 seconds for the resumed run. Studio kept the first 22 frames and joined the next part at the shared frame.
+
+> A red paper boat drifts across a shallow pool. The camera stays still.
+>
+> Gentle splashes and soft wind.
+
+[See the measurements and limitations](docs/STREAMCORE.md#galaxy-s26-ultra-results) · [Download eight render timing records](docs/samples/stream-timings.csv) · [Download 10-second export checks](docs/samples/duration-tests.csv)
+
+## StreamCore in 1.0.0-rc1
+
+Choose a resolution preset or enter width and height, then type the total length in seconds. Studio chooses the fewest supported parts, joins them and trims the end. **Adjust parts** provides manual control. **Show details** reveals performance measurements during generation. Interrupted jobs can resume from saved parts.
+
 
 MOSS-Image remains the primary image engine, including text-to-image, image-to-image and inpainting.
 MiniMax H3 is the sole supported video generator in this branch (text, first-frame and reference video, with native audio).

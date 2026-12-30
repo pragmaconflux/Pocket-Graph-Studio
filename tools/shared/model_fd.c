@@ -15,7 +15,9 @@ int pg_verified_model_fd(const char *path) {
     if (!dir || !*dir || !path) return -1;
     size_t n = strlen(dir);
     if (strncmp(path,dir,n) || path[n]!='/') return -1;
-    static const char *names[] = {"dit.gguf","llm.gguf","vae.safetensors","tokenizer.json","moss_sft_4step_rank_64_lora.safetensors"};
+    static const char *moss[] = {"dit.gguf","llm.gguf","vae.safetensors","tokenizer.json","moss_sft_4step_rank_64_lora.safetensors"};
+    static const char *h3[]={"dit.gguf","llm.gguf","vae.gguf","audio_vae.safetensors","clipproj.safetensors"};
+    const char **names=getenv("PG_H3_SHARED") ? h3 : moss;
     for (int i=0; i<5; ++i) {
         if (strcmp(path+n+1,names[i])) continue;
         char key[]="PG_MOSS_FD_0";

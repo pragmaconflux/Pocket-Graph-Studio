@@ -39,6 +39,7 @@ android {
 
     defaultConfig {
         applicationId = "app.pocketgraph.studio"
+        testInstrumentationRunner = "com.abrah.nightmare.StreamDeviceCheck"
         // 31 to match DreamUI. The backend and QNN runtime set the real floor;
         // there is no reason to support anything the NPU path cannot run on.
         minSdk = 31
@@ -56,8 +57,8 @@ android {
         // stop. The middle segment moves only when a release is called a
         // release. âš  versionCode stays a plain incrementing integer; Android
         // requires that.
-        versionCode = 801
-        versionName = "0.9.9"
+        versionCode = 802
+        versionName = "1.0.0-rc1"
         // ⭐ Which build the logs name ([com.abrah.nightmare.ErrorReport.storeName]). ⚠ The Play flavour sets its own over this one.
         buildConfigField("boolean", "PLAY", "false")
         ndk { abiFilters += "arm64-v8a" }

@@ -1309,7 +1309,7 @@ object BackendProcess {
                         val belowV79 = hc.let { it.known && it.arch < ModelCatalog.DIT_MIN_ARCH }
                         memPlan?.budget?.let { put("DIT_MAX_VRAM", it); launchedDitBudget = it }
                         StreamSession.forModel(modelId)?.let { session ->
-                            put("NM_SEG_PRELOAD", session.preload(memPlan?.budget))
+                            putAll(session.launchEnvironment(memPlan?.budget))
                         }
                         // ⭐⭐ The v75 skel's fused upsample+conv (`CONV_2D_UPSCALE`, the VAE decoder's
                         // up blocks) computes garbage: 1.6.131's 8 Gen 3 renders came back solid red /

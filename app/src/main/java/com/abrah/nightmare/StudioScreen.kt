@@ -188,7 +188,7 @@ internal fun StudioScreen(setup: PocketSetup, vm: StudioEngine, activity: Studio
                 }
                 HorizontalDivider(color = StudioChrome.divider)
                 if (vm.stream.active) TextButton(onClick = { vm.panel = STREAM_PANEL }) {
-                    Text("H3 · " + vm.stream.status, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Video · " + vm.stream.simpleStatus, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (busy) RenderProgress(vm,Modifier.padding(horizontal=8.dp,vertical=4.dp))
                 QueueBar(vm, wide, canRun, zoom, add = { library = true }, fit = { canvas?.fit() },

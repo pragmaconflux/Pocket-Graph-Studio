@@ -2,6 +2,7 @@ package com.abrah.nightmare.npu
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.abrah.nightmare.StreamProgress
 import com.abrah.nightmare.ContextKey
 import com.abrah.nightmare.ModelCatalog
 import com.abrah.nightmare.Node
@@ -118,6 +119,11 @@ object WanVideoNode : NodeType {
 
     /** ⭐ The clip takes the wired picture's shape (Text to video (14B), `WanA14Node`): a hidden knob the flow sets. */
     const val FOLLOW_PICTURE = "follow_picture"
+    internal const val STREAM_CROP = "stream_center_crop"
+
+    internal fun framingKey(params: Map<String, String>, centered: Boolean) =
+        if (centered) "frame=center-v1"
+        else "frame=" + listOf("x", "y", "w", "h").joinToString(",") { k -> params[k].orEmpty() }
 
     /**
      * ⭐ One backend process serves every size and length: like every DiT model, the size is a
@@ -694,6 +700,7 @@ object WanVideoNode : NodeType {
         }
 
         val source = inputs["image"] as? Value.Image
+        val centerCrop = node.type == H3Node.name && node.params[STREAM_CROP] == "true"
         val motion = driving
         val cancelled = VideoWriter.cancelledWith(coroutineContext[kotlinx.coroutines.Job])
         // ⭐⭐ Motion transfer reads its driving window FIRST ([MotionTrack]): the crop follows the person, and the
@@ -709,7 +716,7 @@ object WanVideoNode : NodeType {
             // few edge pixels, cut equally from both sides ([centredFrame]). [CropNode.render] scales x and y apart.
             val (fx, fy, fw, fh) = when {
                 aligned != null -> aligned.toList()
-                follow -> centredFrame(src.width, src.height, w, h)
+                follow || centerCrop -> centredFrame(src.width, src.height, w, h)
                 else -> listOf(f("x", 0f), f("y", 0f), f("w", 1f), f("h", 1f))
             }
             val framed = com.abrah.nightmare.CropNode.render(
@@ -788,7 +795,7 @@ object WanVideoNode : NodeType {
                 // ⚠⚠ The FRAMING too: `source.address()` is the unframed photo, so dragging the crop at
                 // the same seed wrote the old clip's name (GitHub #27 again), and a chain served the old
                 // film ([FilmJoin], keyed on this file's name).
-                source?.let { "frame=" + listOf("x", "y", "w", "h").joinToString(",") { k -> p[k].orEmpty() } },
+                source?.let { framingKey(p, centerCrop) },
                 motion?.let { m -> "motion=${m.uri}/${m.mode.id}/${m.startMs}/${m.rect?.joinToString(",").orEmpty()}" },
                 // ⚠ The long-video knobs change the frames (rate, crop, start picture) or the file (sound).
                 motion?.let { m -> "motion2=${m.fps}/${m.follow}/${m.align}/${m.keepAudio}" },
@@ -977,7 +984,8 @@ object WanVideoNode : NodeType {
                         }
                         all.fd.sync()
                         marker.writeText("${pi + 1} $total")
-                        showSoFar(ctx, all, raw, w, h, total, fps, key, pi, parts.size)
+                        if (StreamCheckpoint.needsPreview(false, pi, parts.size, total))
+                            showSoFar(ctx, all, raw, w, h, total, fps, key, pi, parts.size)
                         ranPart = true
                     } finally {
                         controlFile.delete()
@@ -993,20 +1001,24 @@ object WanVideoNode : NodeType {
         }
         ctx.say("${clip.frames} frames in ${"%.1f".format(clip.serverMs / 1000.0)} s. Encoding")
         // ⚠ Opened only now: ~25 MB on the NPU, beside a backend that has finished its clip.
+        val stream = com.abrah.nightmare.StreamSession.forModel(spec.id)
+        val preserveParts = stream != null && partCount > 1 && motion == null && prof.sound
         val session = try {
             if (smooth && clip.frames > 1) FrameInterp.Session(android, w, h).also {
                 ctx.say("  smooth motion: ${clip.frames - 1} new frames (IFRNet ${it.size})")
             } else null
         } catch (e: Exception) {
-            raw.delete()
+            if (!preserveParts) raw.delete()
             clip.audioPath?.let { File(it).delete() }
             throw IllegalStateException("node \"${node.id}\": ${e.message ?: e.javaClass.simpleName}")
         }
         val outFps = if (session != null) fps * 2 else fps
         try {
+            stream?.beforeEncode(clip.serverMs)
             // ⭐ The encoder's lines go to the run log too: GitHub #26 sat at "Encoding" with nothing
             // saying how far it got.
-            val (poster, last) = encodeClip(raw, out, VideoWriter.cancelledWith(coroutineContext[kotlinx.coroutines.Job]), smooth = session) {
+            val (poster, last) = encodeClip(raw, out, VideoWriter.cancelledWith(coroutineContext[kotlinx.coroutines.Job]), smooth = session,
+                canvasLoop = stream == null, progress = stream?.encodeProgress, digest = stream?.videoDigest) {
                 com.abrah.nightmare.RunFacts.videoSink(TAG, ctx.say)(it)
             }
             // ⭐ Keep audio: the driving video's sound over exactly the span the clip shows ([AudioMux]).
@@ -1015,12 +1027,22 @@ object WanVideoNode : NodeType {
             }
             // ⭐ MiniMax H3's own soundtrack (backend 050's `<out>.pcm`), encoded to AAC beside the frames ([AudioMux.muxPcm]).
             // ⚠ Smooth motion doubles the frames at double the rate: the same length, so the sound stays in sync.
-            clip.audioPath?.let { File(it) }?.let { pcm ->
-                AudioMux.muxPcm(out, pcm) {
+            if (preserveParts) {
+                val sessionTracks = checkNotNull(stream)
+                val saved = checkNotNull(sessionTracks.savedTracks) { "Saved audio is unavailable." }
+                sessionTracks.encodeProgress(StreamProgress.Display("Adding saved audio…"))
+                check(AudioMux.muxParts(out, saved.audio, saved.format,
+                    VideoWriter.cancelledWith(coroutineContext[kotlinx.coroutines.Job]), sessionTracks.audioDigest) {
+                    com.abrah.nightmare.RunFacts.videoSink(TAG, ctx.say)(it)
+                }) { "Audio encoding failed. Retry with the saved parts." }
+            } else clip.audioPath?.let { File(it) }?.let { pcm ->
+                stream?.encodeProgress?.invoke(StreamProgress.Display("Adding audio…"))
+                AudioMux.muxPcm(out, pcm, VideoWriter.cancelledWith(coroutineContext[kotlinx.coroutines.Job]), stream?.audioDigest) {
                     com.abrah.nightmare.RunFacts.videoSink(TAG, ctx.say)(it)
                 }
                 pcm.delete()
             }
+            stream?.encoded()
             val posterId = ctx.images.put(poster, id = VideoWriter.posterIdFor(out))
             // ⭐⭐ A CHAIN (GitHub #29, the user's call 2026-10-15): started from a video node's last
             // frame, this clip CONTINUES that node's film, so `video` is the film so far and the last
@@ -1054,7 +1076,7 @@ object WanVideoNode : NodeType {
             )
         } finally {
             session?.close()
-            raw.delete()
+            if (!preserveParts) raw.delete()
             clip.audioPath?.let { File(it).delete() }
         }
     }
@@ -1073,35 +1095,54 @@ object WanVideoNode : NodeType {
     ): Ops.Clip {
         val bytes = w * h * 3
         val marker = File(dir, "wan_$key.parts")
-        val resume = WanFun.resumeFrom(marker.takeIf { raw.isFile }?.let { runCatching { it.readText() }.getOrNull() }, n)
         // ⭐ MiniMax H3's parts each have a soundtrack: joined beside the frames ([AudioMux.appendPart]).
         val audioRaw = File(dir, "wan_$key.audio")
         val audioFmt = File(dir, "wan_$key.audio.fmt")
-        if (resume == null) { audioRaw.delete(); audioFmt.delete() }
+        val checkpoint = StreamCheckpoint(raw, marker, audioRaw, audioFmt)
+        val stream = com.abrah.nightmare.StreamSession.forModel(spec.id)?.takeIf { prof.sound }
+        fun scratchPart(index: Int) = File(dir, "wan_" + key + "_p" + index + ".nmv")
+        val temporary = (0 until n).flatMap { index ->
+            val part = scratchPart(index)
+            listOf(part, File(part.path + ".pcm"))
+        }
+        checkpoint.checkLocations(*temporary.toTypedArray())
+        val resume = checkpoint.resume(n, frames, w, h, fps, prof.sound)
+        stream?.checkSpace(resume?.first ?: 0)
+        stream?.startingParts(resume?.first ?: 0)
+        val fresh = stream != null && resume == null && checkpoint.fresh()
+        if (resume == null) {
+            if (marker.exists()) {
+                ctx.say("  Incomplete checkpoint. Restarting from the first part.")
+                check(marker.delete()) { "Cannot reset the incomplete video checkpoint." }
+            }
+            audioRaw.delete()
+            audioFmt.delete()
+        }
         var total = 0
         var ms = 0L
         var start = startPng
         var lock: WanParts.Lock? = null
         val buf = ByteArray(bytes)
-        RandomAccessFile(raw, "rw").use { all ->
+        checkpoint.writeVideo(fresh) { all ->
             if (resume == null) {
                 all.setLength(0)
                 all.write(ByteArray(HEADER_BYTES))
             } else {
                 total = resume.second
+                all.setLength(HEADER_BYTES + total.toLong() * bytes)
                 ctx.say("  resuming: parts 1 to ${resume.first} were made by an earlier run")
-                // ⚠ The anchor is frame 0, and the smoothing restarts from the last frame the clip has.
-                if (keepColours) {
+                // Each join resets smoothing. Only the first frame supplies the anchor.
+                if (keepColours && resume.first < n) {
                     all.seek(HEADER_BYTES.toLong()); all.readFully(buf)
                     lock = WanParts.Lock(WanParts.stats(buf))
-                    all.seek(HEADER_BYTES + (total - 1).toLong() * bytes); all.readFully(buf)
-                    lock.apply(buf.copyOf())
                 }
             }
             for (pi in 0 until n) {
                 if (resume != null && pi < resume.first) continue
                 kotlin.coroutines.coroutineContext.ensureActive()
                 if (pi > 0) {
+                    stream?.beforePart(pi + 1)
+                    stream?.checkSpace(pi)
                     all.seek(HEADER_BYTES + (total - 1).toLong() * bytes)
                     all.readFully(buf)
                     start = pngOfRgb(buf, w, h)
@@ -1116,7 +1157,7 @@ object WanVideoNode : NodeType {
                     }
                 }
                 ctx.say("  part ${pi + 1} of $n" + if (pi > 0 && prompts[pi] != prompts[pi - 1]) ": ${prompts[pi].take(60)}" else "")
-                val partRaw = File(dir, "wan_${key}_p$pi.nmv")
+                val partRaw = scratchPart(pi)
                 try {
                     val c = unwrap(
                         ctx.host.video(
@@ -1130,39 +1171,61 @@ object WanVideoNode : NodeType {
                     )
                     ms += c.serverMs
                     check(c.width == w && c.height == h) { "part ${pi + 1} came back ${c.width}x${c.height}, not ${w}x$h" }
+                    if (stream != null) {
+                        check(c.frames == frames && c.fps == fps && c.audioPath != null) {
+                            "Incomplete video or audio for part " + (pi + 1) + ". Retry with the same settings."
+                        }
+                    }
                     // ⭐ No smoothing across the join ([WanParts.Lock.restart]).
                     if (pi > 0) lock?.restart()
                     RandomAccessFile(partRaw, "r").use { f ->
-                        // ⚠ A later part's frame 0 IS its start picture, the clip's last frame: dropped, not shown twice.
-                        for (k in (if (pi == 0) 0 else 1) until c.frames) {
-                            f.seek(HEADER_BYTES + k.toLong() * bytes)
-                            f.readFully(buf)
+                        if (stream != null) StreamCheckpoint.validatePart(f, nmvHeader(w, h, frames, fps),
+                            frames.toLong() * bytes)
+                        total = StreamCheckpoint.appendFrames(f, all, buf, total, c.frames) { frame ->
                             if (keepColours) {
-                                val l = lock ?: WanParts.Lock(WanParts.stats(buf)).also { lock = it }
-                                l.apply(buf)
+                                val current = lock
+                                if (current == null) lock = WanParts.Lock.fromFirstFrame(frame)
+                                else current.apply(frame)
                             }
-                            all.seek(HEADER_BYTES + total.toLong() * bytes)
-                            all.write(buf)
-                            total++
                         }
                     }
-                    all.fd.sync()
+                    if (stream != null) StreamCheckpoint.syncVideo(all, nmvHeader(w, h, total, fps))
+                    else all.fd.sync()
+                    check(!prof.sound || c.audioPath != null) { "No audio returned for part " + (pi + 1) }
                     c.audioPath?.let { File(it) }?.let { pcm ->
-                        AudioMux.appendPart(pcm, audioRaw, audioFmt, dropFrames = if (pi == 0) 0 else 1, fps = fps)
+                        val dropped = if (pi == 0) 0 else 1
+                        AudioMux.appendPart(pcm, audioRaw, audioFmt, dropped, fps,
+                            startFrame = total - c.frames + dropped, endFrame = total)
                         pcm.delete()
                     }
-                    marker.writeText("${pi + 1} $total")
-                    showSoFar(ctx, all, raw, w, h, total, fps, key, pi, n)
+                    StreamCheckpoint.publish(marker, "${pi + 1} $total")
+                    stream?.checkpoint(key, false, complete = pi + 1 == n)
+                    stream?.completedParts(pi + 1)
+                    if (StreamCheckpoint.needsPreview(stream != null, pi, n, total))
+                        showSoFar(ctx, all, raw, w, h, total, fps, key, pi, n)
                 } finally {
                     partRaw.delete()
                     File(partRaw.path + ".pcm").delete()
                 }
             }
-            all.seek(0)
-            all.write(nmvHeader(w, h, total, fps))
+            if (stream == null || resume?.first == n) {
+                all.seek(0)
+                all.write(nmvHeader(w, h, total, fps))
+                if (stream != null) {
+                    all.fd.sync()
+                    stream.checkpoint(key, false, complete = true)
+                }
+            }
         }
-        marker.delete()
-        val sound = AudioMux.finishParts(audioRaw, audioFmt, File(raw.path + ".pcm"))
+        stream?.checkSpace(n)
+        // Never expose checkpoint audio as a disposable clip.audioPath.
+        val sound = if (stream == null) {
+            AudioMux.finishParts(audioRaw, audioFmt, File(raw.path + ".pcm")).also { marker.delete() }
+        } else {
+            checkNotNull(AudioMux.partHeader(audioRaw, audioFmt)) { "Audio checkpoint unavailable. Recheck the saved parts." }
+            stream.retain(key, checkpoint)
+            null
+        }
         return Ops.Clip(raw.absolutePath, total, w, h, fps, ms, audioPath = sound?.absolutePath)
     }
 
@@ -1286,7 +1349,6 @@ object WanVideoNode : NodeType {
      * the run: a preview that cannot be made is a line in the log.
      */
     private fun showSoFar(ctx: NodeCtx, all: RandomAccessFile, raw: File, w: Int, h: Int, total: Int, fps: Int, key: String, part: Int, parts: Int) {
-        if (part >= parts - 1 || total < 2) return
         val cache = ctx.android?.cacheDir ?: return
         runCatching {
             val t0 = System.currentTimeMillis()
@@ -1303,16 +1365,39 @@ object WanVideoNode : NodeType {
 
     /** ⚠ RGB8 frame bytes as a PNG: a frame of the clip, the next part's start picture. */
     private fun pngOfRgb(rgb: ByteArray, w: Int, h: Int): ByteArray {
-        val px = IntArray(w * h) { i ->
-            0xFF000000.toInt() or ((rgb[i * 3].toInt() and 0xFF) shl 16) or
-                ((rgb[i * 3 + 1].toInt() and 0xFF) shl 8) or (rgb[i * 3 + 2].toInt() and 0xFF)
-        }
-        val b = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        uploadRgb(rgb, IntArray(w * h), b)
         return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it); b.recycle() }.toByteArray()
     }
 
+    internal fun uploadCapacity(w: Int, h: Int) = w * minOf(h, maxOf(1, (160 * 1024) / w))
+
+    internal fun uploadRgb(rgb: ByteArray, pixels: IntArray, frame: Bitmap) {
+        val w = frame.width
+        val h = frame.height
+        require(pixels.size >= w && rgb.size == w * h * 3)
+        val rows = pixels.size / w
+        var top = 0
+        while (top < h) {
+            val height = minOf(rows, h - top)
+            uploadRows(rgb, top * w * 3, pixels, frame, top, height)
+            top += height
+        }
+    }
+
+    private fun uploadRows(rgb: ByteArray, offset: Int, pixels: IntArray, frame: Bitmap, top: Int, rows: Int) {
+        val w = frame.width
+        var j = offset
+        for (i in 0 until rows * w) {
+            pixels[i] = -0x1000000 or ((rgb[j].toInt() and 255) shl 16) or
+                ((rgb[j + 1].toInt() and 255) shl 8) or (rgb[j + 2].toInt() and 255)
+            j += 3
+        }
+        frame.setPixels(pixels, 0, w, 0, top, w, rows)
+    }
+
     /** ⚠ [MAGIC]'s 20-byte header. */
-    private fun nmvHeader(w: Int, h: Int, count: Int, fps: Int): ByteArray =
+    internal fun nmvHeader(w: Int, h: Int, count: Int, fps: Int): ByteArray =
         MAGIC.toByteArray(Charsets.US_ASCII) +
             ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).putInt(w).putInt(h).putInt(count).putInt(fps).array()
 
@@ -1326,65 +1411,203 @@ object WanVideoNode : NodeType {
         out: File,
         isCancelled: () -> Boolean = { false },
         smooth: FrameInterp.Session? = null,
+        canvasLoop: Boolean = true,
+        progress: ((StreamProgress.Display) -> Unit)? = null,
+        digest: ((String) -> Unit)? = null,
         log: (String) -> Unit = { Log.i(TAG, it) },
     ): Pair<Bitmap, Bitmap> {
-        RandomAccessFile(raw, "r").use { f ->
-            val head = ByteArray(HEADER_BYTES).also { f.readFully(it) }
-            check(String(head, 0, 4, Charsets.US_ASCII) == MAGIC) { "not a $MAGIC frame file: ${raw.name}" }
-            val ints = ByteBuffer.wrap(head, 4, 16).order(ByteOrder.LITTLE_ENDIAN)
-            val w = ints.int
-            val h = ints.int
-            val count = ints.int
-            val fps = ints.int
-            val rgb = ByteArray(w * h * 3)
-            val rgba = ByteBuffer.allocateDirect(w * h * 4)
-            val frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            var poster: Bitmap? = null
-            var last: Bitmap? = null
-            val thumbs = ArrayList<Bitmap>()
-            fun read(k: Int, into: ByteArray) {
-                f.seek(HEADER_BYTES + k.toLong() * into.size)
-                f.readFully(into)
+        return Endpoints().use { endpoints ->
+            encodeFrames(raw, out, isCancelled, smooth, canvasLoop, progress, digest, log, endpoints::capture)
+            endpoints.take()
+        }
+    }
+
+    internal class Endpoints : AutoCloseable {
+        internal var poster: Bitmap? = null
+            private set
+        internal var last: Bitmap? = null
+            private set
+
+        fun capture(i: Int, count: Int, frame: Bitmap) {
+            if (i == 0) {
+                close() // The software encoder can restart after the last hardware frame.
+                poster = frame.copy(Bitmap.Config.ARGB_8888, false)
             }
+            if (i == count - 1) last = frame.copy(Bitmap.Config.ARGB_8888, false)
+        }
+
+        fun take(): Pair<Bitmap, Bitmap> {
+            val pair = checkNotNull(poster) to checkNotNull(last)
+            poster = null
+            last = null
+            return pair
+        }
+
+        override fun close() {
+            poster?.recycle()
+            last?.recycle()
+            poster = null
+            last = null
+        }
+    }
+
+    // Direct recovery has no graph output ports. Keep one reusable frame and no posters.
+    internal fun encodeSaved(raw: File, out: File, isCancelled: () -> Boolean,
+                             progress: (StreamProgress.Display) -> Unit) =
+        encodeFrames(raw, out, isCancelled, null, false, progress, null, { Log.i(TAG, it) }, null)
+
+    private fun encodeFrames(raw: File, out: File, isCancelled: () -> Boolean,
+                             smooth: FrameInterp.Session?, canvasLoop: Boolean,
+                             progress: ((StreamProgress.Display) -> Unit)?, digest: ((String) -> Unit)?,
+                             log: (String) -> Unit, capture: ((Int, Int, Bitmap) -> Unit)?) {
+        RandomAccessFile(raw, "r").use { f ->
+            val header = readFrameHeader(f)
+            val (w, h, count, fps) = header
+            val comparison = digest?.let { FrameDigest(header) }
+            val pixels = IntArray(uploadCapacity(w, h))
+            val strips = smooth == null && pixels.size < w * h
+            val rgb = ByteArray((if (strips) pixels.size else w * h) * 3)
+            val frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            // The StreamCore panel plays the MP4 directly. Leave the two canvas loops intact.
+            val selected = com.abrah.nightmare.ClipStore.loopIndices(count, canvasLoop)
+            val thumbs = if (canvasLoop) ArrayList<Bitmap>(selected.size) else null
+            val reader = FrameReader(f, header)
             val doubling = smooth != null && count > 1
             val outCount = if (doubling) FrameInterp.doubled(count) else count
-            val mid = if (doubling) ByteArray(rgb.size) else rgb
+            // Session reads into its own cache. Each synchronous bitmap upload consumes rgb before reuse.
             var midMs = 0L
-            VideoWriter.encode(outCount, w, h, if (doubling) fps * 2 else fps, out, log, isCancelled) { i ->
-                // ⚠ Frame 0 again = [VideoWriter.encode] retrying on the software encoder: start over.
-                if (i == 0) thumbs.clear()
-                val (k, between) = if (doubling) FrameInterp.sourceOf(i) else i to false
-                val src = if (between) {
-                    val t0 = System.currentTimeMillis()
-                    smooth!!.midpoint(k, ::read, mid)
-                    midMs += System.currentTimeMillis() - t0
-                    mid
-                } else {
-                    read(k, rgb)
-                    rgb
-                }
-                rgba.clear()
-                var s = 0
-                while (s < src.size) {
-                    rgba.put(src[s]).put(src[s + 1]).put(src[s + 2]).put(0xFF.toByte())
-                    s += 3
-                }
-                rgba.flip()
-                frame.copyPixelsFromBuffer(rgba)
-                if (i == 0) poster = frame.copy(Bitmap.Config.ARGB_8888, false)
-                if (i == outCount - 1) last = frame.copy(Bitmap.Config.ARGB_8888, false)
-                // ⚠ The loop from the model's frames only: [com.abrah.nightmare.ClipStore.FPS] is paired with its
-                // thinning, so a smoothed clip's loop runs at the same speed as an unsmoothed one.
-                if (!between && k % com.abrah.nightmare.ClipStore.EVERY == 0) thumbs.add(com.abrah.nightmare.ClipStore.thumb(frame))
-                frame
+            fun clearThumbnails() {
+                thumbs?.forEach { it.recycle() }
+                thumbs?.clear()
             }
-            if (doubling) log("  smooth motion: ${count - 1} frames in ${"%.1f".format(midMs / 1000.0)} s")
-            com.abrah.nightmare.ClipStore.putThinned(out.absolutePath, thumbs)
-            return (poster ?: error("no frames in ${raw.name}")) to (last ?: error("no last frame in ${raw.name}"))
+            var published = false
+            try {
+                VideoWriter.encode(outCount, w, h, if (doubling) fps * 2 else fps, out, log, isCancelled) { i ->
+                    // ⚠ Frame 0 again = [VideoWriter.encode] retrying on the software encoder: start over.
+                    if (i == 0) clearThumbnails()
+                    if (progress != null) StreamProgress.encoding(i, outCount)?.let(progress)
+                    val (k, between) = if (doubling) FrameInterp.sourceOf(i) else i to false
+                    if (strips) {
+                        reader.upload(k, rgb, pixels, frame, comparison)
+                    } else if (between) {
+                        val t0 = System.currentTimeMillis()
+                        smooth!!.midpoint(k, reader::read, rgb)
+                        midMs += System.currentTimeMillis() - t0
+                        uploadRgb(rgb, pixels, frame)
+                    } else {
+                        reader.read(k, rgb)
+                        comparison?.frame(k, rgb)
+                        uploadRgb(rgb, pixels, frame)
+                    }
+                    if (i == 0 || i == outCount - 1) capture?.invoke(i, outCount, frame)
+                    // ⚠ The loop from the model's frames only: [com.abrah.nightmare.ClipStore.FPS] is paired with its
+                    // thinning, so a smoothed clip's loop runs at the same speed as an unsmoothed one.
+                    if (thumbs != null && !between && selected.binarySearch(k) >= 0) thumbs.add(com.abrah.nightmare.ClipStore.thumb(frame))
+                    frame
+                }
+                if (comparison != null) digest(comparison.finish())
+                if (doubling) log("  smooth motion: ${count - 1} frames in ${"%.1f".format(midMs / 1000.0)} s")
+                if (thumbs != null) com.abrah.nightmare.ClipStore.putThinned(out.absolutePath, thumbs)
+                published = true
+            } finally {
+                frame.recycle()
+                if (!published) clearThumbnails()
+            }
         }
     }
 
     /** ⚠ backend 028's `/video` file: "NMV1", then int32 LE width, height, count, fps. */
+    internal data class FrameHeader(val width: Int, val height: Int, val count: Int, val fps: Int)
+
+    /** Owns the cursor immediately after readFrameHeader. Only nonsequential requests seek. */
+    internal class FrameReader(private val input: RandomAccessFile, private val header: FrameHeader) {
+        private val stride = header.width * header.height * 3
+        private val count = header.count
+        private var next = 0
+        private fun begin(index: Int) {
+            require(index in 0 until count)
+            if (index != next) input.seek(HEADER_BYTES + index.toLong() * stride)
+            next = -1 // An incomplete frame forces a rewind on retry.
+        }
+
+        fun read(index: Int, into: ByteArray) {
+            require(into.size == stride)
+            begin(index)
+            input.readFully(into)
+            next = index + 1
+        }
+
+        fun upload(index: Int, rgb: ByteArray, pixels: IntArray, frame: Bitmap, digest: FrameDigest? = null) {
+            val w = header.width
+            val rows = minOf(pixels.size, rgb.size / 3) / w
+            require(rows > 0 && frame.width == w && frame.height == header.height)
+            begin(index)
+            var top = 0
+            while (top < header.height) {
+                val height = minOf(rows, header.height - top)
+                val bytes = height * w * 3
+                input.readFully(rgb, 0, bytes)
+                digest?.strip(index, top * w * 3, rgb, bytes)
+                uploadRows(rgb, 0, pixels, frame, top, height)
+                top += height
+            }
+            next = index + 1
+        }
+    }
+
+    internal class FrameDigest(private val header: FrameHeader) {
+        private val hash = MessageDigest.getInstance("SHA-256")
+        private var next = 0
+
+        private var offset = 0
+        private val stride = header.width * header.height * 3
+
+        fun frame(index: Int, rgb: ByteArray) {
+            check(rgb.size == stride)
+            strip(index, 0, rgb, rgb.size)
+        }
+
+        fun strip(index: Int, start: Int, rgb: ByteArray, count: Int) {
+            if (index == 0 && start == 0) {
+                // Software fallback may restart after any frame.
+                hash.reset()
+                hash.update(nmvHeader(header.width, header.height, header.count, header.fps))
+                next = 0
+                offset = 0
+            }
+            check(index == next && index in 0 until header.count && start == offset &&
+                count in 1..minOf(rgb.size, stride - offset))
+            hash.update(rgb, 0, count)
+            offset += count
+            if (offset == stride) {
+                next++
+                offset = 0
+            }
+        }
+
+        fun finish(): String {
+            check(next == header.count)
+            return hash.digest().joinToString("") { "%02x".format(it) }
+        }
+    }
+
+    internal fun readFrameHeader(input: RandomAccessFile): FrameHeader {
+        val size = input.length()
+        check(size >= HEADER_BYTES) { "Incomplete video header" }
+        val head = ByteArray(HEADER_BYTES).also { input.readFully(it) }
+        check(String(head, 0, 4, Charsets.US_ASCII) == MAGIC) { "Invalid video header" }
+        val ints = ByteBuffer.wrap(head, 4, 16).order(ByteOrder.LITTLE_ENDIAN)
+        val info = FrameHeader(ints.int, ints.int, ints.int, ints.int)
+        val (w, h, count, fps) = info
+        // H3 has the largest supported frame. Bound both axes before any multiplication.
+        check(w in 1..H3.maxSide && h in 1..H3.maxSide && w * h <= H3.maxArea) {
+            "Invalid video dimensions"
+        }
+        check(count in 1..Int.MAX_VALUE / 2 && fps in 1..Int.MAX_VALUE / 2) { "Invalid video timing" }
+        check(size == HEADER_BYTES + count.toLong() * w * h * 3) { "Video frame data has the wrong size" }
+        return info
+    }
+
     private const val MAGIC = "NMV1"
     private const val HEADER_BYTES = 20
 

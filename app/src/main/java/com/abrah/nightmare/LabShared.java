@@ -44,6 +44,8 @@ final class LabShared {
  }
  static final class Session implements Closeable {
   final File dir;
+  final String[] names;
+  final boolean h3;
   final String bridge;
   final File tokenizer;
   long tokenizerBytes;
@@ -52,26 +54,37 @@ final class LabShared {
   final String[] stamps=new String[NAMES.length];
   Session(Context c) throws IOException { this(c,new File(c.getNoBackupFilesDir(),"studio-shared/moss_image")); }
   Session(Context c,File directory) throws IOException {
+   this(c,directory,NAMES);
+  }
+  Session(Context c,File directory,String[] names) throws IOException {
+   this.names=names;
+   h3=names!=NAMES;
    dir=directory;
    if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot prepare shared model links.");
    tokenizer=StudioTokenizer.inModel(dir);
    bridge=new File(c.getApplicationInfo().nativeLibraryDir,"liblabmoss.so").getAbsolutePath();
   }
-  File file(int i){return new File(dir,NAMES[i]);}
+  File file(int i){return new File(dir,names[i]);}
   StudioFileCheck.Stamp snapshot(int i) throws Exception {
-   StructStat st=Os.fstat(files[i].getFileDescriptor());
-   if(!OsConstants.S_ISREG(st.st_mode))throw new IOException("Choose local internal storage. "+NAMES[i]+" is not a regular file.");
+   return snapshot(i, files[i]);
+  }
+  StudioFileCheck.Stamp snapshot(int i, ParcelFileDescriptor handle) throws Exception {
+   StructStat st=Os.fstat(handle.getFileDescriptor());
+   // An open fd can outlive its directory entry, including a same-second replacement.
+   if(h3 && st.st_nlink==0)throw new StudioFileCheck.Failure(
+     "FastH3 file missing or replaced. Select the complete folder again.");
+   if(!OsConstants.S_ISREG(st.st_mode))throw new IOException("Choose local internal storage. "+names[i]+" is not a regular file.");
    return new StudioFileCheck.Stamp(st.st_dev,st.st_ino,st.st_size,st.st_mtime,st.st_ctime);
   }
   String info(int i) throws Exception { return snapshot(i).key(); }
   void check() throws Exception {
-   if(tokenizerBytes<=0 || !tokenizer.isFile() || !tokenizer.canRead() || tokenizer.length()!=tokenizerBytes ||
-      java.nio.file.Files.isSymbolicLink(tokenizer.toPath()))
+   if(!h3 && (tokenizerBytes<=0 || !tokenizer.isFile() || !tokenizer.canRead() || tokenizer.length()!=tokenizerBytes ||
+      java.nio.file.Files.isSymbolicLink(tokenizer.toPath())))
     throw new IOException("Local tokenizer is unavailable. Reopen Studio to prepare it again.");
    for(int i=0;i<NAMES.length;i++){
     if(!stamps[i].equals(info(i))||!file(i).isFile()||
        (!file(i).equals(tokenizer) && !Os.readlink(file(i).getPath()).equals("/proc/self/fd/"+files[i].getFd())))
-     throw new IOException("MOSS files changed. Reopen Studio and select MOSS-S24 again.");
+     throw new IOException(h3?"H3 files changed. Select the folder again.":"MOSS files changed. Reopen Studio and select MOSS-S24 again.");
    }
   }
   public void close(){
@@ -310,9 +323,12 @@ final class LabShared {
   }
  }
  static java.lang.Process startShared(ProcessBuilder pb,String model)throws Exception{
-  Session s=selection;
-  if(s==null)s=active;
-  if(!ID.equals(model)||s==null)return pb.start();
+  Session s=SharedH3.forLaunch(model);
+  if(s==null){
+   s=selection;
+   if(s==null)s=active;
+   if(!ID.equals(model)||s==null)return pb.start();
+  }
   s.check();
   return launch(pb,s);
  }
@@ -342,7 +358,8 @@ final class LabShared {
   cmd.addAll(pb.command());
   pb.command(cmd);
   // The model directory and engine environment now resolve to the same file.
-  pb.environment().put("SD_QWEN35_TOKENIZER",s.tokenizer.getAbsolutePath());
+  if(s.h3)pb.environment().put("PG_H3_SHARED","1");
+  else pb.environment().put("SD_QWEN35_TOKENIZER",s.tokenizer.getAbsolutePath());
   java.lang.Process process=pb.start();
   boolean ok=false;
   try{

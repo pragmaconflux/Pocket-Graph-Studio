@@ -59,13 +59,15 @@ internal class StudioChat(private val c:Context,private val scope:CoroutineScope
         if(nativeReady)PocketChatNative.stop()
     }
     fun clear(){if(!running){history.delete();turns=emptyList();answer="";question="";status=""}}
-    fun send(completion:String?=null,accept:((String)->Unit)?=null){
+    fun send(completion:String?=null,videoSeconds:String?=null,accept:((String)->Unit)?=null){
         val q=completion?.takeLast(900)?:question.trim()
         if(running || q.isBlank())return
         val limit=context.toInt()
         val thinking=completion==null && think
         val past=if(completion==null)turns else emptyList()
-        val systemText=if(completion==null)system else
+        val systemText=if(completion==null)system else if(videoSeconds!=null)
+            "Add one concise direction for a single $videoSeconds second video shot. Describe concrete motion, camera, light and one matching sound. Preserve the subjects, intent and language. No extra dialogue or new characters. Return only the added direction on one line."
+        else
             "Continue this image prompt with one new short visual phrase in the same language. Match the existing intent. Only return the additional words."
         val temp=temperature.toFloat()
         running=true;cancelled=false;answer="";status="Opening local Huihui encoder…"

@@ -23,7 +23,10 @@ final class StreamPack {
     static final class Part {
         final String name, original;
         final long bytes;
-        Part(String name, String original, long bytes) {
+        final String sha256;
+        Part(String name, String original, long bytes) { this(name, original, bytes, null); }
+        Part(String name, String original, long bytes, String sha256) {
+            this.sha256 = sha256;
             if (!name.matches("[a-zA-Z0-9_-]+\\.[a-z0-9]+") || bytes <= 0)
                 throw new IllegalArgumentException("Invalid catalogue entry");
             this.name = name;
@@ -52,6 +55,9 @@ final class StreamPack {
                 throw new IOException("Unexpected or duplicate SHA256SUMS entry");
         }
         if (result.size() != parts.size()) throw new IOException("Incomplete SHA256SUMS");
+        for (Part part : parts)
+            if (part.sha256 != null && !part.sha256.equals(result.get(part.name)))
+                throw new IOException("Catalogue hash mismatch for " + part.name);
         return result;
     }
 
@@ -75,8 +81,10 @@ final class StreamPack {
     }
 
     static boolean ready(File target, List<Part> parts) {
+        if (Files.isSymbolicLink(target.toPath())) return false;
         for (Part p : parts) {
             File f = new File(target, p.name);
+            if (Files.isSymbolicLink(f.toPath())) return false;
             if (!f.isFile() || f.length() != p.bytes) return false;
         }
         try (InputStream in = new FileInputStream(new File(target, RECEIPT))) {
@@ -110,11 +118,32 @@ final class StreamPack {
                 if (out != null) out.getFD().sync();
             }
             String actual = hash(sha.digest());
-            if (expected != null && !actual.equals(expected.get(part.name)))
+            if ((part.sha256 != null && !actual.equals(part.sha256)) ||
+                (expected != null && !actual.equals(expected.get(part.name))))
                 throw new IOException("SHA-256 mismatch for " + part.name);
             receipt.append(actual).append("  ").append(part.name).append('\n');
         }
         return receipt.toString();
+    }
+
+    // Only a fully pinned pack can be adopted without an existing receipt.
+    static synchronized void adopt(File target, List<Part> parts, Progress progress) throws IOException {
+        if (parts.isEmpty() || Files.isSymbolicLink(target.toPath())) throw new IOException("Invalid pack");
+        for (Part part : parts) {
+            File f = new File(target, part.name);
+            if (part.sha256 == null || Files.isSymbolicLink(f.toPath()) || !f.isFile() || f.length() != part.bytes)
+                throw new IOException("Cannot verify " + part.name);
+        }
+        String receipt = transfer(parts, name -> new FileInputStream(new File(target, name)), null, null, progress);
+        File tmp = File.createTempFile(".receipt-", ".tmp", target);
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(receipt.getBytes(StandardCharsets.US_ASCII));
+                out.getFD().sync();
+            }
+            Files.move(tmp.toPath(), new File(target, RECEIPT).toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(tmp.toPath()); }
     }
 
     static void verify(File target, List<Part> parts, Progress progress) throws IOException {
