@@ -228,11 +228,15 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
 
     StudioChoice("Input", draft.input.label, ClipInput.entries.map { it.label }) { label ->
         val input = ClipInput.entries.first { it.label == label }
-        stream.draft = draft.copy(input = input, trimTo = null, parts = if (input == ClipInput.REFERENCE) 1 else draft.parts)
+        if (input != draft.input) {
+            val next = draft.standardSize()
+            stream.draft = if (input == ClipInput.REFERENCE) next.copy(input = input, trimTo = null, tail = null, parts = 1)
+                else next.copy(input = input)
+        }
     }
     if (draft.input != ClipInput.REFERENCE) {
         StudioChoice("Weights", if (draft.refWeights) "Ref2VA" else "FastH3", listOf("FastH3", "Ref2VA")) {
-            stream.draft = draft.copy(refWeights = it == "Ref2VA")
+            if ((it == "Ref2VA") != draft.refWeights) stream.draft = draft.standardSize().copy(refWeights = it == "Ref2VA")
         }
         if (draft.refWeights) Note("Experimental Ref2VA with its four-step adapter. No subject reference is required for this input.")
     }
@@ -370,6 +374,12 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
             ClipField("Second voice", draft.secondVoice) { stream.draft = draft.copy(secondVoice = it) }
             ClipField("Second spoken line", draft.reply) { stream.draft = draft.copy(reply = it) }
         }
+        if (draft.hasSpokenLine) {
+            Toggle("Studio mic", draft.studioMic,
+                "Ask H3 to generate clear, close-up speech with less echo. This can also change the picture.") {
+                stream.draft = draft.copy(studioMic = it)
+            }
+        }
         ClipField("Ambient sound and effects", draft.sound) { stream.draft = draft.copy(sound = it) }
     } else Note("Using your structured prompt directly.")
     val lengths = remember(draft.width, draft.height) { draft.lengths() }
@@ -392,7 +402,7 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
             keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
     if (!validSeed) Note("Enter a whole number from 0 to 2147483647.")
     if (draft.seed != "0") Tool("Use random seed", enabled = idle) { stream.draft = draft.copy(seed = "0") }
-    Tool("384 × 384 test clip") { videoRevision++; stream.draft = draft.copy(width = 384, height = 384, frames = 22, parts = 1, trimTo = null) }
+    Tool("384 × 384 test clip") { videoRevision++; stream.draft = draft.copy(width = 384, height = 384, frames = 22, parts = 1, trimTo = null, tail = null) }
     Toggle("Live draft", draft.live, "Show small previews when the engine provides them. Leave off for timing tests.") {
         stream.draft = draft.copy(live = it)
     }

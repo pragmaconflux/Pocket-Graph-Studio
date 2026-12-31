@@ -3,7 +3,7 @@ import re
 
 
 REQUIRED = (b"PG_AV_READ", b"PG_AV_WRITE", b"PG_AV_DRAFT", b"PG_AV_REPLAY conditioning_skipped",
-            b"PG_STREAM_DEPTH", b"PG_STREAM depth=", b"draft frame delivery stopped")
+            b"PG_REPEAT_TEXT hit", b"PG_STREAM_DEPTH", b"PG_STREAM depth=", b"draft frame delivery stopped")
 
 
 def check_engine(payload):

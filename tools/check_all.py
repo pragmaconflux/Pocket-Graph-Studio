@@ -192,7 +192,7 @@ jobs = [
          needs=[home / "Archive/research/comfy-moss.json", home / "Archive/PocketGraph-MOSS.json"]),
     host("CheckRuntime", apk, needs=[apk]),
     ("package", package),
-    native("check_fourstep.cpp"), native("check_studio54.cpp"), native("check_studio60.cpp"),
+    native("h3_audio_check.cpp"), native("check_fourstep.cpp"), native("check_studio54.cpp"), native("check_studio60.cpp"),
     native("shared/check_inputs.cpp", pack, needs=[pack]),
     python("check_neural.py", modules=["numpy", "onnxruntime"]),
     python("test_studio94_gpu.py", repo / "app/src/main/assets", modules=["moderngl", "onnxruntime"]),

@@ -19,9 +19,9 @@ internal fun validVideoSize(w: Int, h: Int): Boolean = with(WanVideoNode.H3) {
         w % grid == 0 && h % grid == 0 && w * h <= maxArea
 }
 
-internal data class StreamLength(val frames: Int, val parts: Int, val trimTo: Int? = null) {
+internal data class StreamLength(val frames: Int, val parts: Int, val trimTo: Int? = null, val tail: Int? = null) {
     // Each continuation shares its opening frame with the preceding part.
-    val total get() = 1 + (frames - 1) * parts
+    val total get() = (frames - 1) * (parts - 1) + (tail ?: frames)
     val seconds get() = (trimTo ?: total) / 24.0
     val label get() = String.format(Locale.ROOT, "%.1f", seconds)
 }
@@ -41,7 +41,12 @@ internal class StreamLengths(lengths: List<Int>, reference: Boolean) {
         val wanted = (target * 24).roundToInt().coerceIn(choices.first().total, choices.last().total)
         val best = choices.filter { it.total >= wanted }
             .minWith(compareBy<StreamLength> { it.parts }.thenBy { it.total })
-        return best.copy(trimTo = wanted.takeIf { it < best.total })
+        // Only the final section can be shorter. Every join, frame rate and
+        // generation step stays intact. Include its shared opening frame.
+        val needed = wanted - (best.parts - 1) * (best.frames - 1)
+        val last = choices.first { it.parts == 1 && it.frames >= needed }.frames
+        val plan = best.copy(tail = last.takeIf { best.parts > 1 && it < best.frames })
+        return plan.copy(trimTo = wanted.takeIf { it < plan.total })
     }
 }
 
@@ -49,7 +54,7 @@ internal class StreamLengths(lengths: List<Int>, reference: Boolean) {
 internal fun VideoControls(stream: StreamCore, lengths: List<Int>): Boolean {
     val draft = stream.draft
     val reference = draft.input == ClipInput.REFERENCE
-    val current = StreamLength(draft.frames, draft.parts, draft.trimTo)
+    val current = StreamLength(draft.frames, draft.parts, draft.trimTo, draft.tail)
     val options = remember(lengths, reference) { StreamLengths(lengths, reference) }
     var entered by remember(draft.input) { mutableStateOf<Pair<StreamLength, String>?>(null) }
     val seconds = entered?.takeIf { it.first == current }?.second ?: current.label
@@ -67,14 +72,38 @@ internal fun VideoControls(stream: StreamCore, lengths: List<Int>): Boolean {
         val best = StreamLengths(allowed, reference).plan(seconds)
             ?: StreamLength(allowed.last(), if (reference) 1 else draft.parts)
         entered = best to seconds
-        stream.draft = next.copy(frames = best.frames, parts = best.parts, trimTo = best.trimTo)
+        stream.draft = next.copy(frames = best.frames, parts = best.parts, trimTo = best.trimTo, tail = best.tail)
     }
 
     fun shape(w: Int, h: Int) = "$w × $h"
     val sizes = StreamPicture.sizes.associateBy { shape(it.first, it.second) }
-    StudioChoice("Resolution", shape(draft.width, draft.height), sizes.keys.toList()) {
-        val (w, h) = sizes.getValue(it)
-        resize(w.toString(), h.toString())
+    val preset = "720p portrait · 10 seconds"
+    val eligible = draft.input == ClipInput.TEXT && !draft.refWeights &&
+        remember { 243 in StreamDraft().portrait720().lengths() }
+    val choices = if (eligible) listOf(preset) + sizes.keys else sizes.keys.toList()
+    StudioChoice("Resolution", if (draft.portraitExport) preset else shape(draft.width, draft.height), choices) {
+        if (it == preset) {
+            entered = null
+            stream.draft = draft.portrait720()
+        } else {
+            val (w, h) = sizes.getValue(it)
+            resize(w.toString(), h.toString())
+        }
+    }
+    if (draft.portraitExport) {
+        Note("One 10-second video at 24 fps. Generated at 288 × 512 and upscaled to 720 × 1280. Fine details may look softer.")
+        Toggle("Sharper picture", draft.crispPicture, "Keeps edges clearer when enlarging the video.") {
+            stream.draft = draft.copy(crispPicture = it)
+        }
+        Toggle("High precision audio", draft.preciseAudio,
+            "Experimental. Keeps more detail in the decoder’s calculations. May affect render time.") {
+            stream.draft = draft.copy(preciseAudio = it)
+        }
+        Toggle("Clearer speech", draft.clearSpeech, "Brightens muffled voices and reduces background noise. Works best for a centered voice. Narrows stereo sound.") {
+            stream.draft = draft.copy(clearSpeech = it)
+        }
+        Note("Choose another resolution to edit the size and length.")
+        return eligible && 243 in lengths
     }
     val aligned = validVideoSize(width.toIntOrNull() ?: 0, height.toIntOrNull() ?: 0)
     val validSize = aligned && width.toIntOrNull() == draft.width && height.toIntOrNull() == draft.height && lengths.isNotEmpty()
@@ -95,7 +124,7 @@ internal fun VideoControls(stream: StreamCore, lengths: List<Int>): Boolean {
     OutlinedTextField(seconds, { raw ->
         val plan = options.plan(raw)
         entered = (plan ?: current) to raw
-        if (plan != null) stream.draft = draft.copy(frames = plan.frames, parts = plan.parts, trimTo = plan.trimTo)
+        if (plan != null) stream.draft = draft.copy(frames = plan.frames, parts = plan.parts, trimTo = plan.trimTo, tail = plan.tail)
     }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Video length (seconds)") },
         isError = validSize && !validTime, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
     if (validSize) {
@@ -106,15 +135,16 @@ internal fun VideoControls(stream: StreamCore, lengths: List<Int>): Boolean {
             var expanded by remember { mutableStateOf(false) }
             Tool(if (expanded) "Hide part settings" else "Adjust parts") { expanded = !expanded }
             if (expanded) {
-                if (draft.trimTo != null) Note("Studio trims the end to fit your time. Changing parts resets the length.")
+                if (draft.tail != null) Note("Studio uses a shorter last part to save time. Changing parts resets the length.")
+                else if (draft.trimTo != null) Note("Studio trims the end to fit your time. Changing parts resets the length.")
                 Note("More parts extend the video. They can make movement less consistent.")
                 StudioChoice("Seconds per part", H3Node.label(draft.frames), lengths.map { H3Node.label(it) }) { label ->
                     entered = null
-                    stream.draft = draft.copy(trimTo = null, frames = lengths.first { H3Node.label(it) == label })
+                    stream.draft = draft.copy(trimTo = null, tail = null, frames = lengths.first { H3Node.label(it) == label })
                 }
                 StudioChoice("Number of parts", draft.parts.toString(), (1..WanParts.MAX).map { it.toString() }) {
                     entered = null
-                    stream.draft = draft.copy(trimTo = null, parts = it.toInt())
+                    stream.draft = draft.copy(trimTo = null, tail = null, parts = it.toInt())
                 }
             }
         }

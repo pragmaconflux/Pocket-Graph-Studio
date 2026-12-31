@@ -117,11 +117,12 @@ internal class StreamCheckpoint(val raw: File, val marker: File, val audio: File
     private fun smallText(file: File): String? =
         if (!file.isFile || file.length() !in 1L..96L) null else file.readText().trim()
 
-    fun resume(parts: Int, frames: Int, width: Int, height: Int, fps: Int, sound: Boolean): Pair<Int, Int>? {
-        if (parts !in 2..WanParts.MAX || frames < 2 || width <= 0 || height <= 0 || fps <= 0) return null
+    fun resume(parts: Int, frames: Int, width: Int, height: Int, fps: Int, sound: Boolean, lastFrames: Int = frames): Pair<Int, Int>? {
+        if (parts !in 2..WanParts.MAX || lastFrames !in 2..frames || width <= 0 || height <= 0 || fps <= 0) return null
         val result = WanFun.resumeFrom(smallText(marker), parts + 1) ?: return null
         val (done, total) = result
-        if (total.toLong() != 1L + done * (frames - 1L)) return null
+        val finalCount = if (done == parts) lastFrames else frames
+        if (total.toLong() != finalCount + (done - 1L) * (frames - 1L)) return null
         if (!raw.isFile || (raw.length() - 20L) / total / 3 / width < height) return null
         if (done == parts && raw.length() != 20L + total.toLong() * width * height * 3) return null
         if (!sound) return result
@@ -138,7 +139,8 @@ internal class StreamCheckpoint(val raw: File, val marker: File, val audio: File
         }
         // Older checkpoints can contain decoder padding. A completed audio append
         // may also be one part ahead of a marker after a process interruption.
-        val next = ((total.toLong() + frames - 1L) * rate + fps / 2) / fps
+        val nextCount = if (done + 1 == parts) lastFrames else frames
+        val next = ((total.toLong() + nextCount - 1L) * rate + fps / 2) / fps
         if (kotlin.math.abs(samples - target) > rate * 150L / 1000 && samples != next) return null
         return result
     }

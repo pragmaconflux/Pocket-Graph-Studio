@@ -140,6 +140,24 @@ class StreamDraftTest {
         assertFalse("S2:" in draft.copy(reply = "").prompt())
     }
 
+    @Test fun studioMicChangesOnlyGeneratedSoundDirections() {
+        val plain = StreamDraft(scene = "Walking", dialogue = "Héllo!", reply = "Hi.", sound = "Footsteps.")
+        val mic = plain.copy(studioMic = true)
+        val prompt = mic.prompt()
+        val direction = "Close-miked studio dialogue"
+        assertTrue(direction in prompt)
+        assertTrue("Footsteps." in prompt)
+        assertTrue("<d>Héllo!</d>" in prompt && "<d>Hi.</d>" in prompt)
+        assertEquals(plain.prompt(), prompt.replaceRange(prompt.indexOf(direction), prompt.indexOf("Footsteps."), ""))
+        assertEquals(prompt, mic.workflow(42).graph.nodes.single { it.type == "core.prompt" }.params["prompt"])
+        assertTrue(direction in com.abrah.nightmare.npu.H3Prompt.forPart(prompt, "She turns.", 22))
+        assertEquals(mic.portrait720().prompt(), mic.portrait720().copy(clearSpeech = true).prompt())
+        val silent = mic.copy(dialogue = "", reply = "")
+        assertEquals(silent.copy(studioMic = false).prompt(), silent.prompt())
+        val full = "integrated_multimodal_description: old radio"
+        assertEquals(full, mic.copy(scene = full).prompt())
+    }
+
     @Test fun durationAndSoundFollowRequest() {
         val draft = StreamDraft(input = ClipInput.FIRST, scene = "A wave", frames = 56,
             voice = "Quiet", dialogue = "Hello", sound = "Birds", camera = "Pan left")

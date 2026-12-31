@@ -28,6 +28,16 @@ class ReplayReport(unittest.TestCase):
         self.assertEqual("1", baseline[0]["resumed_parts"])
         self.assertNotIn("second_segment_loads", baseline[0])
 
+    def test_full_size_and_short_tail_runs(self):
+        for name in ("shortTail", "portrait"):
+            row, = read_runs([
+                name + " · Clip ready. Review it before saving.",
+                "v81 · Sequential (forced) · 125.10 s · min available 1172 MiB · thermal 1",
+                "Reused prompt 1 time", "Time paused between parts 12 s",
+                "Video 2500 ms · sound 2500 ms"])
+            self.assertEqual((name, "1", "12"), (row["run"], row["prompt_reuses"], row["paused_s"]))
+            self.assertNotIn("resumed_parts", row)
+
     def test_no_counters_unknown(self):
         self.assertNotIn("steps", self.row("No native step counters"))
 

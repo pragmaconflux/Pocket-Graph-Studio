@@ -1,6 +1,7 @@
 package com.abrah.nightmare
 
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,6 +21,19 @@ import kotlin.math.sqrt
 /** ⭐ GitHub #211 and #209: MOSS on the 8 Gen 1 route, its 4-pixel grid and its step previews ([MossGrid], [MossPreview]). */
 @RunWith(RobolectricTestRunner::class)
 class HexMossTest {
+
+    @Test fun compactScratchMatchesOriginalGridFilter() {
+        // Captured before scratch reuse, including lines shorter than the kernel.
+        val hashes = mapOf(1 to -141249681, 7 to -1842066117, 31 to 867333923, 65 to 417618296,
+            256 to 1439391428, 1024 to -1631233509, 1408 to 1324054480)
+        for ((width, expected) in hashes) {
+            val height = if (width < 256) width + 4 else width
+            val rng = java.util.Random(23)
+            val data = FloatArray(width * height) { rng.nextFloat() * 255f }
+            MossGrid.clean(data, width, height)
+            org.junit.Assert.assertEquals("width=$width", expected, data.contentHashCode())
+        }
+    }
 
     private val w = 256
     private val h = 320
@@ -98,6 +112,31 @@ class HexMossTest {
         assertNull(MossPreview.pixels(map, ByteArray(8)))
         assertNull(MossPreview.pixels(map, estimate(96, 64, 16, 0)))
         assertNull(MossPreview.pixels(map, estimate(96, 64, 32, 0).copyOf(5000)))
+    }
+
+    @Test fun previewMatchesOriginalPixels() {
+        for ((w, hash) in mapOf(1 to 412381769, 7 to 674067665, 64 to -35535003, 89 to -127915208, 128 to 2140949682)) {
+            val data = estimate(w+3, w, 32, 1)
+            val b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+            b.position(16)
+            val rng = java.util.Random(37)
+            while (b.hasRemaining()) b.putFloat(rng.nextFloat()*2f-1f)
+            assertEquals(hash, checkNotNull(MossPreview.pixels(map, data)).first.contentHashCode())
+        }
+    }
+
+    @Test fun previewSkipsStaleAndIncompleteFiles() {
+        val f = File.createTempFile("moss-preview", ".raw")
+        try {
+            val valid = estimate(9, 11, 32, 4)
+            for (size in listOf(0, 15, 16, valid.size-1, valid.size+1)) {
+                f.writeBytes(valid.copyOf(size))
+                assertNull(MossPreview.readNew(f, map, 3))
+            }
+            f.writeBytes(valid)
+            assertNull(MossPreview.readNew(f, map, 4))
+            assertArrayEquals(valid, MossPreview.readNew(f, map, 3))
+        } finally { f.delete() }
     }
 
     @Test

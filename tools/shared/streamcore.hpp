@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -52,6 +53,32 @@ public:
         { std::lock_guard<std::mutex> lock(mu); closing = true; }
         cv.notify_all();
         thread.join();
+    }
+};
+
+// One exact text result per StreamCore backend. The owner is weak so a reload
+// cannot pin the old model or hit an entry through a recycled address.
+template<class Owner, class Value>
+class PromptCache {
+    std::weak_ptr<Owner> owner;
+    std::string text;
+    int skip = 0;
+    Value saved{};
+    std::mutex lock;
+public:
+    bool lookup(const std::shared_ptr<Owner>& model, const std::string& prompt, int clip, Value& result) {
+        std::lock_guard<std::mutex> guard(lock);
+        if (!model || owner.lock() != model || clip != skip || prompt != text) return false;
+        result = saved;
+        return true;
+    }
+    void store(const std::shared_ptr<Owner>& model, const std::string& prompt, int clip, const Value& value) {
+        std::lock_guard<std::mutex> guard(lock);
+        owner.reset();
+        saved = value;
+        text = prompt;
+        skip = clip;
+        owner = model;
     }
 };
 

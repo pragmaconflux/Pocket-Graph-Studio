@@ -93,7 +93,8 @@ public final class StreamPolicy {
             return seconds < 0 ? "" : String.format(Locale.ROOT, "\n%s %.2f s", label, seconds);
         }
 
-        private int ahead;
+        private int ahead, textHits;
+        private String promptCheck = "";
         private boolean replay, draft, skippedConditioning;
         private double elapsed, stall, execution, weights;
         private int steps, loads;
@@ -103,6 +104,12 @@ public final class StreamPolicy {
             if (line.contains("PG_STREAM depth=")) {
                 Matcher counters = LOOKAHEAD.matcher(line);
                 if (counters.find()) ahead += Integer.parseInt(counters.group(1));
+            }
+            if (line.contains("PG_REPEAT_TEXT hit")) textHits++;
+            if (line.contains("PG_PROMPT_CHECK ")) {
+                Matcher check = Pattern.compile("PG_PROMPT_CHECK equal ([0-9]+) ms").matcher(line);
+                if (!promptCheck.equals("mismatch"))
+                    promptCheck = check.find() ? "equal " + check.group(1) + " ms" : "mismatch";
             }
             replay |= line.contains("PG_AV_REPLAY");
             skippedConditioning |= line.contains("PG_AV_REPLAY conditioning_skipped");
@@ -141,7 +148,9 @@ public final class StreamPolicy {
         synchronized String phases() {
             String info = (replay ? "\nLatent replay" : "") + (skippedConditioning ? " · skipped prompt encoding" : "") + (draft ? "\nProjected draft" : "") +
                 (ahead > 0 ? "\nSecond-segment loads " + ahead : "");
-            return info + timing("Prompt encoding", conditioning) + timing("Video decode", videoDecode) +
+            return info + (textHits > 0 ? "\nReused prompt " + textHits + (textHits == 1 ? " time" : " times") : "") +
+                (promptCheck.isEmpty() ? "" : "\nPrompt check " + promptCheck) +
+                timing("Prompt encoding", conditioning) + timing("Video decode", videoDecode) +
                 timing("Audio decode", audioDecode) + (steps == 0 ? "" : String.format(Locale.ROOT,
                 "\nNative execution %.2f s · weight loading %.2f s · stall %.1f%%",
                 execution, weights, 100 * stall / elapsed));

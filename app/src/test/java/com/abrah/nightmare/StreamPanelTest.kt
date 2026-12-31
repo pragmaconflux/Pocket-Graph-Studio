@@ -561,6 +561,67 @@ class StreamPanelTest {
         rule.onNodeWithText("Generate clip").assertIsNotEnabled()
     }
 
+    @Test fun studioMicFollowsSpeechAndIsIndependentOfCleanup() {
+        val vm = StudioEngine(RuntimeEnvironment.getApplication())
+        rule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) { StreamPanel(vm) }
+        }
+        rule.onNodeWithText("Studio mic").assertDoesNotExist()
+        rule.runOnIdle { vm.stream.draft = vm.stream.draft.copy(dialogue = "Hi") }
+        rule.onNodeWithText("Studio mic").performScrollTo().performClick()
+        rule.runOnIdle {
+            assertEquals(true, vm.stream.draft.studioMic)
+            assertEquals(false, vm.stream.draft.clearSpeech)
+            vm.stream.draft = vm.stream.draft.copy(scene = "subject_definitions: S1")
+        }
+        rule.onNodeWithText("Studio mic").assertDoesNotExist()
+    }
+
+    @Test fun portraitPresetHasOnePassAndReturnsToEditableSize() {
+        val saved = DeviceProbe.measured
+        DeviceProbe.measuredForTest(DeviceProbe.Caps(81, 8, true, "SM8850", 12L shl 30))
+        try {
+            check(243 in StreamDraft().portrait720().lengths())
+            val vm = StudioEngine(RuntimeEnvironment.getApplication())
+            rule.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) { StreamPanel(vm) }
+            }
+            fun select(label: String) {
+                rule.onNodeWithText("Resolution").performScrollTo().performClick()
+                rule.onNodeWithText(label).performScrollTo().performClick()
+            }
+            select("720p portrait · 10 seconds")
+            rule.onNodeWithText("upscaled to 720 × 1280", substring = true).assertExists()
+            rule.onNodeWithText("High precision audio").performScrollTo().performClick()
+            rule.runOnIdle {
+                val draft = vm.stream.draft
+                assertEquals(true, draft.preciseAudio)
+                assertEquals(false, draft.clearSpeech)
+                assertEquals(draft.copy(preciseAudio = false).prompt(), draft.prompt())
+            }
+            rule.onNodeWithText("Clearer speech").performScrollTo().performClick()
+            rule.runOnIdle { assertEquals(true, vm.stream.draft.clearSpeech) }
+            rule.onNodeWithText("Video length (seconds)").assertDoesNotExist()
+            rule.runOnIdle {
+                val d = vm.stream.draft
+                assertEquals(1, d.parts)
+                assertEquals(243, d.frames)
+                assertEquals(240, d.outputFrames)
+                assertEquals(720 to 1280, d.outputWidth to d.outputHeight)
+                assertEquals(false, d.canProject)
+            }
+            select("640 × 1152")
+            rule.onNodeWithText("Video length (seconds)").assertExists()
+            rule.runOnIdle {
+                val d = vm.stream.draft
+                assertEquals(640 to 1152, d.outputWidth to d.outputHeight)
+                assertEquals(240, d.outputFrames)
+            }
+        } finally {
+            DeviceProbe.measuredForTest(saved)
+        }
+    }
+
     @Test fun customVideoLengthAndResolution() {
         val vm = StudioEngine(RuntimeEnvironment.getApplication())
         rule.setContent {

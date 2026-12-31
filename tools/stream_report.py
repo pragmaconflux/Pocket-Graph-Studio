@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-END = re.compile(r"^(serial|auto|draft|replay|parts) · (?:Clip ready|Motion draft ready)")
+END = re.compile(r"^(serial|auto|draft|replay|parts|portrait|portrait720|shortTail) · (?:Clip ready|Motion draft ready)")
 METRIC = re.compile(r"^v(\d+) · (.+?) · (\d+(?:\.\d+)?) s · min available (\d+) MiB · thermal (\d+)(?: · peak battery (\d+(?:\.\d+)?) °C)?$")
 MODE = re.compile(r"(Sequential \((?:forced|previous pressure|device or headroom)\)|Prefetch · depth ([12])|Decoding cached draft|Encoding saved parts)(?: · map budget (\d+(?:\.\d+)?) GiB)?")
 LAUNCH = re.compile(r"Launch headroom (-?\d+) MiB(?: · prefetch (ready|cooling needed|unsupported chip|unknown map size|short by (\d+) MiB|off by request|off after prior memory or heat pressure))?")
@@ -18,7 +18,7 @@ TRACKS = re.compile(r"^Video (\d{1,12}) ms · sound (\d{1,12}) ms(?: · audio of
 DECODE = re.compile(r"^(Prompt encoding|Video decode|Audio decode) (\d+\.\d+) s$")
 LABELS = {"Prompt encoding": "prompt_s", "Video decode": "video_decode_s", "Audio decode": "audio_decode_s"}
 FIELDS = "run arch seconds min_available_mib peak_thermal peak_battery_c steps overlaps execution_s weights_s video_ms audio_ms conditioning_skipped prompt_s video_decode_s audio_decode_s audio_offset_ms".split()
-FIELDS += "launch_mode prefetch_depth map_gib headroom_mib prefetch_reason short_mib paused_s stall_s step_s backend_ms generation_ms encode_ms width height frames audio_minus_video_ms resumed_parts second_segment_loads".split()
+FIELDS += "launch_mode prefetch_depth map_gib headroom_mib prefetch_reason short_mib paused_s stall_s step_s backend_ms generation_ms encode_ms width height frames audio_minus_video_ms resumed_parts second_segment_loads prompt_reuses".split()
 
 
 def report_lines(lines):
@@ -71,6 +71,8 @@ def read_runs(lines):
                 row.update(headroom_mib=m[1], prefetch_reason=m[2] or "", short_mib=m[3] or "")
             elif m := re.fullmatch(r"Reused saved parts ([1-9]|10)", line):
                 row["resumed_parts"] = m[1]
+            elif m := re.fullmatch(r"Reused prompt ([1-9]) times?", line):
+                row["prompt_reuses"] = m[1]
             elif m := re.fullmatch(r"Second-segment loads (\d{1,9})", line):
                 row["second_segment_loads"] = m[1]
             elif m := WAIT.fullmatch(line):

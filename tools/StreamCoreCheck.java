@@ -109,6 +109,9 @@ public final class StreamCoreCheck {
         expect(!phases.phases().contains("Prompt encoding"));
         phases.observe("get_learned_condition completed, taking 1.75s");
         expect(phases.phases().contains("Prompt encoding 1.75 s"));
+        phases.observe("[INFO] PG_REPEAT_TEXT hit");
+        phases.observe("[INFO] PG_REPEAT_TEXT hit");
+        expect(phases.phases().contains("Reused prompt 2 times"));
         StreamPolicy.Timeline.codecs("video/avc", "audio/mp4a-latm");
         reject(IllegalArgumentException.class, () -> StreamPolicy.Timeline.codecs("video/hevc", "audio/mp4a-latm"));
         reject(IllegalArgumentException.class, () -> StreamPolicy.Timeline.codecs("video/avc", "audio/opus"));

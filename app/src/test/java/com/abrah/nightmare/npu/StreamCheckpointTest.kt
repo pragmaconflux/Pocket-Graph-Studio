@@ -20,6 +20,17 @@ class StreamCheckpointTest {
             RandomAccessFile(audio, "rw").use { it.setLength(29333L * 8) }
         }
     }
+    @Test fun shortFinalPartAndInterruptedAudioAppend() {
+        saved.marker.writeText("1 39")
+        saved.raw.writeBytes(ByteArray(20 + 60 * 12))
+        saved.format.writeText("32000 2 80000")
+        RandomAccessFile(saved.audio, "rw").use { it.setLength(80000L * 8) }
+        assertEquals(1 to 39, saved.resume(2, 39, 2, 2, 24, true, 22))
+        saved.marker.writeText("2 60")
+        assertNull(saved.resume(2, 39, 2, 2, 24, true))
+        assertEquals(2 to 60, saved.resume(2, 39, 2, 2, 24, true, 22))
+    }
+
     private fun resume() = saved.resume(3, 22, 2, 2, 24, true)
 
     @Test fun invalidCheckpointSlotsStopBeforeOpeningTheVideoWriter() {

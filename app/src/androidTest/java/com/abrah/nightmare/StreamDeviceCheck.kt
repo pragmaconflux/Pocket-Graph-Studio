@@ -272,14 +272,56 @@ class StreamDeviceCheck : Instrumentation() {
         }
     }
 
-    private fun durationCheck(w: Int, h: Int) {
+    private fun portraitExportCheck() {
+        val dir = java.nio.file.Files.createTempDirectory(targetContext.cacheDir.toPath(), "portrait-").toFile()
+        try {
+            val raw = File(dir, "frames.nmv")
+            val rgb = ByteArray(288*512*3)
+            val source = File(targetContext.cacheDir, "check-portrait720.mp4")
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(source.path)
+                val pixels = IntArray(288*512)
+                raw.outputStream().buffered().use { sink ->
+                    sink.write(WanVideoNode.nmvHeader(288,512,243,24))
+                    for (i in 0 until 243) {
+                        val frame = requireNotNull(retriever.getFrameAtIndex(minOf(i,239)))
+                        val small = android.graphics.Bitmap.createScaledBitmap(frame,288,512,true)
+                        small.getPixels(pixels,0,288,0,0,288,512)
+                        small.recycle()
+                        if (small !== frame) frame.recycle()
+                        for (j in pixels.indices) {
+                            rgb[3*j] = (pixels[j] ushr 16).toByte()
+                            rgb[3*j+1] = (pixels[j] ushr 8).toByte()
+                            rgb[3*j+2] = pixels[j].toByte()
+                        }
+                        sink.write(rgb)
+                    }
+                }
+            } finally { retriever.release() }
+            val out = File(dir,"test.mp4")
+            for (crisp in listOf(false,true)) {
+                val ms = kotlin.system.measureTimeMillis {
+                    val (first,last) = WanVideoNode.encodeClip(raw,out,canvasLoop=false,portrait=true,crisp=crisp)
+                    check(first.width == 720 && last.height == 1280)
+                    first.recycle()
+                    last.recycle()
+                }
+                report("Portrait export sharp=$crisp, $ms ms, " + out.length() + " bytes")
+                out.delete()
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
+    private fun durationCheck(w: Int, h: Int, exportOnly: Boolean = false) {
         val dir = java.nio.file.Files.createTempDirectory(targetContext.cacheDir.toPath(), "duration-").toFile()
         val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
         try {
             val base = StreamDraft(width = w, height = h)
-            val plan = requireNotNull(StreamLengths(base.lengths(), false).plan("10"))
-            val request = base.copy(frames = plan.frames, parts = plan.parts, trimTo = plan.trimTo)
-            check(request.outputFrames == 240)
+            val plan = if (exportOnly) StreamLength(243, 1, 240)
+                else requireNotNull(StreamLengths(base.lengths(), false).plan("10"))
+            val request = base.copy(frames = plan.frames, parts = plan.parts, trimTo = plan.trimTo, tail = plan.tail)
+            check(request.outputFrames == 240 && (exportOnly || request.tail == 22))
             val out = File(dir, "input.mp4")
             val staged = File(dir, "result.mp4")
             val audio = File(dir, "input.pcm")
@@ -601,7 +643,7 @@ class StreamDeviceCheck : Instrumentation() {
     override fun onStart() {
         try {
             val mode = options.getString("mode") ?: "setup"
-            check(mode in listOf("duration", "setup", "verify", "serial", "auto", "draft", "parts", "pair", "reverse", "link", "stop", "recovery"))
+            check(mode in listOf("portraitExport", "portrait720", "shortTail", "portrait", "duration", "setup", "verify", "serial", "auto", "draft", "parts", "pair", "reverse", "link", "stop", "recovery"))
             val activity = startActivitySync(Intent(targetContext, StudioActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as StudioActivity
             lateinit var setup: PocketSetup
@@ -609,9 +651,12 @@ class StreamDeviceCheck : Instrumentation() {
             await(180, { setup.status }, { setup.busy })
             check(setup.supported) { setup.status }
             report("Studio ready, arch " + setup.runtimeArch + ", MOSS " + setup.ready)
-            if (mode == "duration") {
+            if (mode == "portraitExport") {
+                portraitExportCheck()
+            } else if (mode == "duration") {
                 durationCheck(960, 544)
                 durationCheck(1152, 640)
+                durationCheck(720, 1280, exportOnly = true)
             } else if (mode == "recovery") {
                 recovery()
                 colourCheck()
@@ -661,17 +706,41 @@ class StreamDeviceCheck : Instrumentation() {
                 }
                 check(StreamStorage.ready(targetContext, ModelCatalog.MINIMAX_H3) &&
                     !stream.failedCheck(ModelCatalog.MINIMAX_H3)) { stream.status }
+                val portrait = mode == "portrait"
+                BackendProcess.diagnosticEnv = buildMap {
+                    if (portrait && options.getString("profile") == "true") put(OpTotals.PROFILE, "1")
+                    if (mode == "parts" && options.getString("reuse") == "check") put("PG_CHECK_REPEAT_TEXT", "1")
+                    if (mode == "parts" && options.getString("reuse") == "off") put("PG_NO_REPEAT_TEXT", "1")
+                }
                 fun render(name: String) {
                     val before = stream.preview
                     val video = File(targetContext.cacheDir, "video")
                     val existing = video.listFiles().orEmpty().filter { it.extension == "parts" }.toSet()
                     runOnMainSync {
-                        if (name != "replay") stream.draft = StreamDraft(
+                        if (name == "portrait720") {
+                            val audioMode = options.getString("speechTest") ?: "cleanup"
+                            require(audioMode in listOf("original", "studio", "cleanup", "both"))
+                            val precise = (options.getString("preciseAudio") ?: "false").toBooleanStrict()
+                            report("Speech test $audioMode, high precision $precise, seed 42")
+                            stream.draft = StreamDraft(
+                                scene = "A woman in a blue jacket walks toward the camera on a city sidewalk in warm evening light. She smiles as she speaks.",
+                                camera = "Steady tracking shot, medium framing.",
+                                voice = "Clear, relaxed adult female voice.",
+                                dialogue = "You know, sometimes I think we spend so much time worrying about tomorrow that we forget to enjoy what is right in front of us.",
+                                sound = "Gentle footsteps, light breeze.", seed = "42",
+                                preciseAudio = precise,
+                                studioMic = audioMode == "studio" || audioMode == "both",
+                                clearSpeech = audioMode == "cleanup" || audioMode == "both").portrait720()
+                            report("Source 288 x 512, export 720 x 1280, battery " + BatteryHeat.celsius(targetContext))
+                        } else if (name != "replay") stream.draft = StreamDraft(
                             scene = "A red paper boat drifts across a shallow pool. The camera stays still.",
-                            sound = "Gentle splashes and soft wind.", width = 384, height = 384,
-                            frames = 22, seed = "42", serial = name == "serial",
+                            sound = "Gentle splashes and soft wind.", width = if (portrait) 640 else 384,
+                            height = if (portrait) 1152 else 384,
+                            frames = if (portrait || name == "shortTail") 39 else 22,
+                            tail = if (name == "shortTail") 22 else null, seed = "42", serial = name == "serial" ||
+                                (portrait && options.getString("serial") == "true"),
                             compare = name == "auto" || name == "serial",
-                            parts = if (name == "parts" || name == "stop") 2 else 1)
+                            parts = if (name == "parts" || name == "stop" || name == "shortTail") 2 else 1)
                         stream.render(project = name == "draft", replay = name == "replay")
                     }
                     if (name == "stop") {
@@ -692,6 +761,11 @@ class StreamDeviceCheck : Instrumentation() {
                     await(1800, { name + " · " + stream.status + "\n" + stream.metrics }, { stream.active })
                     check(stream.preview != null && stream.preview != before) { stream.status + " " + stream.warning }
                     report(stream.details + "\n" + stream.comparison)
+                    if (mode == "parts" && options.getString("reuse") == "check")
+                        check("Prompt check equal" in stream.metrics) { "Prompt cache was missed or differed" }
+                    if (name == "portrait720") check("720 × 1280 · 240 frames" in stream.details)
+                    if (name == "shortTail") check("60 frames" in stream.details)
+                    if (portrait) BackendProcess.opTotals.lines().forEach { report(it) }
                     if (name == "draft") {
                         check(stream.canDecode) { "Missing AV latent" }
                         runOnMainSync {

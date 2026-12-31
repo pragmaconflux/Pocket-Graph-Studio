@@ -41,19 +41,24 @@ internal data class StreamDraft(
     val frames: Int = H3Node.framesFor(H3Node.DEFAULT_SECONDS),
     val seed: String = "0",
     val serial: Boolean = false,
-    val trimTo: Int? = null
+    val trimTo: Int? = null,
+    val tail: Int? = null,
+    val crispPicture: Boolean = true,
+    val clearSpeech: Boolean = false,
+    val studioMic: Boolean = false,
+    val preciseAudio: Boolean = false
 ) {
     val seedNumber: Int? get() = seed.trim().takeIf { value ->
         value.isNotEmpty() && value.all { it in '0'..'9' }
     }?.toIntOrNull()
 
-    val totalFrames get() = 1 + (frames - 1) * parts
+    val totalFrames get() = (frames - 1) * (parts - 1) + (tail ?: frames)
     val outputFrames get() = trimTo ?: totalFrames
     val diskBytes get() = remainingDiskBytes(0)
 
     fun remainingDiskBytes(done: Int): Long {
         require(done in 0..parts)
-        val held = if (done == 0) 0 else 1 + (frames - 1) * done
+        val held = if (done == parts) totalFrames else if (done == 0) 0 else 1 + (frames - 1) * done
         val staging = if (done == parts) 0 else frames
         return maxOf(1L shl 30, (512L shl 20) + 3L * width * height * (totalFrames - held + staging))
     }
@@ -84,7 +89,14 @@ internal data class StreamDraft(
                 if (done > 0) " Your saved parts are still available." else ""
         }
     }
-    val canProject get() = !refWeights && input == ClipInput.TEXT && parts == 1 && !compare
+    // The one-pass preset is separate from the standard H3 size grid.
+    fun portrait720() = copy(width = 288, height = 512, frames = 243, parts = 1, trimTo = 240, tail = null)
+    fun standardSize() = if (portraitExport) copy(width = 384, height = 384) else this
+    val portraitExport get() = width == 288 && height == 512 && frames == 243 && parts == 1 &&
+        trimTo == 240 && input == ClipInput.TEXT && !refWeights
+    val outputWidth get() = if (portraitExport) 720 else width
+    val outputHeight get() = if (portraitExport) 1280 else height
+    val canProject get() = !portraitExport && !refWeights && input == ClipInput.TEXT && parts == 1 && !compare
     val useReference get() = refWeights || input == ClipInput.REFERENCE
     val spec get() = if (useReference) ModelCatalog.MINIMAX_H3_REF else ModelCatalog.MINIMAX_H3
     val structured get() = "subject_definitions:" in scene || H3Prompt.OFFICIAL in scene
@@ -96,11 +108,20 @@ internal data class StreamDraft(
         }
     }
 
+    val hasSpokenLine get() = dialogue.isNotBlank() || reply.isNotBlank()
+
+    private fun soundscape(): String {
+        val ambient = sound.trim().ifBlank { "Natural sounds of the scene." }
+        if (!studioMic || !hasSpokenLine) return ambient
+        return "Close-miked studio dialogue with a natural, full-bodied tone, crisp consonants and minimal echo. " +
+            "The voice stays clear above quiet background sounds. " + ambient
+    }
+
     fun prompt(): String {
         if (structured) return H3Prompt.build(scene, frames)
         val first = when {
             voice.isNotBlank() -> "S1: " + voice.trim()
-            dialogue.isNotBlank() || reply.isNotBlank() -> "S1: The main speaker in the scene, natural voice."
+            hasSpokenLine -> "S1: The main speaker in the scene, natural voice."
             else -> "N/A - no speaking character."
         }
         val subject = if (reply.isBlank()) first else first + "\nS2: " +
@@ -125,13 +146,14 @@ internal data class StreamDraft(
             "detailed_description:\nThe target video lasts 0 seconds.\n[Shot 1] " +
                 listOf(scene.trim(), lighting.trim(), camera.trim()).filter { it.isNotBlank() }.joinToString(" ") +
                 line + response + finish,
-            "overall_soundscape:\n" + sound.trim().ifBlank { "Natural sounds of the scene." },
+            "overall_soundscape:\n" + soundscape(),
             "non_diegetic_music:\nN/A - no score."
         ).joinToString("\n\n"), frames)
     }
 
     fun workflow(actualSeed: Int): Workflow {
         require(parts in 1..WanParts.MAX && (input != ClipInput.REFERENCE || parts == 1))
+        require(tail == null || (parts > 1 && tail in H3Node.LENGTHS && tail < frames))
         val recipe = if (input == ClipInput.REFERENCE) h3ReferenceWorkflow() else h3VideoWorkflow(input == ClipInput.FIRST)
         // Deliberately leave the gallery sink out. Save copies this exact, reviewed MP4.
         val nodes = recipe.graph.nodes.filterNot { it.type == "core.output" }.map { node ->
@@ -426,7 +448,7 @@ internal class StreamCore(
                 else -> "auto"
             }
             runDescription = "Render path " + path + "\n" + request.spec.label + " · " + request.input.label + " · " +
-                request.width + " × " + request.height + " · " + request.outputFrames + " frames · seed " + actual +
+                request.outputWidth + " × " + request.outputHeight + " · " + request.outputFrames + " frames · seed " + actual +
                 "\nLive draft " + request.live + " · compare " + request.compare + " · forced sequential " + request.serial
             exclusive {
                 val spec = request.spec
@@ -509,7 +531,7 @@ internal class StreamCore(
                         exports.staged(file, file.length(), previousClip)
                         preview = file
                         if (previousClip == null) previous?.delete()
-                        details = request.width.toString() + " × " + request.height + " · " + request.totalFrames + " frames · seed " +
+                        details = request.outputWidth.toString() + " × " + request.outputHeight + " · " + request.outputFrames + " frames · seed " +
                             actual + "\n" + tracks
                         status = readyMessage(project)
                     }

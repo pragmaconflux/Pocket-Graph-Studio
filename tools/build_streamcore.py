@@ -89,6 +89,45 @@ def runner(s):
         LOG_INFO("%s streamed step''')
 
 def video(s):
+    # Cache before attaching frame-specific latents. A vision encoder can read
+    # the changing keyframe during conditioning and must never use this path.
+    s = replace(s, """        embeds.cond              = sd->cond_stage_model->get_learned_condition(sd->n_threads,
+                                                                               condition_params);""", """
+        static streamcore::PromptCache<Conditioner, SDCondition> pg_prompt;
+        auto pg_model = std::dynamic_pointer_cast<LLMEmbedder>(sd->cond_stage_model);
+        const bool pg_text = std::getenv("PG_REPEAT_TEXT") && !std::getenv("PG_NO_REPEAT_TEXT") &&
+            sd_version_is_minimax_h3(sd->version) && pg_model && pg_model->llm &&
+            !pg_model->llm->enable_vision && latents.minimax_presentation_refs.empty() &&
+            !request.use_uncond && !request.use_high_noise_uncond;
+        if (pg_text && pg_prompt.lookup(sd->cond_stage_model, condition_params.text,
+                                       request.clip_skip, embeds.cond)) {
+            if (std::getenv("PG_CHECK_REPEAT_TEXT")) {
+                // Instrumentation only. Compare BEFORE per-frame inputs are attached.
+                const auto began = ggml_time_ms();
+                auto reference = sd->cond_stage_model->get_learned_condition(sd->n_threads, condition_params);
+                auto same = [](const auto& a, const auto& b) {
+                    return a.shape() == b.shape() && a.numel() == b.numel() &&
+                        (a.empty() || std::memcmp(a.data(), b.data(), a.numel() * sizeof(*a.data())) == 0);
+                };
+                // H3 without vision uses text states and token tags. The video path
+                // sets the vector, concat and position inputs below for every part.
+                if (!same(reference.c_crossattn, embeds.cond.c_crossattn) ||
+                    !same(reference.c_token_types, embeds.cond.c_token_types) ||
+                    !reference.extra_c_crossattns.empty() || !embeds.cond.extra_c_crossattns.empty()) {
+                    LOG_ERROR("PG_PROMPT_CHECK mismatch");
+                    embeds.cond = std::move(reference);
+                } else {
+                    LOG_INFO("PG_PROMPT_CHECK equal %d ms", int(ggml_time_ms() - began));
+                }
+            }
+            LOG_INFO("PG_REPEAT_TEXT hit");
+        } else {
+            embeds.cond = sd->cond_stage_model->get_learned_condition(sd->n_threads, condition_params);
+            if (pg_text && !embeds.cond.c_crossattn.empty() &&
+                embeds.cond.c_crossattn.numel() <= 4194304) {
+                pg_prompt.store(sd->cond_stage_model, condition_params.text, request.clip_skip, embeds.cond);
+            }
+        }""")
     # Only a single-pass H3 replay may bypass conditioning. Keep all packed
     # layout checks before decoding and the original generation path otherwise.
     s = replace(s, "        ImageGenerationEmbeds embeds = prepare_video_generation_embeds(sd,", """
@@ -159,6 +198,72 @@ def video(s):
         int64_t sampling_end = ggml_time_ms();
         if (final_latent.empty()) {""")
 
+def h3_decoder(s):
+    # Overlay the local headers without modifying the shared source tree.
+    pipeline = next(Path(c["file"]).parent for c in commands if Path(c["file"]).name == "model_builders.cpp")
+    audio = pipeline.parent / "model/vae/minimax_h3_audio_vae.hpp"
+    require(sha(audio) == "7f1767d384e242fab7b5ee678876e18cee6c2fff2b2d1de501bc2dc848016c9c", "Unexpected H3 audio decoder")
+    vocoder = audio.read_text(encoding="utf8")
+    require(vocoder.count("LTXV::Activation1D") == 6, "Unexpected H3 activation layout")
+    vocoder = vocoder.replace("LTXV::Activation1D", "streamcore::AudioActivation")
+    (out/"pg_h3_audio.hpp").write_text('#include "h3_audio_ggml.hpp"\n' + vocoder, encoding="utf8")
+    s = replace(s, '#include "model/vae/minimax_h3_audio_vae.hpp"', '#include "pg_h3_audio.hpp"')
+    header = pipeline.parent / "model/vae/minimax_h3_vae.hpp"
+    require(sha(header) == "d27ae5f87b8b18a32db9fd3236ac6f0d6577080ccb27e2a8f48eaca587533fd0", "Unexpected H3 decoder")
+    old = """GGML_ASSERT(plan.tiles.size() == static_cast<size_t>(num_chunks));
+            auto result = process_vae_temporal_tiles(input, plan,"""
+    new = """GGML_ASSERT(plan.tiles.size() == static_cast<size_t>(num_chunks));
+            auto result = streamcore::join_h3(input, plan, frames_per_chunk - frame_pre_padding, frame_overlap,"""
+    code = replace(header.read_text(encoding="utf8"), old, new)
+    code = replace(code, "    sd::Tensor<float> rope_cache;", """    sd::Tensor<float> rope_cache;
+        streamcore::PositionKey<5> pg_rope_key;""")
+    code = replace(code, """                rope_cache = build_rope(input.shape()[0],
+                                        input.shape()[1],
+                                        input.shape()[2]);""", """                const auto& dims = input.shape();
+                pg_rope_key.ensure(rope_cache, {dims[0], dims[1], dims[2], config.patch_size_t,
+                                             int64_t(config.vit_decoder_2d)}, [&] {
+                    return build_rope(dims[0], dims[1], dims[2]);
+                });""")
+    code = replace(code, "first   = blend_temporal(overlap, first, frame_overlap);",
+                   """if (!streamcore::blend_h3(overlap, first, frame_overlap))
+                        first = blend_temporal(overlap, first, frame_overlap);""")
+    moss = pipeline.parent / "model/diffusion/moss_image.hpp"
+    require(sha(moss) == "b98b85aae2c6c3921815cae137a86fa7e7ee3ff1c4e8c4a1397560bdc62ede8d", "Unexpected MOSS runner")
+    image = replace(moss.read_text(encoding="utf8"), "struct MOSSImageRunner : public DiffusionModelRunner {",
+                    """struct MOSSImageRunner : public DiffusionModelRunner {
+        streamcore::PositionKey<4> pg_position_key;""")
+    image = replace(image, "                std::vector<std::vector<float>> ids;", """
+                pg_position_key.ensure(pe_data, {w, h, nt, config.head_dim}, [&] {
+                std::vector<std::vector<float>> ids;
+                ids.reserve(static_cast<size_t>(h*w + nt));""")
+    image = replace(image, "pe_data = Rope::embed_nd(ids, 1, 10000.f, std::vector<int>(4, static_cast<int>(config.head_dim / 4)));",
+                    """return Rope::embed_nd(ids, 1, 10000.f, std::vector<int>(4, static_cast<int>(config.head_dim / 4)));
+                });""")
+    (out/"pg_moss_image.hpp").write_text('#include "h3_decode.hpp"\n' + image, encoding="utf8")
+    s = replace(s, '#include "model/diffusion/moss_image.hpp"', '#include "pg_moss_image.hpp"')
+    (out/"pg_h3_vae.hpp").write_text('#include "h3_decode.hpp"\n' + code, encoding="utf8")
+    return replace(s, '#include "model/vae/minimax_h3_vae.hpp"', '#include "pg_h3_vae.hpp"')
+
+def sampler(_):
+    # Use the same guidance overlay as the pinned archive. The scalar multiply
+    # takes its lhs by value. Transfer the dead prediction instead of cloning it.
+    path = base/"diffusion_engine.cpp"
+    require(sha(path) == "f2e4680d818cbf47227a0e7c4fe722b04bd3eb8f04ce3732455cd01f5c082aeb", "Unexpected guidance source")
+    s = replace(path.read_text(encoding="utf8"),
+        "denoised = guided.pred * c_out + x * c_skip;",
+        "denoised = std::move(guided.pred) * c_out + x * c_skip;")
+    # Spectrum prediction needs the last tensor across calls. For normal runs
+    # transfer the finished buffer only after masking, preview and progress.
+    s = replace(s, """        output.pred = denoised;
+        return output;
+    };""", """        if (cache_runtime.spectrum_enabled) output.pred = denoised;
+        else output.pred = std::move(denoised);
+        return output;
+    };""")
+    # The final assignment after masking and preview is the only one observed.
+    return replace(s, """        output.pred = denoised;
+        if (needs_uncond_denoised)""", "        if (needs_uncond_denoised)")
+
 def draft_wrapper():
     # The fixed ABI returns a list. Keep it compact and expand only at the synchronous sink.
     source = cache/"pg35/cpp/dit/DitEngine.cpp"
@@ -186,7 +291,8 @@ def draft_wrapper():
     return target, obj
 
 wrapper, wrapper_obj = draft_wrapper()
-objects = [compile_unit("ggml_runner.cpp", runner), compile_unit("video.cpp", video)]
+objects = [compile_unit("ggml_runner.cpp", runner), compile_unit("video.cpp", video),
+           compile_unit("model_builders.cpp", h3_decoder), compile_unit("diffusion_engine.cpp", sampler)]
 lib = out / "libstable-diffusion.a"
 shutil.copyfile(base/lib.name, lib)
 subprocess.run([ndk/"llvm-ar.exe","rcs",lib,*objects],check=True)
@@ -204,7 +310,7 @@ require(count==1,"Missing shared model adapter")
 subprocess.run(cmd,cwd=build,check=True)
 data = output.read_bytes()
 require(data[:4]==b"\x7fELF" and data[18:20]==b"\xb7\x00","Expected arm64")
-for key in (b"draft frame delivery stopped", b"PG_STREAM depth", b"PG_AV_REPLAY conditioning_skipped", b"PG_AV_SAVED", b"PG_CFG_FADE", b"PG_MOSS_CONTEXT_8192", b"PG_SFT4", b"PG_DENOISE4", b"NM_H3_CLIPPROJ"):
+for key in (b"PG_H3_AUDIO_F32", b"draft frame delivery stopped", b"PG_STREAM depth", b"PG_REPEAT_TEXT hit", b"PG_AV_REPLAY conditioning_skipped", b"PG_AV_SAVED", b"PG_CFG_FADE", b"PG_MOSS_CONTEXT_8192", b"PG_SFT4", b"PG_DENOISE4", b"NM_H3_CLIPPROJ"):
     require(key in data, "Missing "+repr(key))
 def exports(path):
     lines = subprocess.check_output([ndk/"llvm-nm.exe","--dynamic","--defined-only",path],text=True)

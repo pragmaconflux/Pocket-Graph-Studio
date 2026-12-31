@@ -7,7 +7,7 @@ import java.nio.ShortBuffer
 import kotlinx.coroutines.CancellationException
 
 /** Sequential NMA1 conversion. Scratch space stays fixed even for long multipart clips. */
-internal class StreamPcm(private val input: DataInputStream, length: Long, compare: Boolean = false) {
+internal class StreamPcm(private val input: DataInputStream, length: Long, compare: Boolean = false, speech: Boolean = false) {
     private val hash = if (compare) java.security.MessageDigest.getInstance("SHA-256") else null
     val rate: Int
     val channels: Int
@@ -29,6 +29,29 @@ internal class StreamPcm(private val input: DataInputStream, length: Long, compa
         count = (frames * channels).toInt()
     }
 
+    // Only the fixed ten-second speech preset buffers a whole track.
+    private var pending = speech && rate == 32000 && channels == 2 && count <= 12 * rate * channels
+    private var cleaned: FloatArray? = null
+
+    private fun prepareSpeech(cancelled: () -> Boolean) {
+        val source = FloatArray(count)
+        var offset = 0
+        while (offset < count) {
+            if (cancelled()) throw CancellationException("Audio conversion stopped")
+            val n = minOf(shorts.size, count - offset)
+            input.readFully(bytes, 0, n * 4)
+            hash?.update(bytes, 0, n * 4)
+            for (i in 0 until n) {
+                val x = floats[i]
+                require(x.isFinite()) { "Invalid audio sample." }
+                source[offset + i] = x
+            }
+            offset += n
+        }
+        cleaned = VoiceCleanup().process(source) { cancelled() }
+        pending = false
+    }
+
     fun finishDigest(): String {
         check(position == count)
         return checkNotNull(hash).digest().joinToString("") { "%02x".format(it) }
@@ -36,16 +59,20 @@ internal class StreamPcm(private val input: DataInputStream, length: Long, compa
 
     fun feed(out: ShortBuffer, n: Int, cancelled: () -> Boolean) {
         require(n in 1..(count - position) && n <= out.remaining() && n % channels == 0)
+        if (pending) prepareSpeech(cancelled)
+        val speech = cleaned
         var left = n
         while (left > 0) {
             if (cancelled()) throw CancellationException("Audio conversion stopped")
             val amount = minOf(shorts.size, left)
-            input.readFully(bytes, 0, amount * 4)
-            hash?.update(bytes, 0, amount * 4)
+            if (speech == null) {
+                input.readFully(bytes, 0, amount * 4)
+                hash?.update(bytes, 0, amount * 4)
+            }
             for (i in 0 until amount) {
-                val sample = floats[i]
-                require(sample.isFinite()) { "Invalid audio sample." }
-                shorts[i] = (sample.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                val value = speech?.get(position + i) ?: floats[i]
+                require(value.isFinite()) { "Invalid audio sample." }
+                shorts[i] = (value.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
             }
             out.put(shorts, 0, amount)
             left -= amount

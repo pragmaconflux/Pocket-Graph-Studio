@@ -139,8 +139,8 @@ object AudioMux {
      * untouched) when anything fails: a clip without sound beats no clip, and the log says so.
      */
     fun muxPcm(clip: File, pcm: File, cancelled: () -> Boolean = { false },
-               digest: ((String) -> Unit)? = null, log: (String) -> Unit): Boolean =
-        muxSource(clip, pcm, null, cancelled, digest, log)
+               digest: ((String) -> Unit)? = null, speech: Boolean = false, log: (String) -> Unit): Boolean =
+        muxSource(clip, pcm, null, cancelled, digest, log, speech)
 
     internal fun muxParts(clip: File, raw: File, format: File, cancelled: () -> Boolean,
                           digest: ((String) -> Unit)? = null, log: (String) -> Unit): Boolean {
@@ -149,11 +149,11 @@ object AudioMux {
     }
 
     private fun muxSource(clip: File, pcm: File, header: ByteArray?, cancelled: () -> Boolean,
-                          digest: ((String) -> Unit)?, log: (String) -> Unit): Boolean {
+                          digest: ((String) -> Unit)?, log: (String) -> Unit, speech: Boolean = false): Boolean {
         return try {
             pcm.inputStream().use { stream ->
                 val source = if (header == null) stream else java.io.SequenceInputStream(header.inputStream(), stream)
-                val sound = StreamPcm(java.io.DataInputStream(source), stream.channel.size() + (header?.size ?: 0), digest != null)
+                val sound = StreamPcm(java.io.DataInputStream(source), stream.channel.size() + (header?.size ?: 0), digest != null, speech)
                 encodePcm(clip, sound.rate, sound.channels, sound.count, log, cancelled) { buffer, _, n ->
                     sound.feed(buffer, n, cancelled)
                 }.also { encoded -> if (encoded) digest?.invoke(sound.finishDigest()) }

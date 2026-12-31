@@ -121,6 +121,21 @@ static void check_projection() {
 }
 
 int main(int argc, char** argv) {
+    streamcore::PromptCache<int, std::vector<int>> prompts;
+    auto model = std::make_shared<int>(1);
+    std::vector<int> result;
+    assert(!prompts.lookup(model, "speech", 1, result));
+    prompts.store(model, "speech", 1, {1, 2});
+    assert(!prompts.lookup(model, "changed", 1, result));
+    assert(!prompts.lookup(model, "speech", 2, result));
+    assert(!prompts.lookup(std::make_shared<int>(1), "speech", 1, result));
+    assert(prompts.lookup(model, "speech", 1, result));
+    result[0] = 7;
+    assert(prompts.lookup(model, "speech", 1, result) && result[0] == 1);
+    std::weak_ptr<int> prior = model;
+    model.reset();
+    assert(prior.expired());
+    assert(!prompts.lookup(model, "speech", 1, result));
     check_projection();
     check_frames(1,1,1,16,16,1);
     check_frames(9,5,7,143,77,22);

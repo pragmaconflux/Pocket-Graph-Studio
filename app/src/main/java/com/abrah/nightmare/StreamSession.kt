@@ -54,6 +54,10 @@ internal class StreamSession(
         }
     }
 
+    val portraitExport get() = recipe.portraitExport
+    val crispPicture get() = portraitExport && recipe.crispPicture
+    val clearSpeech get() = portraitExport && recipe.clearSpeech
+    val tail get() = recipe.tail
     val stats = StreamPolicy.Stats()
     private val am = checkNotNull(app.getSystemService(ActivityManager::class.java))
     private val power = checkNotNull(app.getSystemService(PowerManager::class.java))
@@ -201,6 +205,8 @@ internal class StreamSession(
         return buildMap {
             put("NM_SEG_PRELOAD", if (overlap) "1" else "0")
             put("PG_STREAM_DEPTH", depth.toString())
+            if (portraitExport && recipe.preciseAudio) put("PG_H3_AUDIO_F32", "1")
+            if (recipe.parts > 1 && !recipe.useReference) put("PG_REPEAT_TEXT", "1")
             if (latent != null) {
                 if (replay) put("PG_AV_READ", latent.absolutePath)
                 else {

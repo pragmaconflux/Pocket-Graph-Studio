@@ -34,12 +34,14 @@ internal object StreamRecovery {
         put("dialogue", d.dialogue)
         put("reply", d.reply)
         put("sound", d.sound)
+        if (d.studioMic) put("studioMic", true)
         put("parts", d.parts)
         put("continuation", d.continuation)
         put("lockColour", d.lockColour)
         put("width", d.width)
         put("height", d.height)
         put("frames", d.frames)
+        d.tail?.let { put("tail", it) }
         d.trimTo?.let { put("trimTo", it) }
         put("refWeights", d.refWeights)
         put("serial", d.serial)
@@ -54,13 +56,16 @@ internal object StreamRecovery {
             ending = json.getString("ending"), voice = json.getString("voice"),
             secondVoice = json.getString("secondVoice"), dialogue = json.getString("dialogue"),
             reply = json.getString("reply"), sound = json.getString("sound"),
+            studioMic = json.optBoolean("studioMic", false),
             parts = json.getInt("parts"), continuation = json.getString("continuation"),
             lockColour = json.getBoolean("lockColour"), width = json.getInt("width"),
             height = json.getInt("height"), frames = json.getInt("frames"),
+            tail = if (json.has("tail")) json.getInt("tail") else null,
             trimTo = if (json.has("trimTo")) json.getInt("trimTo") else null,
             refWeights = json.getBoolean("refWeights"), serial = json.getBoolean("serial"),
             compare = json.getBoolean("compare"), live = json.getBoolean("live"))
         require(draft.seed.toInt() > 0 && draft.scene.isNotBlank() && draft.frames in H3Node.LENGTHS)
+        require(draft.tail == null || (draft.parts > 1 && draft.tail in H3Node.LENGTHS && draft.tail < draft.frames))
         require(draft.trimTo == null || draft.trimTo in 22 until draft.totalFrames)
         require(draft.width in 1..4096 && draft.height in 1..4096)
         return draft
@@ -85,7 +90,7 @@ internal object StreamRecovery {
             require(info.isRegularFile)
             body.put(file.name, stamp(info))
         }
-        require(t.resume(d.parts, d.frames, d.width, d.height, 24, true)?.first == d.parts)
+        require(t.resume(d.parts, d.frames, d.width, d.height, 24, true, d.tail ?: d.frames)?.first == d.parts)
         java.io.RandomAccessFile(t.raw, "r").use {
             StreamCheckpoint.validatePart(it, com.abrah.nightmare.npu.WanVideoNode.nmvHeader(
                 d.width, d.height, d.totalFrames, 24), 3L * d.width * d.height * d.totalFrames)
@@ -341,7 +346,7 @@ internal object StreamRecovery {
                 bytes = Math.addExact(bytes, info.size())
                 stamp(info)
             }
-            checkpoint.resume(draft.parts, draft.frames, draft.width, draft.height, 24, true)?.let {
+            checkpoint.resume(draft.parts, draft.frames, draft.width, draft.height, 24, true, draft.tail ?: draft.frames)?.let {
                 val proof = if (it.first == draft.parts && json.has("completion"))
                     identity(cache, key, draft)?.takeIf { hash -> hash == json.optString("completion") }
                     else null

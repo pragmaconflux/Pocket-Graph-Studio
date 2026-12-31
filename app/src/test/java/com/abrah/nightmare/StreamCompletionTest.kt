@@ -29,6 +29,33 @@ class StreamCompletionTest {
         }
     }
 
+    @Test fun recoveryKeepsStudioMicAndRejectsDifferentSoundDirection() {
+        prepare()
+        val speech = d.copy(dialogue = "Look!", studioMic = true)
+        StreamRecovery.remember(cache, key, speech, true)
+        assertEquals(speech, requireNotNull(StreamRecovery.find(cache)).draft)
+        assertNull(StreamRecovery.find(cache, speech.copy(studioMic = false)))
+    }
+
+    @Test fun recoveryKeepsReducedLastSectionAndExactTrim() {
+        prepare()
+        val planned = d.copy(frames = 39, tail = 22, trimTo = 58)
+        part(".parts").writeText("2 60")
+        part(".audio.fmt").writeText("32000 2 80000")
+        RandomAccessFile(part(".audio"), "rw").use { it.setLength(80000L * 8) }
+        RandomAccessFile(part(".nmv"), "rw").use {
+            it.write(WanVideoNode.nmvHeader(384, 384, 60, 24))
+            it.setLength(20 + 60L * 384 * 384 * 3)
+        }
+        StreamRecovery.remember(cache, key, planned, true)
+        val saved = requireNotNull(StreamRecovery.find(cache))
+        assertEquals(planned, saved.draft)
+        assertEquals(58, saved.draft.outputFrames)
+        assertNotNull(StreamRecovery.completedTracks(cache, saved))
+        assertNull(StreamRecovery.find(cache, planned.copy(tail = null)))
+        assertNull(StreamRecovery.find(cache, planned.copy(trimTo = 57)))
+    }
+
     @Test fun multipleScenesKeepIndependentTracksAndCompletionProofs() {
         prepare()
         StreamRecovery.remember(cache, key, d, true)

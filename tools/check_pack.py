@@ -54,6 +54,7 @@ with zipfile.ZipFile(apk) as z:
         lib=engine_zip.read("libdit_engine.so")
         check_engine(lib)
         print("Verified StreamCore draft, replay and prefetch markers and external weight exclusions")
+        require(b"PG_H3_AUDIO_F32" in lib, "Missing H3 precision audio decoder")
         require(b"PG_MOSS_CONTEXT_8192" in lib,"Missing extended MOSS prompt support")
         require(b"PG_SUBTRACT_ACK" in lib and b"NM_TE_CACHE" in lib, "Experimental engine missing")
         speed = b"moss_sft_4step_rank_64_lora.safetensors"

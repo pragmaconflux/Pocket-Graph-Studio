@@ -130,7 +130,7 @@ internal object StreamStorage {
     suspend fun stage(clip: Value.Video, request: StreamDraft, destination: File,
                       release: () -> Unit): String {
         currentCoroutineContext().ensureActive()
-        check(clip.frames == request.totalFrames && clip.w == request.width && clip.h == request.height) {
+        check(clip.frames == request.totalFrames && clip.w == request.outputWidth && clip.h == request.outputHeight) {
             "Output dimensions or frame count changed. Export stopped."
         }
         val context = currentCoroutineContext()
