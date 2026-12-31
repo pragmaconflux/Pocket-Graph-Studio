@@ -646,9 +646,15 @@ class StreamDeviceCheck : Instrumentation() {
         val hashes = checkNotNull(stream.comparisonHashes)
         check(stream.canReuseScene && !stream.sceneNeedsUpdate && !stream.projected)
         val power = checkNotNull(targetContext.getSystemService(android.os.PowerManager::class.java))
-        await(600, { "Waiting for cooler edit" }) {
+        val useFrames = options.getString("keepFrames") == "true"
+        if (useFrames) check(stream.hasFrames && stream.canUseFrames) { "Decoded tracks were not retained" }
+        // A warm phone can need more than ten minutes after a full render.
+        // Record this test-only pause separately from the timed quick edit.
+        val coolingStarted = SystemClock.elapsedRealtime()
+        await(1800, { "Waiting for cooler edit" }) {
             power.currentThermalStatus >= 2 || (BatteryHeat.celsius(targetContext) ?: 99.0) > 36.0
         }
+        report("Cooling before resize " + (SystemClock.elapsedRealtime() - coolingStarted) + " ms")
         val battery = checkNotNull(targetContext.getSystemService(android.os.BatteryManager::class.java))
         check(battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) >= 25)
         val menu = checkNotNull(stream.sceneResizeBase).resizeChoices()
@@ -661,13 +667,14 @@ class StreamDeviceCheck : Instrumentation() {
             check(!stream.canReuseScene && stream.sceneResizeBase == null)
             stream.draft = current.scaled(choice.keepingProcessing(current.scale))
             check(stream.sceneNeedsUpdate && stream.canReuseScene)
+            if (useFrames) check(stream.canUseFrames) { "Selected size cannot reuse the retained frames" }
             stream.render(reuseScene = true)
         }
         await(1200, { "Quick edit · " + stream.status }, { stream.active })
         val edited = checkNotNull(stream.preview)
         check(edited != original && edited.isFile && !stream.projected && !stream.sceneNeedsUpdate)
         check("0 diffusion steps" in stream.metrics)
-        if (options.getString("keepFrames") == "true") {
+        if (useFrames) {
             check("Saved frames used, skipped prompt encoding and decoding" in stream.metrics)
             check("Video decode" !in stream.metrics && "Audio decode" !in stream.metrics)
         } else check("Latent replay · skipped prompt encoding" in stream.metrics)

@@ -1,0 +1,4 @@
+test,source,original,resize_target,seed,render_ms,render_wait_ms,test_cooldown_ms,resize_ms,resize_encode_ms,resize_video_bps,frames,video_ms,audio_ms,audio_offset_ms,output_audio_matches_input,resize_status
+rebuild tracks,352x416,928x1088,544x640,42,691905,0,,144953,9391,3661432,240,10000,10000,0,yes,passed
+keep frames,352x416,928x1088,544x640,42,877145,0,600000,,,,,,,,,cooldown timeout before edit
+keep frames,352x416,928x1088,544x640,42,1625642,800239,548658,3468,3225,1396816,240,10000,10000,0,yes,passed
