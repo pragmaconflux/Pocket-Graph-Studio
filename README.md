@@ -7,7 +7,7 @@
 You build a workflow by connecting nodes: models, prompts, a sampler, detail and upscale steps, then save. The phone's own Snapdragon NPU runs the [MOSS-Image](https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT) model. The app has no network permission, so prompts and pictures stay on the phone. There is no account, server or subscription.
 
 - **[Watch the H3 samples and see Galaxy S26 Ultra timings](#streamcore-video-samples)** · 1.0.0-rc1 prerelease
-- **[Download the 1.0.0-rc1 Android APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v1.0.0-rc1/Pocket-Graph-Studio-1.0.0-rc1-video-controls-debug.apk)**
+- **[Download the updated 1.0.0-rc1 Android APK with StreamCore audio](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v1.0.0-rc1/Pocket-Graph-Studio-1.0.0-rc1-streamcore-audio-debug.apk)**
 - **[Test results and pictures](docs/TESTING.md#results)**: speed, heat and memory on a real phone
 - **[User guide](docs/GUIDE.md)**: how to use the app
 - **[Model files](docs/MODELS.md)**: what each file is and where it came from
@@ -70,7 +70,7 @@ All results here use the 4-step LoRA.
 
 **[Watch with sound](docs/samples/walk-720p.mp4)** · [Download the benchmark CSV](docs/samples/walk-720p.csv)
 
-A Galaxy S26 Ultra took **14 minutes 45 seconds** to generate this clip entirely on the phone. This experimental build came after the published 1.0.0-rc1 APK. FastH3 generated 243 frames at 288 × 512 in one pass using seed 42. Studio upscaled them to 720 × 1280 and kept 240 frames at 24 fps. The picture and sound each last exactly 10 seconds. Fine detail is limited by the source resolution.
+A Galaxy S26 Ultra took **14 minutes 45 seconds** to generate this clip entirely on the phone. This sample was recorded on an earlier test build before the new audio controls. It serves as a baseline for listening tests. FastH3 generated 243 frames at 288 × 512 in one pass using seed 42. Studio upscaled them to 720 × 1280 and kept 240 frames at 24 fps. The picture and sound each last exactly 10 seconds. Fine detail is limited by the source resolution.
 
 This was one cold-weather run. The battery started at 7.0 °C and peaked at 30.9 °C. The 885.19 seconds include encoding through preview readiness and exclude saving to Movies. Indoor performance may differ.
 
@@ -94,6 +94,18 @@ These two clips came from earlier MiniMax H3 runs on a Galaxy S26 Ultra. Select 
 
 ## StreamCore in 1.0.0-rc1
 
+The updated APK includes **720p portrait · 10 seconds** under **MiniMax H3 video → Text → FastH3 → Resolution**. It generates a single 288 × 512 clip and upscales it to 720 × 1280. See the [video guide](docs/GUIDE.md#make-a-video) for setup.
+
+Three optional controls let you test speech at different stages. Each starts off.
+
+| Control | What it changes |
+| --- | --- |
+| Studio mic | Asks H3 for close, clear speech with less echo when you enter a spoken line. This can also change the picture. |
+| High precision audio | Uses 32-bit calculations in the H3 decoder's resampling filters on the portrait preset. |
+| Clearer speech | Brightens voices and reduces background noise before encoding on the portrait preset. Narrows stereo sound. |
+
+The [decoder tests](docs/STREAMCORE.md#high-precision-audio-experimental) checked the math on a PC. We still need a phone comparison to measure the effect on voice quality and render time.
+
 Choose a resolution preset or enter width and height, then type the total length in seconds. Studio chooses the fewest supported parts, joins them and trims the end. **Adjust parts** provides manual control. **Show details** reveals performance measurements during generation. Interrupted jobs can resume from saved parts.
 
 
@@ -106,13 +118,13 @@ H3 weights are separate. The [H3 license](https://huggingface.co/MiniMaxAI/MiniM
 
 ## Install
 
-The [1.0.0-rc1 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v1.0.0-rc1) includes a debug-signed ARM64 APK. See the [tagged source](https://github.com/pragmaconflux/Pocket-Graph-Studio/tree/v1.0.0-rc1) for the matching build. Download [MOSS](docs/MODELS.md) or [MiniMax H3](docs/STREAMCORE.md) weights separately.
+The [1.0.0-rc1 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v1.0.0-rc1) includes two debug-signed ARM64 builds. Choose **streamcore-audio** for the [updated engine](https://github.com/pragmaconflux/Pocket-Graph-Studio/tree/520e95b284b1c7c97c7260ebf6e6f10141d9b818). The original **video-controls** APK matches the [original tag](https://github.com/pragmaconflux/Pocket-Graph-Studio/tree/v1.0.0-rc1). Download [MOSS](docs/MODELS.md) or [MiniMax H3](docs/STREAMCORE.md) weights separately.
 
-APK SHA-256 `7ad880a5436217b64f173481480a8ec9cfb0a97b5a64b18b72469435e3d0c17b`
+APK SHA-256 `1c42afdc9d9f97a8842f5e2317759fdcbbb74201cb37f8dd75ab760149069fd8`
 
 Save any open previews before updating. Installing an update restarts Studio. For video, open **Menu → MiniMax H3 video** after installation and follow the [video guide](docs/STREAMCORE.md). Steps 2–6 below set up MOSS for images.
 
-1. Download `Pocket-Graph-Studio-1.0.0-rc1-video-controls-debug.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
+1. Download `Pocket-Graph-Studio-1.0.0-rc1-streamcore-audio-debug.apk` and open it on the phone. To update, install over the old version. Do not uninstall first, because that deletes imported models.
 2. On a PC, download the MOSS files into one folder. If you have a split pack, put [`join-models.ps1`](tools/join-models.ps1) in that folder and run:
 
    ```powershell

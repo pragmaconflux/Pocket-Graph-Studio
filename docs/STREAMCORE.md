@@ -32,6 +32,79 @@ For a 10-second request, the phone chose five parts at 960 × 544 and seven at 1
 
 The on-device recovery test verified cancellation, retry from saved tracks and private MP4 copying. The selected local Android tests passed 301 checks across 45 suites, with two symbolic link tests skipped on Windows.
 
+## StreamCore audio update for 1.0.0-rc1
+
+Choose the [StreamCore audio APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v1.0.0-rc1/Pocket-Graph-Studio-1.0.0-rc1-streamcore-audio-debug.apk) for these changes. The original video-controls APK remains available. Earlier phone results below provide baselines. The new audio decoder still needs a phone listening test.
+
+- Automatic duration planning keeps the first sections at the selected length. It chooses the shortest supported final section that covers the remaining time, including the shared opening frame. At 640 × 1152, 10 seconds now takes six 39-frame sections and one 22-frame section. After the joins, 250 frames remain and the export keeps 240. The previous schedule generated 267 after joins. The final motion and speech can differ because the model sees a shorter ending. Manual part settings and saved older jobs keep their original schedule.
+- FastH3 can reuse a repeated prompt within one render. The cache requires the same text, model instance and clip skip. It excludes vision conditioning and reference inputs. Every new starting frame is still processed. The cache lives in the backend process and closes with it. The device check compared cached text states and token tags with a fresh calculation and found them identical. Recomputing that short prompt took 3.35 seconds.
+- The shorter final section keeps the chosen resolution, 24 fps, four sampling steps, model precision and the existing cooling and memory limits. A prototype that removed intermediate copies was dropped. Its 39-frame portrait run took 618.17 seconds versus 614.65 seconds in the original profiled run, and decoded video hashes differed.
+- The S26 Ultra joined 39 and 22 frames of generated 384 × 384 footage into 60 frames in 245.50 seconds including 32 seconds of cooling. The 2.500-second video and 2.592-second audio track started together. Separate synthetic exports verified 240 frames and 10.000 seconds on both tracks at 960 × 544 and 1152 × 640.
+
+The final automatic 640 × 1152 run generated 39 frames (1.625 seconds) in 530.09 seconds. It used sequential loading, with 6,021 MiB launch headroom against a 6,144 MiB prefetch threshold. Peak sampled battery temperature was 37.1 °C, versus 43.9 °C for the initial profiled run. The decoded pictures were visually similar (SSIM 0.985867) but differed. This single-section test uses neither a repeated prompt nor a shorter last section. It cannot establish an end-to-end speedup. No complete 10-second generation at native 640 × 1152 was timed on the new build.
+
+For the debug test runner, use mode `portrait` for a 640 × 1152, 39-frame run, `shortTail` for the mixed-length fixture, or `parts` with `-e reuse check` to compare cached and recomputed prompt data. Model runs require permission confirmation. The check intentionally adds work. Mode `duration` tests the output using synthetic tracks without model inference. Use `tools/stream_report.py` on completed logs to compare timing, cooling and prompt reuse. Different launch temperatures, prompts, profiling options and resumed parts can affect timings.
+
+### 720p portrait
+
+Under **MiniMax H3 video**, select **Text**, **FastH3** and **Resolution → 720p portrait · 10 seconds**. The option appears on devices that support the full source length. Select another resolution to edit size and duration again.
+
+The phone generates 243 frames at 288 × 512 in one pass, scales each frame to 720 × 1280 during encoding with **Sharper picture** enabled by default, and keeps 240 frames at 24 fps with audio. It skips the joins between sections. Upscaling preserves the portrait framing but cannot recover native 720p detail. The debug runner uses mode `portrait720` for the walking and talking test with seed 42.
+
+On the S26 Ultra, a cold-weather run took **885.19 seconds (14 min 45 s)** to reach the preview. The battery sensor started at 7.0 °C and peaked at 30.9 °C. Android reported no thermal pressure. This is one measurement and indoor timing remains unverified. Sampling took 543.93 seconds, audio decoding 85.19 seconds, video decoding 240.53 seconds and encoding 5.67 seconds. The exported H.264 and AAC tracks each measured 10.000 seconds with zero initial offset. Saving the preview to Movies is separate.
+
+### High precision audio (experimental)
+
+On the ten-second 720p portrait preset, **High precision audio** enables a native H3 decoder experiment independently of Studio mic and Clearer speech. It defaults to off. The CPU path uses direct float32 convolutions for the two 12-tap resampling filters around each SnakeBeta activation. It preserves the trained filters, boundary replication, phase, length and 32 kHz output rate. The original implementation remains available for other layouts, backends and weight types. The other decoder layers retain their original precision.
+
+Compile `tools/h3_audio_check.cpp` with C++17 and assertions enabled. Run once with asymmetric test taps and again with a raw 12-float little-endian filter file as the only argument. On the local H3 pack, all 254 resampling filters had identical coefficients. The maximum absolute error against double-precision reference calculations with those taps was 3.14e-7 or less across the test signals, including channel edges and uneven worker splits. This checks arithmetic only.
+
+For a phone comparison, run `portrait720` with `-e speechTest original` both times. Set `-e preciseAudio false` for the baseline and `-e preciseAudio true` for the experiment. Save each result separately. Keep seed 42, scene and speech unchanged. Check the exported audio tracks for a sample difference, then compare voice texture, timing, decode time and peak memory. If hashes match, investigate fallback before interpreting the listening test.
+
+### Studio mic
+
+Enter a spoken line in **Scene and sound** to reveal **Studio mic**. It is off by default. Turn it on to ask H3 for close, clear speech with crisp consonants, little echo and quiet background sound. The request goes into the soundscape before generation. Your words, voice descriptions and ambient directions stay in the prompt. Plain continuation lines inherit the soundscape. Full structured prompts supply their own directions.
+
+H3 generates sound and picture together. A change to the soundscape can affect both, even with a fixed seed. The switch does not change model weights, decoder settings or audio processing. Leave **Clearer speech** off to hear the generated sound without Studio's voice filter.
+
+For a listening test, run the Android `portrait720` check twice using `-e speechTest original` and then `-e speechTest studio`. Both use the walking scene and seed 42 with cleanup off. Save each clip before the next run. Compare high consonants, echo, background hiss, lip sync and the picture at matched loudness. Repeat with `cleanup` (the existing default) and `both` to check the filter separately. All four exports still use AAC. The effect on generated speech needs phone validation.
+
+### Portrait picture and speech controls
+
+The ten-second preset also includes two export switches. The sample on the project homepage predates both changes.
+
+- **Sharper picture** defaults to on. The resize uses four neighboring samples per axis and limits each color to the range of the two nearest neighbors to avoid halos. Turning it off restores the bilinear resize. Neither setting generates new scene detail.
+- **Clearer speech** defaults to off. Turn it on for a centered speaking voice. Studio reduces rumble and low-mid buildup around 315 Hz. It brightens consonants most around 4 kHz, with less boost where the filter detects noise. Noise reduction changes smoothly across adjacent frequencies and releases gradually after a sound. The stereo image narrows. The effect applies to the entire mix, including ambience. It cannot fix pronunciation, missing words or distortion already in the voice.
+
+A PC preview of the revised filter used the existing ten-second walking clip. With a 0.7 dB trim for the listening comparison, both MP4s measured −15.1 LUFS. Before re-encoding, the center channel gained about 3 dB at 3–6 kHz and lost 1.9 dB at 200–450 Hz including that trim. These figures describe the tonal change on one sample. The preview used decoded AAC and still needs a listening comparison with a fresh phone export.
+
+Speech processing runs before AAC encoding on the portrait preset's 32 kHz stereo audio. It preserves the number of samples. Other rates, channel layouts and tracks longer than 12 seconds bypass the effect. The debug runner's `portrait720` test enables both controls.
+
+With both switches enabled, the initial single-threaded resize run took 901.83 seconds on the S26 Ultra, including 21.696 seconds of encoding. Battery readings ranged from 11.2 °C at launch to a peak of 33.2 °C. Both tracks lasted 10.000 seconds with zero initial offset. The 28,274,841-byte file contains 240 frames.
+
+The updated APK distributes resizing over four workers. The `portraitExport` check reconstructs test inputs by reducing the cached portrait test video to 288 × 512 and repeating the final frame three times. Encoding those same 243 frames without audio took 6.507 seconds with bilinear scaling and 8.623 seconds with sharper scaling. Those files were 8,532,296 and 10,943,327 bytes respectively. This isolates the export cost. Full generation time with the parallel resize remains unmeasured.
+
+### Image and video engine checks after the portrait tests
+
+These are desktop checks of the updated engine. The phone measurements above used an earlier build. Keep the same seed, model, prompt, resolution, step count and starting temperature when comparing phone runs.
+
+- **MOSS cleanup** on the HexAnima route reuses the first vertical average, filters adjacent columns together, and reuses temporary buffers. At 1408 × 1408 the three channels plus pixel and scratch arrays require about 98.8 MiB versus 143.7 MiB before, excluding bitmaps, array headers and model memory. Single-channel output matched exactly in a host comparison at nine sizes. The 1408² median of nine timed passes after three warm-ups went from 61.6 to 48.0 ms. This filter only runs when `MossGrid.appliesTo` is true.
+- **H3 full decode** still uses the original seven-token tiles and overlap blending. The join writes each finished tile into a preallocated tensor. A single 288 × 512 × 243 RGB float tensor is 410 MiB. The old final join allocated that tensor while retaining the prior partial result. Unusual tile lengths fall back to concatenation. A synthetic 243-frame host check, including fixture creation, took 712 ms before and 247 ms after. The decoded frame data matched byte for byte. This check excludes model inference.
+- **Shared sampler** moves the final guided prediction into the existing scalar multiply and eliminates an unused intermediate assignment. The final prediction still follows the original mask, preview and cache handling. No model weights, precision, guidance or sampling steps changed.
+- The earlier **Clearer speech** filter used differences between stereo channels to estimate changing background noise during dialogue. Centered mono input matched the prior filter exactly. In a local test, the centered walking-clip audio was mixed with independent Gaussian noise on both channels at three strengths. Relative to the processed clean reference, signal-to-error ratio during active windows improved by 0.33 to 0.52 dB. This is a synthetic comparison. The optional filter can suppress off-center voices and ambience.
+
+Compile `tools/h3_decode_check.cpp` with C++17, assertions enabled, and the verified stable-diffusion.cpp source directory (`src`) on the include path. It checks the original tensor library against the new join for normal and unusual shapes, failed tiles, and the sampler arithmetic for image and video tensors. The Android overlay is built by `tools/build_streamcore.py`. Check the final device render against the previous engine before a stable release, especially the first and last frames, joins, audio sync, cancellation, peak memory and thermal behavior.
+
+### Reusing position data and blending H3 overlaps
+
+The local MOSS runner now retains a key alongside its existing position table. A change to width, height, text token count or head size rebuilds it. The H3 decoder does the same for width, height, temporal depth, temporal patch size and decoder mode. Both tables belong to their runner. Neither key contains text, latents or prior images. Timesteps, prompt embeddings and reference images remain independent. The normal sampler transfers its finished output buffer after previews. Spectrum prediction retains its previous copy.
+
+The H3 overlap blend now traverses adjacent pixels directly in the owned output slice. A host comparison with the original coordinate-based code matched every float, including short overlaps and multiple batches. On a 288 × 512 five-frame overlap, one desktop check took 279 ms before and 0.54 ms after. This measures one CPU operation and excludes neural inference. The old blend remains available for unsupported shapes.
+
+After a native build, run `python tools/check_positions.py` and compile the generated `build/positions.cpp` as C++17 with assertions enabled and both `tools` and the verified stable-diffusion.cpp `src` directory on the include path. The test extracts the actual table builders, checks byte equality across shape changes and times repeated calls. A host run measured 53.2 to 14.7 ms for four MOSS calls and 101.4 to 7.9 ms for fourteen H3 calls. These results do not predict whole-phone generation times.
+
+On the HexAnima route, repeated step previews now read just the 16-byte header. New steps use a view of the input floats and reuse a blur buffer. Truncated files are skipped until a complete estimate arrives.
+
 ## Local packs
 
 FastH3 needs its own first row plus all four shared rows, totaling 17,527,788,344 bytes. Reference needs its three rows plus all four shared rows, totaling 20,300,801,568 bytes. When FastH3 is installed and verified, a separate Reference folder containing just the three Reference rows works as an add-on. Studio borrows the other four files from FastH3. This needs 14,356,553,832 more bytes. Keep FastH3 installed. Two separate full packs use 37.83 GB and the shared arrangement uses 31.88 GB. Leave another 1 GiB for import and more for long clips. Do not put the two files named `dit.gguf` in the same folder.
