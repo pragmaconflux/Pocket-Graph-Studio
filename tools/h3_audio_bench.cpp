@@ -95,7 +95,12 @@ int main(){
             }
             auto ms=chrono::duration<double,milli>(chrono::steady_clock::now()-t).count();
             if(i==0){ref=y;ref2=z;}else if(y!=ref || z!=ref2) {
-                fprintf(stderr,"Different samples at %dx%d\n",n,c);
+                const bool up = y!=ref;
+                const auto& expected = up ? ref : ref2;
+                const auto& actual = up ? y : z;
+                const auto j = mismatch(expected.begin(),expected.end(),actual.begin()).first - expected.begin();
+                fprintf(stderr,"%s at %dx%d, sample %td: expected %a, got %a\n",
+                        up ? "Upsampling" : "Downsampling",n,c,j,expected[j],actual[j]);
                 return 1;
             }
             if(i>=2)(i%2?after:before).push_back(ms);

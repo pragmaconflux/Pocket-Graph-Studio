@@ -73,10 +73,14 @@ jobs:
           "$RUNNER_TEMP/h3-rope"
       - name: Check H3 filter accuracy, sample equivalence and image resizing
         run: |
-          for test in h3_audio_check h3_audio_bench check_resize; do
+          for test in h3_audio_check check_resize; do
             g++ -std=c++17 -Wall -Wextra -O2 "tools/$test.cpp" -o "$RUNNER_TEMP/$test"
             "$RUNNER_TEMP/$test"
           done
+          # Exact sample comparisons require identical rounding in the scalar
+          # reference and paired loops, independent of the runner's FMA support.
+          g++ -std=c++17 -Wall -Wextra -O2 -ffp-contract=off tools/h3_audio_bench.cpp -o "$RUNNER_TEMP/h3_audio_bench"
+          "$RUNNER_TEMP/h3_audio_bench"
       - name: Check timing reports and device sampling with offline fixtures
         run: |
           python3 tools/test_stream_results.py
