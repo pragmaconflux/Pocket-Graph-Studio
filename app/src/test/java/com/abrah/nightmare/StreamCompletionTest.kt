@@ -29,6 +29,20 @@ class StreamCompletionTest {
         }
     }
 
+    @Test fun recoveryKeepsDecoderAndSplitOptionsButOldScriptsStayManual() {
+        prepare()
+        val current = d.copy(dialogue = "Thanks for joining me.", preciseAudio = true, packedGate = true,
+            steadyHands = true, clearSpeech = true)
+        StreamRecovery.remember(cache,key,current,true)
+        assertEquals(current,requireNotNull(StreamRecovery.find(cache)).draft)
+        val original = d.copy(dialogue = current.dialogue,autoSpeech = false)
+        StreamRecovery.remember(cache,key,original,true)
+        val file = File(cache,"stream-resume.json")
+        assertFalse("splitSpeech" in file.readText())
+        assertEquals(original,requireNotNull(StreamRecovery.find(cache)).draft)
+        assertNull(StreamRecovery.find(cache,original.copy(autoSpeech=true)))
+    }
+
     @Test fun recoveryKeepsStudioMicAndRejectsDifferentSoundDirection() {
         prepare()
         val speech = d.copy(dialogue = "Look!", studioMic = true)

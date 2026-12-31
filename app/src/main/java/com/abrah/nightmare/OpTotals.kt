@@ -16,6 +16,7 @@ class OpTotals {
     private enum class Part(val label: String, val end: String) {
         TEXT("text encoder", "get_learned_condition completed"),
         DIT("DiT", "sampling completed"),
+        AUDIO("audio decode", "decoding audio latent completed"),
         DECODE("decode", "decode_first_stage completed"),
     }
 
@@ -25,9 +26,20 @@ class OpTotals {
         var cycles = 0L
         var lo = Double.MAX_VALUE
         var hi = 0.0
+
+        fun add(other: Sum) {
+            usec += other.usec
+            cycles += other.cycles
+            n += other.n
+            lo = minOf(lo, other.lo)
+            hi = maxOf(hi, other.hi)
+        }
     }
 
     private val sums = Part.entries.associateWith { HashMap<String, Sum>() }
+    // H3 may decode audio before video. The first completion marker tells us
+    // which decoder ran. Keep these totals separate until that marker arrives.
+    private val decoding = HashMap<String, Sum>()
     private val whole = HashMap<Part, Double>()
     private val steps = ArrayList<String>()
     private var part = Part.TEXT
@@ -49,7 +61,16 @@ class OpTotals {
                 StudioTiming.listener?.invoke(p.name, seconds)
             }
             // ⚠ A flow with two samplers renders twice in one launch: the next one starts at its text encoder again.
-            part = Part.entries[(p.ordinal + 1) % Part.entries.size]
+            if (p == Part.AUDIO || p == Part.DECODE) {
+                val destination = sums.getValue(p)
+                decoding.forEach { (key, sum) -> destination.getOrPut(key) { Sum() }.add(sum) }
+                decoding.clear()
+            }
+            part = when (p) {
+                Part.TEXT -> Part.DIT
+                Part.DIT, Part.AUDIO -> Part.DECODE
+                Part.DECODE -> Part.TEXT
+            }
             if (p == Part.DECODE) decoded = true
         }
         return false
@@ -62,7 +83,8 @@ class OpTotals {
         val m = TIME.find(f.last()) ?: return
         val usec = m.groupValues[1].toLong()
         val cycles = m.groupValues[2].toLong()
-        val s = sums.getValue(part).getOrPut(key(f)) { Sum() }
+        val destination = if (part == Part.DECODE) decoding else sums.getValue(part)
+        val s = destination.getOrPut(key(f)) { Sum() }
         s.usec += usec
         s.n++
         s.cycles += cycles
@@ -93,13 +115,23 @@ class OpTotals {
     @get:Synchronized
     val done: Boolean get() = decoded
 
+    // Aggregate only the operation family, without tensor names, file names or arguments.
+    @Synchronized internal fun samplingMicros(): Map<String, Long> {
+        val totals = mutableMapOf<String, Long>()
+        for ((key, value) in sums.getValue(Part.DIT)) {
+            val family = key.substringBefore(' ').takeIf { FAMILY.matches(it) } ?: "OTHER"
+            totals[family] = totals.getOrDefault(family, 0L) + value.usec
+        }
+        return totals
+    }
+
     /** The report's lines, empty when the launch timed nothing (the GPU, the CPU, an engine without it). */
     @Synchronized
     fun lines(): List<String> {
         if (sums.values.all { it.isEmpty() }) return emptyList()
         val out = ArrayList<String>()
-        out += "NPU time by op, the first render (matmuls by weight size, attention by its keys):"
-        for (p in listOf(Part.DIT, Part.TEXT, Part.DECODE)) {
+        out += "NPU time by op for this launch (matmuls by weight size, attention by its keys)"
+        for (p in listOf(Part.DIT, Part.TEXT, Part.DECODE, Part.AUDIO)) {
             val ops = sums.getValue(p).entries.sortedByDescending { it.value.usec }
             if (ops.isEmpty()) continue
             val took = whole[p]?.let { ", %.1f s with the rest of it".format(Locale.ROOT, it) }.orEmpty()
@@ -128,6 +160,7 @@ class OpTotals {
         /** ⭐ ggml-hexagon's own switch: 1 = one log line an op. It changes no result. */
         const val PROFILE = "GGML_HEXAGON_PROFILE"
         private const val MARK = "profile-op "
+        private val FAMILY = Regex("[A-Z][A-Z_0-9]{0,47}")
         private const val STEP = " streamed step "
         private const val MHZ_FROM_USEC = 300L
         private const val DIT_ROWS = 10
@@ -138,4 +171,25 @@ class OpTotals {
         private val DIMS = Regex("""^\d+:\d+""")
         private val NO_KERNEL = setOf("", "----", "unknown")
     }
+}
+
+/** Per-image differences even if the same NPU launch handles several queued images. */
+internal class MossSamplingProfile {
+    private var launch: OpTotals? = null
+    private var previous = emptyMap<String, Long>()
+    private val entries = mutableListOf<String>()
+
+    @Synchronized fun record(index: Int, current: OpTotals) {
+        val counts = current.samplingMicros()
+        val start = if (launch === current) previous else emptyMap()
+        previous = counts
+        launch = current
+        val delta = counts.mapValues { (op, micros) -> micros - start.getOrDefault(op, 0L) }
+        if (index !in 1..3 || start.keys.any { it !in counts } || delta.values.any { it < 0 }) return
+        for ((op, micros) in delta.entries.sortedByDescending { it.value }) {
+            if (micros > 0) entries.add("MOSS sampling $index $op $micros us")
+        }
+    }
+
+    @Synchronized fun lines(): List<String> = entries.toList()
 }

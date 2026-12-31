@@ -20,6 +20,34 @@ class StreamPanelTest {
     @get:Rule val fastIdle = FastIdle()
     @get:Rule val rule = createComposeRule()
 
+    @Test fun fastVideoEditsOutputPixelsAndKeepsTheSpeedSetting() {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob())
+        try {
+            val studio = StreamCore(RuntimeEnvironment.getApplication(), scope,
+                { error("Unexpected engine launch") }, { error("Unexpected lock acquisition") })
+            val quality = StreamScale.Quality.FAST
+            studio.draft = StreamDraft().scaled(StreamScale.plan(544, 960, quality))
+            rule.setContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) { VideoControls(studio, listOf(243)) }
+            }
+            val fields = rule.onAllNodes(hasSetTextAction())
+            fields[0].assertTextContains("544")
+            fields[1].assertTextContains("960")
+            fields[0].performTextReplacement("64")
+            rule.onNodeWithText("Use multiples of 32", substring = true).assertExists()
+            rule.onNodeWithText("Generated at", substring = true).assertDoesNotExist()
+            fields[0].performTextReplacement("640")
+            fields[1].performTextReplacement("1152")
+            rule.runOnIdle {
+                assertEquals(StreamScale.plan(640,1152,quality), studio.draft.scale)
+                assertEquals(240, studio.draft.outputFrames)
+            }
+            rule.onNodeWithText("upscaled to 640 × 1152", substring = true).assertExists()
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
     @Test fun progressShowsThePartAndKeepsDiagnosticsOptional() {
         val raw = "v81 · Sequential (device or headroom) · map budget 4.5 GiB"
         val start = android.os.SystemClock.elapsedRealtime()
@@ -561,6 +589,27 @@ class StreamPanelTest {
         rule.onNodeWithText("Generate clip").assertIsNotEnabled()
     }
 
+    @Test fun nativePortraitExposesSplitAndDecoderWithoutChangingTheSize() {
+        val saved = DeviceProbe.measured
+        DeviceProbe.measuredForTest(DeviceProbe.Caps(81,8,true,"SM8850",12L shl 30))
+        try {
+            val vm = StudioEngine(RuntimeEnvironment.getApplication())
+            vm.stream.draft = StreamDraft(scene="Street",dialogue="Hi",width=544,height=960,
+                parts=5,frames=56,trimTo=240,tail=22)
+            rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { StreamPanel(vm) } }
+            rule.onNodeWithText("Split speech automatically").assertExists()
+            rule.onNodeWithText("Part 5 · No speech",substring=true).assertExists()
+            for (name in listOf("High precision audio","Clearer speech","Reduce memory copies","Gentler hand gestures"))
+                rule.onNodeWithText(name).performScrollTo().performClick()
+            rule.runOnIdle {
+                val d=vm.stream.draft
+                assertEquals(true,d.preciseAudio && d.packedGate && d.steadyHands && d.clearSpeech)
+                assertEquals(544 to 960,d.outputWidth to d.outputHeight)
+                assertEquals(240,d.outputFrames)
+            }
+        } finally { DeviceProbe.measuredForTest(saved) }
+    }
+
     @Test fun studioMicFollowsSpeechAndIsIndependentOfCleanup() {
         val vm = StudioEngine(RuntimeEnvironment.getApplication())
         rule.setContent {
@@ -575,6 +624,31 @@ class StreamPanelTest {
             vm.stream.draft = vm.stream.draft.copy(scene = "subject_definitions: S1")
         }
         rule.onNodeWithText("Studio mic").assertDoesNotExist()
+    }
+
+    @Test fun onePassRendersAtTheSelectedOutputAndReturnsToNative() {
+        val saved = DeviceProbe.measured
+        DeviceProbe.measuredForTest(DeviceProbe.Caps(81, 8, true, "SM8850", 12L shl 30))
+        try {
+            val vm = StudioEngine(RuntimeEnvironment.getApplication())
+            vm.stream.draft = StreamDraft(width=544,height=960,frames=56,parts=5,trimTo=240,tail=22)
+            rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { StreamPanel(vm) } }
+            rule.onNodeWithText("Fast 10-second video").performScrollTo().performClick()
+            rule.onNodeWithText("upscaled to 544 × 960", substring = true).assertExists()
+            rule.onNodeWithText("Rendering speed").performScrollTo().performClick()
+            rule.onNodeWithText("Faster").performScrollTo().performClick()
+            rule.runOnIdle {
+                assertEquals(224 to 384, vm.stream.draft.scale?.source)
+                assertEquals(240, vm.stream.draft.outputFrames)
+            }
+            rule.onNodeWithText("Edit native size and length").performScrollTo().performClick()
+            rule.onNodeWithText("Video length (seconds)").assertExists()
+            rule.runOnIdle {
+                assertEquals(null, vm.stream.draft.scale)
+                assertEquals(544 to 960, vm.stream.draft.width to vm.stream.draft.height)
+                assertEquals(240, vm.stream.draft.outputFrames)
+            }
+        } finally { DeviceProbe.measuredForTest(saved) }
     }
 
     @Test fun portraitPresetHasOnePassAndReturnsToEditableSize() {
@@ -592,10 +666,26 @@ class StreamPanelTest {
             }
             select("720p portrait · 10 seconds")
             rule.onNodeWithText("upscaled to 720 × 1280", substring = true).assertExists()
-            rule.onNodeWithText("High precision audio").performScrollTo().performClick()
+            rule.runOnIdle { assertEquals(false, vm.stream.draft.scale?.fitTiles) }
+            fun processing(label: String) {
+                rule.onNodeWithText("Processing").performScrollTo().performClick()
+                rule.onNodeWithText(label).performScrollTo().performClick()
+            }
+            processing("Faster video frames")
+            rule.runOnIdle {
+                assertEquals(true, vm.stream.draft.scale?.fitTiles)
+                assertEquals(false, vm.stream.draft.preciseAudio)
+            }
+            processing("High precision audio")
+            rule.runOnIdle {
+                assertEquals(false, vm.stream.draft.scale?.fitTiles)
+                assertEquals(true, vm.stream.draft.preciseAudio)
+            }
+            processing("Faster video and audio")
             rule.runOnIdle {
                 val draft = vm.stream.draft
                 assertEquals(true, draft.preciseAudio)
+                assertEquals(true, draft.scale?.fitTiles)
                 assertEquals(false, draft.clearSpeech)
                 assertEquals(draft.copy(preciseAudio = false).prompt(), draft.prompt())
             }
@@ -611,11 +701,35 @@ class StreamPanelTest {
                 assertEquals(false, d.canProject)
             }
             select("640 × 1152")
+            // Changing only the output must not silently start a seven-part render.
+            rule.onNodeWithText("upscaled to 640 × 1152", substring = true).assertExists()
+            rule.runOnIdle {
+                val d = vm.stream.draft
+                assertEquals(1, d.parts)
+                assertEquals(StreamScale.Quality.DETAIL, d.scale?.quality)
+                assertEquals(true, d.scale?.fitTiles)
+                assertEquals(240, d.outputFrames)
+            }
+            rule.onNodeWithText("Edit native size and length").performScrollTo().performClick()
             rule.onNodeWithText("Video length (seconds)").assertExists()
             rule.runOnIdle {
                 val d = vm.stream.draft
                 assertEquals(640 to 1152, d.outputWidth to d.outputHeight)
                 assertEquals(240, d.outputFrames)
+                assertEquals(null, d.scale)
+            }
+            rule.onNodeWithText("Processing").assertDoesNotExist()
+            rule.onNodeWithText("High precision audio").assertExists()
+            rule.runOnIdle { assertEquals(true, vm.stream.draft.preciseAudio) }
+            select("720p landscape · 10 seconds")
+            rule.runOnIdle { assertEquals(false, vm.stream.draft.scale?.fitTiles) }
+            rule.onNodeWithText("Switch to 1152 × 640 to edit length").performScrollTo().performClick()
+            rule.onNodeWithText("Video length (seconds)").assertExists()
+            rule.runOnIdle {
+                val d = vm.stream.draft
+                assertEquals(1152 to 640, d.outputWidth to d.outputHeight)
+                assertEquals(240, d.outputFrames)
+                assertEquals(null, d.scale)
             }
         } finally {
             DeviceProbe.measuredForTest(saved)

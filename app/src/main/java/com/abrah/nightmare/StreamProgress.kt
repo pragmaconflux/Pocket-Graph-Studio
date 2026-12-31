@@ -27,6 +27,7 @@ internal data class StreamProgress private constructor(val step: Int, val count:
             status.startsWith("Preparing video") -> "Preparing your video…"
             status.startsWith("Decoding cached") -> "Turning your draft into a video…"
             status.startsWith("Adding saved audio") -> "Adding sound…"
+            status == "Creating sound…" || status == "Building video frames…" -> status
             status.startsWith("Checking MP4") -> "Checking the finished video…"
             status.startsWith("Encoding") || status.contains("frames in ") -> "Putting the video together…"
             status.startsWith("Clip ready") || status.startsWith("Motion draft ready") ||
@@ -40,11 +41,28 @@ internal data class StreamProgress private constructor(val step: Int, val count:
             else -> "Paused until your phone has enough free memory."
         }
 
-        fun display(step: Int, count: Int, replay: Boolean, phase: String?): Display {
+        fun measuredStage(stage: StreamPolicy.Stats.Stage, replay: Boolean = false): Display? = when (stage) {
+            // The first tick can take minutes after prompt encoding. Signal work
+            // without crediting a step until the native counter actually arrives.
+            StreamPolicy.Stats.Stage.PROMPT_READY -> if (replay) null else Display("Making your video…")
+            StreamPolicy.Stats.Stage.SOUND -> Display("Creating sound…")
+            StreamPolicy.Stats.Stage.FRAMES -> Display("Building video frames…")
+            StreamPolicy.Stats.Stage.NONE -> null
+        }
+
+        fun display(step: Int, count: Int, replay: Boolean, phase: String?,
+                    stage: StreamPolicy.Stats.Stage = StreamPolicy.Stats.Stage.NONE): Display {
+            // The server can repeat the last diffusion tick while either
+            // decoder is running. Keep the measured phase until it ends.
+            if (stage != StreamPolicy.Stats.Stage.PROMPT_READY || (step == 0 && phase.isNullOrBlank())) {
+                measuredStage(stage, replay)?.let { return it }
+            }
             if (!phase.isNullOrBlank()) return Display(phase)
             if (replay) return Display("Decoding cached draft…")
-            val measured = sampling(step, count, false) ?: return Display("Preparing video…")
-            if (step == count) return Display("Sampling complete · preparing video…")
+            // H3 reserves the last tick for decode. It is not a diffusion step.
+            if (step == count && count > 0) return Display("Sampling complete · preparing video…")
+            if (count <= 1) return Display("Preparing video…")
+            val measured = sampling(step, count - 1, false) ?: return Display("Preparing video…")
             return Display(measured.label, measured)
         }
 

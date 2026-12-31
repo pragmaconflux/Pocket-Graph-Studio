@@ -1,6 +1,7 @@
 package com.abrah.nightmare.api
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.Base64
 import com.abrah.nightmare.DeviceProbe
 import com.abrah.nightmare.DitEngine
@@ -187,7 +188,18 @@ class ApiCore(internal val ctx: Context, val ops: HarnessOps, private val holder
      * ⭐⭐ Render [p]. [event] gets the run log as it happens (`node`, `done_node`, `progress`,
      * `log`, `warn` — the HTTP API's server-sent events). ⚠ 409 while anything else renders.
      */
-    fun run(p: Prepared, event: (String, JSONObject) -> Unit = { _, _ -> }): RunResult {
+    fun run(p: Prepared, event: (String, JSONObject) -> Unit = { _, _ -> }): RunResult =
+        execute(p, event, null)
+
+    /** Studio consumes one base image immediately. HTTP and agent runs still publish files. */
+    internal fun runStudioImage(p: Prepared, event: (String, JSONObject) -> Unit): Pair<JSONObject, Bitmap?> {
+        check(holder == "studio")
+        var image: Bitmap? = null
+        val answer = execute(p, event) { image = it }.answer
+        return answer to image
+    }
+
+    private fun execute(p: Prepared, event: (String, JSONObject) -> Unit, capture: ((Bitmap) -> Unit)?): RunResult {
         if (!RunLock.tryAcquire(holder)) {
             File(uploadsDir, p.runId).deleteRecursively()
             throw ApiError(409, when (RunLock.heldBy) {
@@ -236,7 +248,7 @@ class ApiCore(internal val ctx: Context, val ops: HarnessOps, private val holder
                     answer.put("ms", outcome.totalMs).put("warnings", warnings)
                     outcome.error?.let { answer.put("error", it) }
                     outcome.waiting?.let { (node, why) -> answer.put("error", "$node: $why") }
-                    val (json, imgs) = saveResults(p.runId, graph, outcome)
+                    val (json, imgs) = saveResults(p.runId, graph, outcome, if (answer.has("error")) null else capture)
                     answer.put("results", json)
                     images = imgs
                     answer.put("failed", JSONArray(outcome.runs.filter { it.outcome == Outcome.FAILED }.map { it.id }))
@@ -311,12 +323,21 @@ class ApiCore(internal val ctx: Context, val ops: HarnessOps, private val holder
      * (the picture store keeps twelve, so a later run would evict them). A flow with no
      * output node gives its last picture. ⚠ The newest [KEEP_RUNS] runs are kept.
      */
-    private fun saveResults(runId: String, graph: Graph, r: GraphRun): Pair<JSONArray, List<Pair<String, String>>> {
-        val dir = File(resultsDir, runId).apply { mkdirs() }
+    private fun saveResults(runId: String, graph: Graph, r: GraphRun,
+                            capture: ((Bitmap) -> Unit)?): Pair<JSONArray, List<Pair<String, String>>> {
         val picked = graph.nodes.filter { it.type == MediaOutputNode.name }.mapNotNull { n -> r.outputs[n.id]?.let { n.id to it } }
             .ifEmpty {
                 r.runs.asReversed().firstNotNullOfOrNull { run -> (r.outputs[run.id] as? Value.Image)?.let { listOf(run.id to it) } }.orEmpty()
             }
+        if (capture != null) {
+            val image = picked.singleOrNull()?.second as? Value.Image
+            val frame = image?.let { ops.images.get(it.id) }?.let(::copyStudioFrame)
+            if (frame != null) {
+                capture(frame)
+                return JSONArray() to emptyList()
+            }
+        }
+        val dir = File(resultsDir, runId).apply { mkdirs() }
         val out = JSONArray()
         val images = mutableListOf<Pair<String, String>>()
         for ((node, v) in picked) {

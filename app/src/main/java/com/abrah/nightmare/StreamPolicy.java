@@ -93,9 +93,17 @@ public final class StreamPolicy {
             return seconds < 0 ? "" : String.format(Locale.ROOT, "\n%s %.2f s", label, seconds);
         }
 
-        private int ahead, textHits;
+        enum Stage { NONE, PROMPT_READY, SOUND, FRAMES }
+        private Stage stage = Stage.NONE;
+        synchronized Stage stage() { return stage; }
+
+        private String decoderTiles = "";
+        private int ahead, textHits, refinerStaged, refinerHits, refinerBypass;
         private String promptCheck = "";
         private boolean replay, draft, skippedConditioning;
+        private boolean packedSampling, packedDecode, preciseFir, tiledSnake;
+        private boolean convResidual, convOut;
+        private boolean fusedAffine, fusedResidual, halfRope, mergedRows, directValues;
         private double elapsed, stall, execution, weights;
         private int steps, loads;
 
@@ -105,6 +113,24 @@ public final class StreamPolicy {
                 Matcher counters = LOOKAHEAD.matcher(line);
                 if (counters.find()) ahead += Integer.parseInt(counters.group(1));
             }
+            if (line.contains("PG_H3_FIT_TILES selected ")) {
+                Matcher dims = Pattern.compile("PG_H3_FIT_TILES selected (18x14|14x18|20x12|12x20|22x11|11x22|24x10)\\b").matcher(line);
+                if (dims.find()) decoderTiles = dims.group(1);
+            }
+            if (line.endsWith("PG_H3_REFINE staged")) refinerStaged++;
+            if (line.endsWith("PG_H3_REFINE reused")) refinerHits++;
+            if (line.endsWith("PG_H3_REFINE bypass")) refinerBypass++;
+            directValues |= line.endsWith("PG_H3_DIRECT_V selected");
+            mergedRows |= line.endsWith("PG_H3_ROW_MERGE selected");
+            halfRope |= line.contains("PG_H3_HALF_ROPE selected");
+            fusedAffine |= line.contains("PG_H3_MOD affine");
+            fusedResidual |= line.contains("PG_H3_MOD residual");
+            packedSampling |= line.contains("PG_H3_GATE fc2");
+            packedDecode |= line.contains("PG_H3_GATE w2");
+            preciseFir |= line.contains("PG_H3_FIR selected");
+            convResidual |= line.endsWith("PG_H3_CONV_F32 residual");
+            convOut |= line.endsWith("PG_H3_CONV_F32 output");
+            tiledSnake |= line.contains("PG_H3_SNAKE tiled");
             if (line.contains("PG_REPEAT_TEXT hit")) textHits++;
             if (line.contains("PG_PROMPT_CHECK ")) {
                 Matcher check = Pattern.compile("PG_PROMPT_CHECK equal ([0-9]+) ms").matcher(line);
@@ -114,14 +140,26 @@ public final class StreamPolicy {
             replay |= line.contains("PG_AV_REPLAY");
             skippedConditioning |= line.contains("PG_AV_REPLAY conditioning_skipped");
             draft |= line.contains("PG_AV_DRAFT projected");
+            // In this H3 pipeline the sampled latent is unpacked into sound
+            // first, then pictures. No percentage is reported during either.
+            if (line.contains("generating latent video completed, taking ")) stage = Stage.SOUND;
             if (line.contains(" completed, taking ")) {
                 Matcher phase = PHASE.matcher(line);
                 if (phase.find()) {
                     double seconds = Double.parseDouble(phase.group(2));
                     switch (phase.group(1)) {
-                        case "get_learned_condition": conditioning = Math.max(0, conditioning) + seconds; break;
-                        case "decode_first_stage": videoDecode = Math.max(0, videoDecode) + seconds; break;
-                        case "decoding audio latent": audioDecode = Math.max(0, audioDecode) + seconds; break;
+                        case "get_learned_condition":
+                            conditioning = Math.max(0, conditioning) + seconds;
+                            stage = Stage.PROMPT_READY;
+                            break;
+                        case "decode_first_stage":
+                            videoDecode = Math.max(0, videoDecode) + seconds;
+                            stage = Stage.NONE;
+                            break;
+                        case "decoding audio latent":
+                            audioDecode = Math.max(0, audioDecode) + seconds;
+                            stage = Stage.FRAMES;
+                            break;
                     }
                 }
             }
@@ -134,6 +172,7 @@ public final class StreamPolicy {
                 if (!Double.isFinite(e + io)) return;
                 int n = Integer.parseInt(m.group(5));
                 if (!Double.isFinite(s) || !Double.isFinite(w) || s <= 0 || w > s + .01) return;
+                stage = Stage.NONE;
                 elapsed += s;
                 execution += e;
                 weights += io;
@@ -148,6 +187,21 @@ public final class StreamPolicy {
         synchronized String phases() {
             String info = (replay ? "\nLatent replay" : "") + (skippedConditioning ? " · skipped prompt encoding" : "") + (draft ? "\nProjected draft" : "") +
                 (ahead > 0 ? "\nSecond-segment loads " + ahead : "");
+            if (!decoderTiles.isEmpty()) info += "\nFitted decoder tiles " + decoderTiles;
+            if (packedSampling) info += "\nReduced copies selected for sampling";
+            if (refinerStaged + refinerHits + refinerBypass > 0)
+                info += "\nH3 text refiner staged " + refinerStaged + " reused " + refinerHits +
+                    " bypassed " + refinerBypass;
+            if (directValues) info += "\nH3 direct value cast selected";
+            if (mergedRows) info += "\nH3 row merge selected";
+            if (halfRope) info += "\nH3 split-half rotations selected";
+            if (fusedAffine) info += "\nFused H3 modulation selected";
+            if (fusedResidual) info += "\nFused H3 residual selected";
+            if (packedDecode) info += "\nReduced copies selected for video decode";
+            if (preciseFir) info += "\nHigh precision audio filters selected";
+            if (convResidual && convOut) info += "\nFull precision sound output selected";
+            else if (convResidual || convOut) info += "\nFull precision sound output partial";
+            if (tiledSnake) info += "\nTiled audio activation selected";
             return info + (textHits > 0 ? "\nReused prompt " + textHits + (textHits == 1 ? " time" : " times") : "") +
                 (promptCheck.isEmpty() ? "" : "\nPrompt check " + promptCheck) +
                 timing("Prompt encoding", conditioning) + timing("Video decode", videoDecode) +

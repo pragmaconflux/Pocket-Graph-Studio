@@ -34,6 +34,12 @@ internal object StreamRecovery {
         put("dialogue", d.dialogue)
         put("reply", d.reply)
         put("sound", d.sound)
+        if (d.packedGate) put("packedGate", true)
+        if (d.preciseAudio) put("preciseAudio", true)
+        if (d.clearSpeech) put("clearSpeech", true)
+        if (d.steadyHands) put("steadyHands", true)
+        if (d.canSplitSpeech && d.autoSpeech) put("splitSpeech", true)
+        if (!d.canSplitSpeech && !d.autoSpeech) put("splitSpeech", false)
         if (d.studioMic) put("studioMic", true)
         put("parts", d.parts)
         put("continuation", d.continuation)
@@ -56,6 +62,10 @@ internal object StreamRecovery {
             ending = json.getString("ending"), voice = json.getString("voice"),
             secondVoice = json.getString("secondVoice"), dialogue = json.getString("dialogue"),
             reply = json.getString("reply"), sound = json.getString("sound"),
+            packedGate = json.optBoolean("packedGate", false),
+            preciseAudio = json.optBoolean("preciseAudio", false),
+            clearSpeech = json.optBoolean("clearSpeech", false),
+            steadyHands = json.optBoolean("steadyHands", false),
             studioMic = json.optBoolean("studioMic", false),
             parts = json.getInt("parts"), continuation = json.getString("continuation"),
             lockColour = json.getBoolean("lockColour"), width = json.getInt("width"),
@@ -68,7 +78,8 @@ internal object StreamRecovery {
         require(draft.tail == null || (draft.parts > 1 && draft.tail in H3Node.LENGTHS && draft.tail < draft.frames))
         require(draft.trimTo == null || draft.trimTo in 22 until draft.totalFrames)
         require(draft.width in 1..4096 && draft.height in 1..4096)
-        return draft
+        // Old multipart scripts repeated the first line. Keep their exact prompts and cache keys.
+        return draft.copy(autoSpeech = json.optBoolean("splitSpeech", !draft.canSplitSpeech))
     }
 
     private fun tracks(cache: File, key: String): StreamCheckpoint {

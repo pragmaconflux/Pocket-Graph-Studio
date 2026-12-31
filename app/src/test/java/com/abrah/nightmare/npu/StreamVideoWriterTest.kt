@@ -9,6 +9,17 @@ import org.junit.rules.TemporaryFolder
 class StreamVideoWriterTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun drainStopsWhenCaughtUpAndStillPollsForEndOfStream() {
+        // A format change or a codec config packet does not write a frame.
+        assertTrue(VideoWriter.needsOutput(1, 0L, false))
+        assertFalse(VideoWriter.needsOutput(1, 1L, false))
+        // A timeout can leave more than one frame pending at the next call.
+        for (pending in 1..3) assertTrue(VideoWriter.needsOutput(243, 243L-pending, false))
+        assertFalse(VideoWriter.needsOutput(243, 243L, false))
+        assertTrue(VideoWriter.needsOutput(243, 242L, true))
+        assertTrue(VideoWriter.needsOutput(243, 243L, true))
+    }
+
     @Test fun encoderCreationRetriesOnceAndSkipsDiscoveryOnSuccess() {
         val names = mutableListOf<String?>()
         var lookups = 0

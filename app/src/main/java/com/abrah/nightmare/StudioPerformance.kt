@@ -8,11 +8,23 @@ import java.nio.FloatBuffer
 import kotlin.math.abs
 
 internal fun probeGraphs(firstSeed:Int)=probeSeries(firstSeed,512)
-internal fun probeSeries(firstSeed:Int,edge:Int):List<StudioGraph>{
+internal fun probeSeries(firstSeed:Int,edge:Int,resize:Boolean=false,alternate:Boolean=false,
+                         guidance:Boolean=false):List<StudioGraph>{
+    if(guidance) {
+        require(!alternate && !resize && edge==512)
+        val base=probeSeries(firstSeed,512).first()
+        val sampler=base.nodes.single{it.kind==StudioType.SAMPLE}
+        return listOf("1.25","1.50","1.75").map{amount->
+            base.replace(sampler.copy(params=sampler.params+("cfg" to amount)))
+        }
+    }
+    require(!alternate || (!resize && edge==512))
+    require(!resize || edge==1024)
     require(edge==512 || edge==1024)
-    return List(if(edge==512)2 else 3){index->
-        val prompt=if(index==2)"A silver lantern on a wooden table, soft window light" else "A brass lantern on a wooden table, soft window light"
-        val g=StudioGraph.starter(PocketComfy.Plan(prompt,edge,edge,if(index==2)firstSeed+1 else firstSeed+index))
+    return List(if(edge==512 && !alternate)2 else 3){index->
+        val prompt=if(index==(if(alternate)1 else 2))"A silver lantern on a wooden table, soft window light" else "A brass lantern on a wooden table, soft window light"
+        val size=if(resize && index!=1)512 else edge
+        val g=StudioGraph.starter(PocketComfy.Plan(prompt,size,size,if(index==2 && !alternate)firstSeed+1 else firstSeed+index))
         val output=checkNotNull(g.saveNode())
         g.replace(output.copy(kind=StudioType.PREVIEW,params=StudioType.PREVIEW.defaults))
     }

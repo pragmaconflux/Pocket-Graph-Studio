@@ -150,7 +150,7 @@ internal object StudioNative {
             }
         }finally{if(image!==b)image.recycle();b.recycle()}
     }
-    fun prepare(c:Context,p:StudioPlan,guides:List<StudioNode>,passes:List<Pair<Int,Double>>,live:Boolean,compact:Boolean,stop:()->Boolean){
+    fun prepare(c:Context,p:StudioPlan,guides:List<StudioNode>,passes:List<Pair<Int,Double>>,live:Boolean,compact:Boolean,textId:String?=null,stop:()->Boolean){
         val sources=guides.map{node->
             val file=imageFile(c,node.value("photo"))
             require(file.isFile && file.length()>0){"Select the reference photo again."}
@@ -179,6 +179,7 @@ internal object StudioNative {
             passes.forEach{appendLine("${it.first} ${it.second}")}
             appendLine("${if(compact)1 else 0} ${refs.size}")
             refs.forEach{appendLine(it)}
+            if(textId!=null)appendLine("queue-text $textId")
         })
         check(temp.renameTo(File(dir(c),"plan"))){"Cannot stage native settings."}
     }

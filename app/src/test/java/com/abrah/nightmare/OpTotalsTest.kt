@@ -38,6 +38,59 @@ class OpTotalsTest {
     }
 
     @Test
+    fun samplingProfileSeparatesImagesAcrossRetainedAndFreshLaunches() {
+        val profile = MossSamplingProfile()
+        fun timed(t: OpTotals, us: Int) {
+            t.take("profile-op TEXT|prompt|private|usec 20000 cycles 900000")
+            t.take("get_learned_condition completed, taking 0.30s")
+            t.take("profile-op MUL_MAT|a|kernel1|usec $us cycles 900000")
+            t.take("profile-op MUL_MAT|b|kernel2|usec 1000 cycles 900000")
+            t.take("profile-op user/prompt|private|bad|usec 5 cycles 900000")
+            t.take("sampling completed, taking 0.5s")
+            t.take("profile-op VAE|c|k|usec 3000 cycles 900000")
+            t.take("decode_first_stage completed, taking 0.40s")
+        }
+        val first = OpTotals()
+        timed(first, 10000)
+        profile.record(1, first)
+        timed(first, 2333)
+        profile.record(2, first)
+        val last = OpTotals()
+        timed(last, 7000)
+        profile.record(3, last)
+        assertEquals(listOf("MOSS sampling 1 MUL_MAT 11000 us", "MOSS sampling 1 OTHER 5 us",
+            "MOSS sampling 2 MUL_MAT 3333 us", "MOSS sampling 2 OTHER 5 us",
+            "MOSS sampling 3 MUL_MAT 8000 us", "MOSS sampling 3 OTHER 5 us"), profile.lines())
+        val empty = MossSamplingProfile()
+        empty.record(1, OpTotals())
+        assertTrue(empty.lines().isEmpty())
+    }
+
+    @Test
+    fun audioAndVideoDecodeAreCountedSeparatelyAcrossParts() {
+        val t = OpTotals()
+        fun op(name: String, us: Int) {
+            assertTrue(t.take("profile-op $name|a|kernel|usec $us cycles 900000"))
+        }
+        repeat(2) {
+            t.take("get_learned_condition completed, taking 0.30s")
+            op("STEP", 200000)
+            t.take("sampling completed, taking 0.50s")
+            op("FIR", 100000)
+            t.take("decoding audio latent completed, taking 0.15s")
+            if (it == 0) assertFalse(t.done)
+            op("VAE", 300000)
+            t.take("decode_first_stage completed, taking 0.40s")
+        }
+        assertTrue(t.done)
+        val summary = t.lines().joinToString("\n")
+        assertTrue(summary, "  audio decode: 0.20 s on the NPU in 2 ops, 0.3 s" in summary)
+        assertTrue(summary, "  decode: 0.60 s on the NPU in 2 ops, 0.8 s" in summary)
+        assertTrue(summary, "  DiT: 0.40 s on the NPU in 2 ops" in summary)
+        assertTrue(summary, "FIR" !in summary.substringBefore("  audio decode:"))
+    }
+
+    @Test
     fun aLaunchThatTimedNothingSaysNothing() {
         val t = OpTotals()
         assertFalse(t.take("[INFO   ] image.cpp:1115 - sampling completed, taking 13.75s"))

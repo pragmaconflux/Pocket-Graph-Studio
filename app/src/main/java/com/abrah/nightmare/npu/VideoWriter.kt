@@ -46,6 +46,12 @@ object VideoWriter {
     private const val I_FRAME_INTERVAL = 1          // seconds
     private const val TIMEOUT_US = 10_000L
 
+    // Each submitted surface frame produces one output sample. Once the
+    // encoder has returned them all, another timed poll can only delay the
+    // next input. Keep the final drain, including the missing-EOS workaround.
+    internal fun needsOutput(submitted: Int, written: Long, endOfStream: Boolean) =
+        endOfStream || written < submitted
+
     /**
      * ⭐⭐ How long the encoder may go without taking a frame or giving one back. A frame takes
      * milliseconds; a 2 s clip encodes in well under a second. GitHub #26: an 8 Gen 3's hardware
@@ -260,8 +266,8 @@ object VideoWriter {
             }
         }.apply { isDaemon = true; name = "VideoWriter-watchdog"; start() }
 
-        fun drain(endOfStream: Boolean) {
-            while (true) {
+        fun drain(submitted: Int, endOfStream: Boolean = false) {
+            while (needsOutput(submitted, outFrame, endOfStream)) {
                 if (watch.reason() != null) throw Stopped()
                 val idx = codec.dequeueOutputBuffer(info, TIMEOUT_US)
                 when {
@@ -322,11 +328,11 @@ object VideoWriter {
                 canvas.drawBitmap(bmp, null, dst, null)
                 inputSurface.unlockCanvasAndPost(canvas)
                 watch.progress()
-                drain(false)
+                drain(i + 1)
                 if ((i + 1) % 16 == 0) log("      encoded ${i + 1}/$count")
             }
             codec.signalEndOfInputStream()
-            drain(true)
+            drain(count, endOfStream = true)
             if (watch.reason() != null) throw Stopped()
             finishVideo(encoderName, count, outFrame, muxing) {
                 muxing = false

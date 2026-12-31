@@ -1,10 +1,38 @@
 #include "shared/h3_audio.hpp"
 #include <cassert>
+#include <cstring>
 #include <cmath>
 #include <fstream>
 #include <iostream>
 #include <random>
 #include <vector>
+
+static void check_snake(const float* up, const float* down) {
+    std::mt19937 gen(94);
+    std::uniform_real_distribution<float> value(-2.f,2.f);
+    for (int n : {1,2,3,4,6,7,17,127,500,511,512,513,514,1023,1024,1025,4000,32191,320000}) {
+        constexpr int channels = 3;
+        const int size = n*channels;
+        float a[channels]={0.008f,1.25f,7.332f};
+        float d[channels]={0.75f,0.029f,2.07f};
+        std::vector<float> x(size), high(2*size), ref(size), y(size+2);
+        for (float& v:x) v=value(gen);
+        streamcore::audio_fir<true>(high.data(),x.data(),up,n,channels,0,1);
+        for (int i=0; i<2*size; ++i) {
+            float s = std::sin(high[i]*a[i/(2*n)]);
+            high[i] += (s*s)/d[i/(2*n)];
+        }
+        streamcore::audio_fir<false>(ref.data(),high.data(),down,2*n,channels,0,1);
+        for (int workers : {1,2,5,17}) {
+            std::fill(y.begin(),y.end(),-999.f);
+            for (int w=workers-1; w>=0; --w)
+                streamcore::snake_fir(y.data()+1,x.data(),up,down,a,d,n,channels,w,workers);
+            assert(y.front()==-999.f && y.back()==-999.f);
+            assert(std::memcmp(y.data()+1,ref.data(),size*sizeof(float))==0);
+        }
+    }
+    std::cout<<"Tiled SnakeBeta exactly matched full buffers at all worker and signal edges\n";
+}
 
 // Independent reference: scatter into a padded signal before cropping, then
 // correlate a replicated waveform. Asymmetric taps catch reversal errors.
@@ -17,6 +45,9 @@ int main(int argc, char** argv) {
         std::ifstream in(argv[1],std::ios::binary);
         if (!in.read(reinterpret_cast<char*>(taps),sizeof(taps))) return 2;
     }
+    float reversed[12];
+    std::reverse_copy(taps,taps+12,reversed);
+    check_snake(taps,reversed);
     double worst=0;
     for (int n:{1,2,3,5,7,11,129,5060,324000}) {
         const int channels=3;

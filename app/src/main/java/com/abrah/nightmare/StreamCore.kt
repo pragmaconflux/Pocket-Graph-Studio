@@ -46,7 +46,11 @@ internal data class StreamDraft(
     val crispPicture: Boolean = true,
     val clearSpeech: Boolean = false,
     val studioMic: Boolean = false,
-    val preciseAudio: Boolean = false
+    val preciseAudio: Boolean = false,
+    val packedGate: Boolean = false,
+    val autoSpeech: Boolean = true,
+    val steadyHands: Boolean = false,
+    val scale: StreamScale? = null
 ) {
     val seedNumber: Int? get() = seed.trim().takeIf { value ->
         value.isNotEmpty() && value.all { it in '0'..'9' }
@@ -89,14 +93,35 @@ internal data class StreamDraft(
                 if (done > 0) " Your saved parts are still available." else ""
         }
     }
-    // The one-pass preset is separate from the standard H3 size grid.
-    fun portrait720() = copy(width = 288, height = 512, frames = 243, parts = 1, trimTo = 240, tail = null)
-    fun standardSize() = if (portraitExport) copy(width = 384, height = 384) else this
-    val portraitExport get() = width == 288 && height == 512 && frames == 243 && parts == 1 &&
-        trimTo == 240 && input == ClipInput.TEXT && !refWeights
-    val outputWidth get() = if (portraitExport) 720 else width
-    val outputHeight get() = if (portraitExport) 1280 else height
-    val canProject get() = !portraitExport && !refWeights && input == ClipInput.TEXT && parts == 1 && !compare
+    val processing get() = StreamProcessing.entries.single {
+        it.tiles == (scale?.fitTiles == true) && it.audio == preciseAudio
+    }
+
+    fun processed(mode: StreamProcessing): StreamDraft {
+        require(!mode.tiles || scale?.canFitTiles == true)
+        return copy(scale = scale?.withFittedTiles(mode.tiles), preciseAudio = mode.audio)
+    }
+
+    // Keep prompts, seed, actual source/output, steps and enhancement settings fixed.
+    // Compare the original choices separately so the report names every changed option.
+    internal fun speedChanges(previous: StreamDraft): List<String>? {
+        fun StreamDraft.key() = processed(StreamProcessing.STANDARD).copy(serial = false, packedGate = false)
+        if (key() != previous.key()) return null
+        return buildList {
+            if (serial != previous.serial) add("Force sequential loading")
+            if (packedGate != previous.packedGate) add("Reduce memory copies")
+            if (processing.tiles != previous.processing.tiles) add("Faster video frames")
+            if (preciseAudio != previous.preciseAudio) add("High precision audio")
+        }
+    }
+
+    fun portrait720() = scaled(StreamScale.plan(720, 1280, StreamScale.Quality.DETAIL))
+    fun scaled(plan: StreamScale) = copy(width = plan.sourceWidth, height = plan.sourceHeight,
+        frames = 243, parts = 1, trimTo = 240, tail = null, scale = plan)
+    fun standardSize() = if (scale != null) copy(width = 384, height = 384, scale = null) else this
+    val outputWidth get() = scale?.width ?: width
+    val outputHeight get() = scale?.height ?: height
+    val canProject get() = scale == null && !refWeights && input == ClipInput.TEXT && parts == 1 && !compare
     val useReference get() = refWeights || input == ClipInput.REFERENCE
     val spec get() = if (useReference) ModelCatalog.MINIMAX_H3_REF else ModelCatalog.MINIMAX_H3
     val structured get() = "subject_definitions:" in scene || H3Prompt.OFFICIAL in scene
@@ -110,6 +135,11 @@ internal data class StreamDraft(
 
     val hasSpokenLine get() = dialogue.isNotBlank() || reply.isNotBlank()
 
+    val canSplitSpeech get() = parts > 1 && hasSpokenLine && continuation.isBlank() && !structured
+    val smoothSpeech get() = canSplitSpeech && autoSpeech
+    val cleanupAvailable get() = totalFrames <= 12*24 - 4
+    fun audioJoins() = if (smoothSpeech) IntArray(parts-1) { 1 + (it+1)*(frames-1) } else intArrayOf()
+
     private fun soundscape(): String {
         val ambient = sound.trim().ifBlank { "Natural sounds of the scene." }
         if (!studioMic || !hasSpokenLine) return ambient
@@ -117,7 +147,9 @@ internal data class StreamDraft(
             "The voice stays clear above quiet background sounds. " + ambient
     }
 
-    fun prompt(): String {
+    fun prompt(): String = prompt(StreamDialogue.plan(this))
+
+    private fun prompt(script: List<StreamDialogue.Lines>): String {
         if (structured) return H3Prompt.build(scene, frames)
         val first = when {
             voice.isNotBlank() -> "S1: " + voice.trim()
@@ -136,17 +168,17 @@ internal data class StreamDraft(
             ClipInput.FIRST -> "Start from the supplied frame. Keep its subjects, setting, lighting and colours."
             ClipInput.REFERENCE -> "Keep the subject's identity, clothing and colours from Picture 1."
         }
-        val line = if (dialogue.isBlank()) "" else " S1 says aloud: <d>" + dialogue.trim() + "</d>"
-        val response = if (reply.isBlank()) "" else " S2 then says aloud: <d>" + reply.trim() + "</d>"
-        val finish = if (ending.isBlank()) "" else " End the shot with " + ending.trim()
+        val lines = script.firstOrNull() ?: StreamDialogue.Lines(dialogue.trim(), reply.trim())
+        val shot = StreamDialogue.shot(this, lines, script.isEmpty(), script.isNotEmpty())
+        val continuity = if (script.isEmpty()) "" else
+            " Preserve each speaker's voice, accent, pitch and recording distance. Speak only the supplied words once."
         return H3Prompt.build(listOf(
             "subject_definitions:\n" + subject,
             "summary:\n" + kind + " One continuous shot. " + scene.trim(),
             "retention_analysis:\n" + keep,
             "detailed_description:\nThe target video lasts 0 seconds.\n[Shot 1] " +
-                listOf(scene.trim(), lighting.trim(), camera.trim()).filter { it.isNotBlank() }.joinToString(" ") +
-                line + response + finish,
-            "overall_soundscape:\n" + soundscape(),
+                shot,
+            "overall_soundscape:\n" + soundscape() + continuity,
             "non_diegetic_music:\nN/A - no score."
         ).joinToString("\n\n"), frames)
     }
@@ -154,17 +186,25 @@ internal data class StreamDraft(
     fun workflow(actualSeed: Int): Workflow {
         require(parts in 1..WanParts.MAX && (input != ClipInput.REFERENCE || parts == 1))
         require(tail == null || (parts > 1 && tail in H3Node.LENGTHS && tail < frames))
+        scale?.let {
+            require(input == ClipInput.TEXT && !refWeights && it.source == (width to height) &&
+                frames == 243 && parts == 1 && trimTo == 240 && tail == null)
+        }
         val recipe = if (input == ClipInput.REFERENCE) h3ReferenceWorkflow() else h3VideoWorkflow(input == ClipInput.FIRST)
         // Deliberately leave the gallery sink out. Save copies this exact, reviewed MP4.
+        val script = StreamDialogue.plan(this)
+        val later = if (script.isEmpty()) continuation else script.indices.drop(1).joinToString("\n") { i ->
+            StreamDialogue.shot(this, script[i], i == script.lastIndex, true)
+        }
         val nodes = recipe.graph.nodes.filterNot { it.type == "core.output" }.map { node ->
             val params = when (node.type) {
-                "core.prompt" -> mapOf("prompt" to prompt())
+                "core.prompt" -> mapOf("prompt" to prompt(script))
                 "core.image" -> mapOf("uri" to picture)
                 H3Node.name -> mapOf("width" to width.toString(), "height" to height.toString(),
                     "seconds" to H3Node.label(frames), "seed" to actualSeed.toString(),
                     H3Node.WEIGHTS to spec.id,
                     WanParts.PARTS to parts.toString(), WanParts.KEEP_COLOURS to lockColour.toString(),
-                    WanParts.PART_PROMPTS to if (parts > 1) continuation else "") +
+                    WanParts.PART_PROMPTS to if (parts > 1) later else "") +
                     if (input == ClipInput.FIRST) mapOf(WanVideoNode.STREAM_CROP to "true") else emptyMap()
                 else -> error("Unexpected H3 workflow node.")
             }
@@ -210,6 +250,8 @@ internal class StreamCore(
         private set(value) { message = value }
     var warning by mutableStateOf("")
         private set
+    var totalTime by mutableStateOf<StreamClock.Total?>(null)
+        private set
     var metrics by mutableStateOf("")
         private set
     var preview by mutableStateOf<File?>(null)
@@ -218,6 +260,37 @@ internal class StreamCore(
         private set
     private data class Baseline(val draft: StreamDraft, val hashes: Pair<String, String>, val report: String, val loads: Int,
                                 val timing: StreamSession.Timing)
+    private val sceneCache = StreamSceneCache(app.cacheDir)
+    private var recentScene by mutableStateOf<StreamSceneCache.Scene?>(null)
+    var keepScene by mutableStateOf(false)
+    var keepFrames by mutableStateOf(false)
+    val hasFrames get() = recentScene?.decoded != null
+    val canUseFrames get() = recentScene?.canUseFrames(draft) == true
+    val hasScene get() = recentScene != null
+    val sceneResizeBase get() = recentScene?.resizeBase(draft)
+    val sceneNeedsUpdate get() = canReuseScene && recentScene?.draft != draft
+    val canReuseScene get() = recentScene?.accepts(draft) == true
+    val sceneSource get() = recentScene?.draft?.let { it.width to it.height }
+
+    init {
+        // Children, including native renders, have stopped before this runs.
+        scope.coroutineContext[Job]?.invokeOnCompletion {
+            sceneCache.clear()
+        }
+    }
+
+    fun discardScene() {
+        start("Removing saved scene…") {
+            exclusive {
+                sceneCache.clear()
+                recentScene = null
+                keepScene = false
+                keepFrames = false
+                status = "Quick edits cleared. Your video is unchanged."
+            }
+        }
+    }
+
     private val latentFile = StreamLatents.file(app.cacheDir)
     private var savedDraft by mutableStateOf<StreamDraft?>(null)
     private var latentHash: String? = null
@@ -333,6 +406,8 @@ internal class StreamCore(
     }
 
     private var baseline: Baseline? = null
+    internal var comparisonHashes: Pair<String, String>? = null
+        private set
     var liveFrame by mutableStateOf<android.graphics.Bitmap?>(null)
         private set
     private var runDescription = ""
@@ -353,7 +428,9 @@ internal class StreamCore(
         renderStartedAt = if (rendering) android.os.SystemClock.elapsedRealtime() else null
         if (rendering) {
             metrics = ""
+            totalTime = null
             comparison = ""
+            comparisonHashes = null
         }
         active = true
         status = message
@@ -403,6 +480,10 @@ internal class StreamCore(
                     if (tree == null) prefs.edit().putBoolean(failedKey(spec), true).apply()
                     throw e
                 }
+                if (tree != null && recentScene != null) {
+                    recentScene = null
+                    sceneCache.clear()
+                }
                 prefs.edit().remove(failedKey(spec)).apply()
                 status = result
             }
@@ -415,12 +496,20 @@ internal class StreamCore(
     }
 
     fun render(project: Boolean = false, replay: Boolean = false, retry: StreamRecovery.Saved? = null,
-               picture: StreamPicture.Info? = null) {
+               picture: StreamPicture.Info? = null, reuseScene: Boolean = false) {
         val request = draft
+        val sample = if (reuseScene) recentScene else null
+        val decodeOnly = replay || reuseScene
+        val captureScene = keepScene && !decodeOnly && !project && retry == null &&
+            StreamSceneCache.eligible(request)
+        val captureFrames = captureScene && keepFrames
         val before = preview
         start(if (retry == null) "Preparing H3…" else "Checking saved tracks…",
             rendering = true, stopped = { exports.renderStopped(before, preview, selectedClip, readyMessage(project)) }) {
-            check(retry == null || (!project && !replay && retry.completion != null && retry.draft == request)) {
+            check(!reuseScene || (!project && !replay && retry == null && sample?.accepts(request) == true)) {
+                "The settings no longer match the saved scene."
+            }
+            check(retry == null || (!project && !decodeOnly && retry.completion != null && retry.draft == request)) {
                 "Settings changed. Restore the saved clip before encoding."
             }
             check(authorized) { "Confirm permission to use H3." }
@@ -436,12 +525,12 @@ internal class StreamCore(
                 }
             }
             val actual = if (seed == 0) Random.nextInt(1, Int.MAX_VALUE) else seed
-            val fixed = request.copy(seed = actual.toString(), serial = false)
             val locked = request.copy(seed = actual.toString())
-            if (request.compare || project || request.parts > 1) draft = locked
+            val changes = baseline?.let { locked.speedChanges(it.draft) }
+            if (request.compare || project || captureScene || request.parts > 1) draft = locked
             val path = when {
                 retry != null -> "recovery"
-                replay -> "replay"
+                decodeOnly -> "replay"
                 project -> "draft"
                 request.parts > 1 -> "parts"
                 request.serial -> "serial"
@@ -450,6 +539,14 @@ internal class StreamCore(
             runDescription = "Render path " + path + "\n" + request.spec.label + " · " + request.input.label + " · " +
                 request.outputWidth + " × " + request.outputHeight + " · " + request.outputFrames + " frames · seed " + actual +
                 "\nLive draft " + request.live + " · compare " + request.compare + " · forced sequential " + request.serial
+            runDescription += "\nSections " + request.parts + " · frames " + request.frames + " · last " + (request.tail ?: request.frames) +
+                "\nSource " + request.width + " × " + request.height +
+                " · scaling " + (request.scale?.quality?.label ?: "native") +
+                "\nFaster video frames requested " + (request.scale?.fitTiles == true) +
+                "\nReduced copies requested " + request.packedGate +
+                "\nSpeech split " + request.smoothSpeech + " · high precision requested " + request.preciseAudio +
+                " · studio mic " + (request.studioMic && request.hasSpokenLine && !request.structured) +
+                " · cleanup " + (request.clearSpeech && request.cleanupAvailable) + " · steady hands " + request.steadyHands
             exclusive {
                 val spec = request.spec
                 if (retry == null) {
@@ -462,10 +559,13 @@ internal class StreamCore(
                 }
                 check(DeviceProbe.caps().ramBytes >= Prefs.RAM_12GB_CLASS_BYTES) { "H3 needs a 12 GB class device." }
                 check(request.frames in request.lengths()) { "Choose a shorter clip or smaller size." }
-                withContext(Dispatchers.IO) { StreamPreviews.prune(app.cacheDir, preview, previousClip) }
+                withContext(Dispatchers.IO) {
+                    StreamPreviews.prune(app.cacheDir, preview, previousClip)
+                    sceneCache.pruneAbandoned()
+                }
                 val engine = if (retry == null) ops() else null
                 val show: ((android.graphics.Bitmap) -> Unit)? =
-                    if (request.live && !replay) { bitmap -> liveFrame = bitmap } else null
+                    if (request.live && !decodeOnly) { bitmap -> liveFrame = bitmap } else null
                 if (replay) {
                     if (!withContext(Dispatchers.IO) { latentAvailable() }) {
                         clearMotionRecord()
@@ -474,15 +574,36 @@ internal class StreamCore(
                         error("Cached draft missing or changed. Generate another draft.")
                     }
                 }
-                val tensor = if (project) StreamLatents.prepare(app.cacheDir) else latentFile.takeIf { replay }
-                val session = StreamSession(app, spec.id, request.serial, request.compare && retry == null,
-                    tensor, replay, currentCoroutineContext().job, show, locked, ::displayProgress,
-                    { message, waiting -> progress = null; partStatus = message; cooling = waiting }) { metrics = it }
+                val tensor = when {
+                    project -> StreamLatents.prepare(app.cacheDir)
+                    replay -> latentFile
+                    reuseScene -> sceneCache.read(checkNotNull(sample), request) ?: run {
+                        recentScene = null
+                        sceneCache.clear()
+                        error("The saved scene expired or changed. Generate a new clip.")
+                    }
+                    captureScene -> sceneCache.tryPrepare()
+                    else -> null
+                }
+                val retained = if (reuseScene && keepFrames) withContext(Dispatchers.IO) {
+                    sceneCache.decoded(checkNotNull(sample), request)
+                } else null
+                val fingerprint = (request.compare && retry == null) || captureFrames || retained != null
+                val session = StreamSession(app, spec.id, request.serial, fingerprint,
+                    tensor, decodeOnly, currentCoroutineContext().job, show, locked, ::displayProgress,
+                    { message, waiting -> progress = null; partStatus = message; cooling = waiting },
+                    checkNotNull(renderStartedAt)) { text, time -> metrics = text; totalTime = time }
+                if (captureFrames && tensor != null) session.retainDecoded = { v, a, hashes ->
+                    sceneCache.keepFrames(v, a, locked, hashes)
+                }
                 try {
                     session.run {
                         val file = StreamPreviews.destination(app.cacheDir)
-                        val tracks = if (retry != null) {
-                            session.encodingSavedParts()
+                        val tracks = if (retained != null) {
+                            StreamRetry.resize(app.cacheDir, locked, retained,
+                                checkNotNull(sample?.decoded).fingerprints, file, session)
+                        } else if (retry != null) {
+                            session.encodingSavedParts(checkNotNull(StreamRecovery.completedTracks(app.cacheDir, retry)))
                             StreamRetry.stage(app.cacheDir, retry, file,
                                 { _, _ -> session.beforeEncode(0L) },
                                 ::displayProgress).also { session.encoded() }
@@ -498,7 +619,7 @@ internal class StreamCore(
                                 onStart = { id, _ -> progress = null; status = "Running " + id },
                                 onProgress = { id, step, count ->
                                     if (id == videoId) {
-                                        displayProgress(StreamProgress.display(step, count, replay, videoPhase))
+                                        displayProgress(StreamProgress.display(step, count, decodeOnly, videoPhase, session.stats.stage()))
                                     }
                                 },
                                 onPhase = { id, phase -> if (id == videoId) videoPhase = phase },
@@ -522,10 +643,25 @@ internal class StreamCore(
                             file.delete()
                             throw failure
                         } else null
+                        if (captureScene) {
+                            val saved = sceneCache.publish(locked)
+                            if (saved == null) {
+                                warning = "The clip is ready, but the scene could not be kept for quick edits."
+                            } else {
+                                recentScene = saved
+                                if (captureFrames && saved.decoded == null)
+                                    warning = "The scene is saved. Resizing will need to rebuild its frames."
+                            }
+                        } else if (reuseScene) {
+                            recentScene = checkNotNull(sample).copy(draft = locked)
+                        } else if (recentScene != null) {
+                            recentScene = null
+                            sceneCache.clear()
+                        }
                         rememberDraft(locked.takeIf { project }, hash)
                         val previous = preview
                         previousClip?.delete()
-                        previousClip = if (retry == null && request.compare && baseline?.draft == fixed &&
+                        previousClip = if (retry == null && !reuseScene && request.compare && changes != null &&
                             previous?.isFile == true) previous else null
                         showingPrevious = false
                         exports.staged(file, file.length(), previousClip)
@@ -533,29 +669,35 @@ internal class StreamCore(
                         if (previousClip == null) previous?.delete()
                         details = request.outputWidth.toString() + " × " + request.outputHeight + " · " + request.outputFrames + " frames · seed " +
                             actual + "\n" + tracks
-                        status = readyMessage(project)
+                        status = if (reuseScene) "Clip ready. Reused the saved scene." else readyMessage(project)
                     }
                     val prior = baseline
-                    val hashes = session.fingerprint
+                    val hashes = session.fingerprint.takeIf { request.compare }
+                    comparisonHashes = hashes
                     comparison = when {
+                        retained != null -> "Reused the saved frames and sound. This time covers export only."
+                        reuseScene -> "Reused the saved scene. This time covers decoding and export only."
                         retry != null -> "Recovered from saved tracks. No new sampling or model loading."
                         !request.compare -> ""
                         hashes == null -> "Raw tracks unavailable for comparison."
-                        prior == null || prior.draft != fixed -> "Baseline recorded. Let the phone cool, switch loading mode and generate again."
+                        prior == null || changes == null -> "Baseline recorded. Let the phone cool, change one speed option and generate again."
                         else -> {
                             fun match(a: String, b: String) = if (a == b) "identical" else "different"
                             "Raw video " + match(prior.hashes.first, hashes.first) +
                                 " · raw audio " + match(prior.hashes.second, hashes.second) +
                                 "\n" + session.timing.comparedWith(prior.timing) +
-                                (if (prior.loads == 0 && session.stats.overlappedLoads() == 0)
+                                (if (changes.isEmpty()) "\nRepeated the same settings." else "\nChanged " + changes.joinToString()) +
+                                (if (changes.size > 1) "\nSeveral options changed. This compares the combination." else "") +
+                                (if (locked.serial != prior.draft.serial && prior.loads == 0 && session.stats.overlappedLoads() == 0)
                                     "\nNeither run overlapped loads. These timings cannot measure prefetch gains." else "") +
                                 "\nPrevious run\n" + prior.report
                         }
                     }
                     runDescription += "\n" + details.substringAfter('\n')
-                    baseline = hashes?.takeIf { retry == null }?.let { Baseline(fixed, it, metrics, session.stats.overlappedLoads(), session.timing) }
+                    baseline = hashes?.takeIf { retry == null && !reuseScene }?.let { Baseline(locked, it, metrics, session.stats.overlappedLoads(), session.timing) }
                 } finally {
                     if (project) StreamLatents.clearPending(app.cacheDir)
+                    if (captureScene) sceneCache.discardPending()
                     engine?.dropNodeCache()
                     engine?.images?.clear()
                 }

@@ -143,17 +143,21 @@ object AudioMux {
         muxSource(clip, pcm, null, cancelled, digest, log, speech)
 
     internal fun muxParts(clip: File, raw: File, format: File, cancelled: () -> Boolean,
-                          digest: ((String) -> Unit)? = null, log: (String) -> Unit): Boolean {
+                          digest: ((String) -> Unit)? = null, speech: Boolean = false,
+                          joins: IntArray = intArrayOf(), log: (String) -> Unit): Boolean {
         val header = partHeader(raw, format) ?: return false
-        return muxSource(clip, raw, header, cancelled, digest, log)
+        return muxSource(clip, raw, header, cancelled, digest, log, speech, joins)
     }
 
     private fun muxSource(clip: File, pcm: File, header: ByteArray?, cancelled: () -> Boolean,
-                          digest: ((String) -> Unit)?, log: (String) -> Unit, speech: Boolean = false): Boolean {
+                          digest: ((String) -> Unit)?, log: (String) -> Unit, speech: Boolean = false,
+                          joins: IntArray = intArrayOf()): Boolean {
         return try {
             pcm.inputStream().use { stream ->
                 val source = if (header == null) stream else java.io.SequenceInputStream(header.inputStream(), stream)
-                val sound = StreamPcm(java.io.DataInputStream(source), stream.channel.size() + (header?.size ?: 0), digest != null, speech)
+                val mix = header?.let { StreamJoinMix.analyze(pcm, it, joins, cancelled) }
+                val sound = StreamPcm(java.io.DataInputStream(source), stream.channel.size() + (header?.size ?: 0),
+                    digest != null, speech, mix)
                 encodePcm(clip, sound.rate, sound.channels, sound.count, log, cancelled) { buffer, _, n ->
                     sound.feed(buffer, n, cancelled)
                 }.also { encoded -> if (encoded) digest?.invoke(sound.finishDigest()) }

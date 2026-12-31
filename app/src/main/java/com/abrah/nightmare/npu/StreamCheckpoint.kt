@@ -109,6 +109,8 @@ internal class StreamCheckpoint(val raw: File, val marker: File, val audio: File
     // Only release the source after the caller has staged a validated MP4.
     fun release() {
         marker.delete()
+        val time = File(marker.path + ".time")
+        if (Files.isRegularFile(time.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) time.delete()
         raw.delete()
         audio.delete()
         format.delete()

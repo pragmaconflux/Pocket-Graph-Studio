@@ -64,7 +64,7 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
     if (stream.active) {
         val started = stream.renderStartedAt
         if (started != null) {
-            VideoStatus(stream.simpleStatus, stream.partStatus, stream.cooling, started)
+            VideoStatus(stream.simpleStatus, stream.partStatus, stream.cooling, started, stream.totalTime)
         } else if (stream.status.isNotEmpty()) Note(stream.status)
         if (stream.warning.isNotEmpty()) Note(stream.warning)
         stream.liveFrame?.let { frame ->
@@ -149,7 +149,7 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
     val matching = interrupted != null
     val retry = interrupted?.takeIf { it.completion != null }
     viewed?.let { saved ->
-        Heading("Interrupted video")
+        Heading(if (saved == interrupted) "Interrupted video" else "Other saved video")
         if (jobs.size > 1) {
             val index = jobs.indexOf(saved)
             Note("Video " + (index + 1) + " of " + jobs.size + " · " +
@@ -175,6 +175,7 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
         SavedPartsRemoval(saved, idle, stream::discardVideo)
         HorizontalDivider()
     }
+    stream.totalTime?.let { Note(it.label()) }
     if (stream.metrics.isNotEmpty()) VideoDetails(stream.metrics, comparison = stream.comparison) {
         stream.pick(StreamPicker.REPORT) { report.launch("StreamCore.txt") }
     }
@@ -352,7 +353,7 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
         Tool("Enhance scene locally", enabled = idle && draft.scene.isNotBlank()) {
             requested = true
             suggestion = ""
-            vm.chat.send(draft.scene, videoSeconds = H3Node.label(draft.frames)) { suggestion = it }
+            vm.chat.send(draft.scene, videoSeconds = H3Node.label(draft.outputFrames)) { suggestion = it }
         }
         if (requested && vm.chat.running) Tool("Stop enhancement") { vm.chat.cancel() }
         if (requested && suggestion.isBlank()) Note(vm.chat.status)
@@ -364,6 +365,9 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
             }
         }
         ClipField("Camera movement", draft.camera) { stream.draft = draft.copy(camera = it) }
+        Toggle("Gentler hand gestures", draft.steadyHands, "Ask for small, steady gestures to reduce finger distortion.") {
+            stream.draft = draft.copy(steadyHands = it)
+        }
         ClipField("Speaker and voice", draft.voice) { stream.draft = draft.copy(voice = it) }
         ClipField("Spoken line", draft.dialogue) { stream.draft = draft.copy(dialogue = it) }
         var extended by remember { mutableStateOf(false) }
@@ -386,7 +390,22 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
     val validVideo = key(videoRevision) { VideoControls(stream, lengths) }
     if (draft.input != ClipInput.REFERENCE) {
         if (draft.parts > 1 && validVideo) {
-            Note("For speech, split the dialogue between parts. A blank line repeats the previous instructions.")
+            if (draft.canSplitSpeech) {
+                Toggle("Split speech automatically", draft.autoSpeech,
+                    "Enter the whole line once. Studio divides it by time and smooths volume changes between parts.") {
+                    stream.draft = draft.copy(autoSpeech = it)
+                }
+                if (draft.autoSpeech) {
+                    val script = remember(draft) { StreamDialogue.plan(draft) }
+                    Note(script.mapIndexed { i, lines ->
+                        val text = listOf(lines.first, lines.second).filter { it.isNotBlank() }.joinToString(" / ")
+                        "Part " + (i+1) + " · " + text.ifBlank { "No speech" }
+                    }.joinToString("\n"))
+                    Note("Leave Next actions empty to keep the automatic split.")
+                } else Note("The full line repeats unless you enter separate instructions below.")
+            } else if (draft.continuation.isNotBlank()) {
+                Note("Manual directions override automatic speech. A blank line repeats the previous part.")
+            }
             ClipField("Next actions · one line per later part", draft.continuation) {
                 stream.draft = draft.copy(continuation = it.lines().take(draft.parts - 1).joinToString("\n"))
             }
@@ -402,12 +421,16 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
             keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
     if (!validSeed) Note("Enter a whole number from 0 to 2147483647.")
     if (draft.seed != "0") Tool("Use random seed", enabled = idle) { stream.draft = draft.copy(seed = "0") }
-    Tool("384 × 384 test clip") { videoRevision++; stream.draft = draft.copy(width = 384, height = 384, frames = 22, parts = 1, trimTo = null, tail = null) }
+    Tool("384 × 384 test clip") { videoRevision++; stream.draft = draft.copy(width = 384, height = 384, frames = 22, parts = 1, trimTo = null, tail = null, scale = null) }
     Toggle("Live draft", draft.live, "Show small previews when the engine provides them. Leave off for timing tests.") {
         stream.draft = draft.copy(live = it)
     }
     Toggle("Compare runs", draft.compare, "Keep two matching clips and check raw frames and sound. A random seed is locked after the first run.") {
         stream.draft = draft.copy(compare = it)
+    }
+    Toggle("Reduce memory copies", draft.packedGate,
+        "Experimental speed test. Keeps the same resolution, frame rate and generation steps.") {
+        stream.draft = draft.copy(packedGate = it)
     }
     Toggle("Force sequential loading", draft.serial, "Off lets StreamCore prefetch when memory and temperature allow.") {
         stream.draft = draft.copy(serial = it)
@@ -423,6 +446,39 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
     if (draft.frames in lengths) Note(draft.spaceHint(available, interrupted?.done ?: 0))
     val canRun = idle && validVideo && validSeed && stream.authorized && installed == true && !stream.failedCheck(spec) &&
         draft.frames in lengths && draft.scene.isNotBlank() && (draft.input == ClipInput.TEXT || pictureCheck?.getOrNull() != null)
+    if (StreamSceneCache.eligible(draft)) {
+        Toggle("Keep scene for quick edits", stream.keepScene,
+            "Stores a small private file and locks this seed. You can change sound settings or resize without generating the scene again.") {
+            if (!it && stream.hasScene) stream.discardScene() else {
+                stream.keepScene = it
+                if (!it) stream.keepFrames = false
+            }
+        }
+        if (stream.keepScene && !stream.hasScene) {
+            Toggle("Keep frames for faster resizing", stream.keepFrames,
+                "Uses up to " + StreamFrameCache.maxMiB(draft) + " MiB of temporary space. " +
+                    "Clear quick edits to free it. Your saved movies stay in place.") {
+                stream.keepFrames = it
+            }
+        }
+    }
+    if (stream.hasScene) {
+        val size = stream.sceneSource
+        if (stream.canReuseScene) {
+            if (stream.sceneNeedsUpdate) {
+                Tool("Apply changes to saved scene", enabled = canRun) { stream.render(reuseScene = true) }
+                if (stream.canUseFrames) Note("Studio can reuse the picture and sound without rebuilding them.")
+                Note("This replaces the preview. Save it first if you want to keep both versions.")
+            } else {
+                Note("Scene ready for edits. Change the output size or sound settings above.")
+            }
+        } else if (size != null) {
+            Note("To reuse this scene, keep the same prompt, seed and original " +
+                size.first + " × " + size.second + " generation size.")
+        }
+        if (stream.hasFrames) Note("Temporary frames and sound are stored with this scene.")
+        Tool("Clear quick edits", enabled = idle) { stream.discardScene() }
+    }
     if (draft.canProject) {
         Tool("Generate motion draft", enabled = canRun) { stream.render(project = true) }
         Note("Sample once and review a rough projection with sound. The private cache lets you decode this draft without repeating the sampling steps.")
@@ -439,7 +495,7 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
     }
 }
 
-@Composable internal fun VideoStatus(stage: String, part: String, paused: Boolean, started: Long) {
+@Composable internal fun VideoStatus(stage: String, part: String, paused: Boolean, started: Long, total: StreamClock.Total? = null) {
     val elapsed by produceState(0L, started) {
         while (true) {
             value = android.os.SystemClock.elapsedRealtime() - started
@@ -448,7 +504,7 @@ internal const val STREAM_PANEL = "MiniMax H3 video"
     }
     if (!paused && part.isNotBlank() && !part.startsWith("Encoding")) Heading(part.substringBefore(" · "))
     Text(stage, style = MaterialTheme.typography.bodyLarge)
-    Note("Time spent · " + StreamProgress.elapsed(elapsed))
+    Note(total?.label() ?: ("Time spent · " + StreamProgress.elapsed(elapsed)))
     if (paused) Note("Completed parts are saved. Your video will continue automatically when possible.")
     else Note("You can hide this panel. Your video will keep going.")
 }

@@ -26,14 +26,23 @@ internal class StudioMetrics {
         }
         private val counts=Regex("""(\d+)\s*/\s*(\d+)\)?\s*(?:LoRA )?(?:tensors|layers|weights).*applied""",RegexOption.IGNORE_CASE)
         private val tokens=Regex("""(?:prompt|text).*?(\d+) tokens\b""",RegexOption.IGNORE_CASE)
+        private val projectionStage=Regex("""PG_MOSS_PROJECTION stage (queued|unsupported|adapter|reference|skip|model|context)\b""")
         fun native(line:String) {
             val m=current ?:return
             if(line.length>1024)return
             when {
+                line.contains("PG_MOSS_PROJECTION reused")->m.projectionHits.incrementAndGet()
+                line.contains("PG_MOSS_PROJECTION stage ")->projectionStage.find(line)?.let {
+                    m.projectionStages.add(it.groupValues[1])
+                }
                 line.contains("PG_LATENT")->m.signals.add("Native latent continuation")
                 line.contains("PG_CFG_FADE")->m.signals.add("Native CFG taper evaluated")
                 line.contains("PG_RESCALE")->m.signals.add("CFG rescale evaluated")
-                line.contains("te cache: hit",true)->m.signals.add("Text embeddings reused")
+                line.contains("te cache: hit",true)->{
+                    m.signals.add("Text embeddings reused")
+                    if(line.contains("te cache: hit, queued encoder skipped",true))
+                        m.queuedTextHits.incrementAndGet()
+                }
                 line.contains("PG_SFT4 sigmas=1,0.91,0.717,0.024,0")->m.signals.add("Native SFT 4-step schedule confirmed")
                 line.contains("lora",true)->counts.find(line)?.let {
                     val applied=it.groupValues[1].toIntOrNull()?:return
@@ -45,12 +54,16 @@ internal class StudioMetrics {
             }
         }
     }
+    val queuedTextHits=java.util.concurrent.atomic.AtomicInteger()
+    val projectionHits=java.util.concurrent.atomic.AtomicInteger()
+    val projectionStages=CopyOnWriteArraySet<String>()
     val signals=CopyOnWriteArraySet<String>()
     val imageDevices=CopyOnWriteArraySet<String>()
     var inputSize:Pair<Int,Int>?=null
     var outputSize:Pair<Int,Int>?=null
     var queueMs=0L
     var pausedMs=0L
+    var directFrame=false
     var reusedNodes=0
     var checkpoints=0
     var checkpointBytes=0L

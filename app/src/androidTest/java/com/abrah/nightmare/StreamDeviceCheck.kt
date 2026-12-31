@@ -302,7 +302,7 @@ class StreamDeviceCheck : Instrumentation() {
             val out = File(dir,"test.mp4")
             for (crisp in listOf(false,true)) {
                 val ms = kotlin.system.measureTimeMillis {
-                    val (first,last) = WanVideoNode.encodeClip(raw,out,canvasLoop=false,portrait=true,crisp=crisp)
+                    val (first,last) = WanVideoNode.encodeClip(raw,out,canvasLoop=false,scaleTo=StreamDraft().portrait720().scale,crisp=crisp)
                     check(first.width == 720 && last.height == 1280)
                     first.recycle()
                     last.recycle()
@@ -640,10 +640,167 @@ class StreamDeviceCheck : Instrumentation() {
         }
     }
 
+    /** Exercise the public quick-edit path after a successful full generation. */
+    private fun checkQuickEdit(stream: StreamCore, next: StreamScale) {
+        val original = checkNotNull(stream.preview)
+        val hashes = checkNotNull(stream.comparisonHashes)
+        check(stream.canReuseScene && !stream.sceneNeedsUpdate && !stream.projected)
+        val power = checkNotNull(targetContext.getSystemService(android.os.PowerManager::class.java))
+        await(600, { "Waiting for cooler edit" }) {
+            power.currentThermalStatus >= 2 || (BatteryHeat.celsius(targetContext) ?: 99.0) > 36.0
+        }
+        val battery = checkNotNull(targetContext.getSystemService(android.os.BatteryManager::class.java))
+        check(battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) >= 25)
+        val menu = checkNotNull(stream.sceneResizeBase).resizeChoices()
+        val choice = menu.single { it.target == next.target }
+        check(choice == next)
+        report("Quick resize verified " + menu.size + " output sizes for " + choice.source)
+        runOnMainSync {
+            val current = stream.draft
+            stream.draft = current.copy(scene = "Another scene")
+            check(!stream.canReuseScene && stream.sceneResizeBase == null)
+            stream.draft = current.scaled(choice.keepingProcessing(current.scale))
+            check(stream.sceneNeedsUpdate && stream.canReuseScene)
+            stream.render(reuseScene = true)
+        }
+        await(1200, { "Quick edit · " + stream.status }, { stream.active })
+        val edited = checkNotNull(stream.preview)
+        check(edited != original && edited.isFile && !stream.projected && !stream.sceneNeedsUpdate)
+        check("0 diffusion steps" in stream.metrics)
+        if (options.getString("keepFrames") == "true") {
+            check("Saved frames used, skipped prompt encoding and decoding" in stream.metrics)
+            check("Video decode" !in stream.metrics && "Audio decode" !in stream.metrics)
+        } else check("Latent replay · skipped prompt encoding" in stream.metrics)
+        check("Video 10000 ms · sound 10000 ms" in stream.details)
+        check(next.width.toString() + " × " + next.height + " · 240 frames" in stream.details)
+        check(hashes == stream.comparisonHashes) { "Quick edit changed raw audio or video" }
+        report("Quick edit output " + next.target + " from " + next.source + ", identical raw tracks")
+        report(stream.metrics)
+        report(stream.details)
+        val copy = File(targetContext.cacheDir, "check-edit-" + next.width + "x" + next.height + ".mp4")
+        edited.copyTo(copy, overwrite = true)
+        report("Edited clip " + copy.name + " " + copy.length())
+        runOnMainSync { stream.discardScene() }
+        await(60, { "Quick edit cleanup · " + stream.status }, { stream.active })
+        check(!stream.hasScene && !stream.keepFrames && edited.isFile)
+        check(!File(targetContext.cacheDir,"streamcore-last-scene").exists())
+    }
+
+    /** Use Studio's normal preview-only cold, warm, changed-prompt sequence. */
+    private fun checkMoss(activity: StudioActivity, profile: MossSamplingProfile?) {
+        val power = checkNotNull(targetContext.getSystemService(android.os.PowerManager::class.java))
+        check(power.currentThermalStatus < 2 && (BatteryHeat.celsius(targetContext) ?: 99.0) < 38.0) {
+            "Let the phone cool before benchmarking MOSS."
+        }
+        val edge = (options.getString("edge") ?: "1024").toInt()
+        require(edge == 512 || edge == 1024)
+        val resize = options.getString("resize")
+        if (resize != null) {
+            require(resize in listOf("control", "reuse") && edge == 1024 && profile == null &&
+                options.getString("projection") != "true")
+            report("MOSS size change test $resize")
+        }
+        val alternate = options.getString("alternate")
+        if (alternate != null) {
+            require(alternate in listOf("control", "reuse") && resize == null && edge == 512 &&
+                profile == null && options.getString("projection") != "true")
+            report("MOSS alternate test $alternate")
+        }
+        val guidance = options.getString("guidance")
+        if (guidance != null) {
+            require(guidance in listOf("control", "reuse") && resize == null && alternate == null &&
+                edge == 512 && profile == null && options.getString("projection") != "true")
+            report("MOSS guidance test $guidance")
+        }
+        val label = when {
+            guidance != null -> "guidance-$guidance"
+            alternate != null -> "alternate-$alternate"
+            resize != null -> "resize-$resize"
+            else -> edge.toString()
+        }
+        val expected = if (edge == 1024 || alternate != null || guidance != null) 3 else 2
+        fun expectedEdge(i: Int) = if (resize != null && i != 1) 512 else edge
+        val images = mutableListOf<android.graphics.Bitmap>()
+        lateinit var studio: StudioEngine
+        lateinit var start: kotlinx.coroutines.Job
+        var previous: android.graphics.Bitmap? = null
+        runOnMainSync {
+            studio = ViewModelProvider(activity)[StudioEngine::class.java]
+            check(!studio.busy && !studio.releasing && !studio.importing)
+            previous = studio.preview
+            studio.samplingProfile = profile
+            studio.benchmarkFixedSizeText = resize == "control"
+            studio.benchmarkAdjacentTextOnly = alternate == "control"
+            studio.benchmarkFixedGuidanceText = guidance == "control"
+            start = studio.benchmarkEngine(edge, resize != null, alternate != null, guidance != null)
+        }
+        // Keep only the new benchmark frames. Hashing and PNG writes take
+        // place after the final run, outside every timed generation.
+        fun observePreview() {
+            val frame = studio.preview ?: return
+            if (frame !== previous && frame !== images.lastOrNull()) images.add(frame)
+        }
+        await(1800, { "MOSS · " + studio.status }, {
+            observePreview()
+            start.isActive || studio.busy
+        })
+        observePreview()
+        report(studio.trialReport)
+        profile?.lines()?.forEach { report(it) }
+        if (options.getString("projection") == "true" &&
+            studio.trialReport.lines().count { it.startsWith("Run ") && "reused text projection in " in it } != expected)
+            report("MOSS projection unavailable or partial, exclude from paired timing")
+        report("MOSS end temperature " + BatteryHeat.celsius(targetContext) +
+            " C, thermal " + power.currentThermalStatus)
+        val image = checkNotNull(studio.preview)
+        check(image !== previous && studio.status.startsWith("Preview") &&
+            "Run $expected" in studio.trialReport &&
+            image.width == expectedEdge(expected - 1) && image.height == expectedEdge(expected - 1)) {
+            "Image run failed · " + studio.status + " " + studio.notice.orEmpty()
+        }
+        check(images.size == expected) { "Captured " + images.size + " out of $expected MOSS results" }
+        val hashes = images.mapIndexed { i, frame ->
+            check(!frame.isRecycled && frame.width == expectedEdge(i) && frame.height == expectedEdge(i))
+            val hash = ImageStore.hashPixels(frame)
+            if (i < images.lastIndex) {
+                val sample = File(targetContext.cacheDir, "check-moss-$label-run" + (i + 1) + ".png")
+                sample.outputStream().buffered().use {
+                    check(frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                }
+                report("MOSS image " + sample.name + " · " + hash)
+            }
+            hash
+        }
+        val file = File(targetContext.cacheDir, "check-moss-$label.png")
+        val fileMs = kotlin.system.measureTimeMillis {
+            file.writeBytes(ImageStore.encodePng(image))
+        }
+        lateinit var fromFile: android.graphics.Bitmap
+        val readMs = kotlin.system.measureTimeMillis {
+            fromFile = checkNotNull(android.graphics.BitmapFactory.decodeFile(file.path))
+        }
+        try {
+            check(fromFile.sameAs(image)) { "PNG differs from the preview" }
+            val copies = LongArray(5) {
+                lateinit var copy: android.graphics.Bitmap
+                val elapsed = kotlin.system.measureNanoTime {
+                    copy = checkNotNull(com.abrah.nightmare.api.copyStudioFrame(image))
+                }
+                try { check(fromFile.sameAs(copy)) { "Direct copy differs from PNG" } }
+                finally { copy.recycle() }
+                elapsed
+            }
+            report("MOSS PNG write $fileMs ms · read $readMs ms · median copy " +
+                (copies.sorted()[2] / 1000000.0) + " ms · identical pixels")
+            report("MOSS image " + file.name + " · " + hashes.last())
+            check(hashes.distinct().size == expected) { "MOSS returned the same pixels for different inputs" }
+        } finally { fromFile.recycle() }
+    }
+
     override fun onStart() {
         try {
             val mode = options.getString("mode") ?: "setup"
-            check(mode in listOf("portraitExport", "portrait720", "shortTail", "portrait", "duration", "setup", "verify", "serial", "auto", "draft", "parts", "pair", "reverse", "link", "stop", "recovery"))
+            check(mode in listOf("moss", "resizeCheck", "sizeSupport", "sizeSweep", "scaleExport", "continuity", "portraitExport", "portrait720", "shortTail", "portrait", "duration", "setup", "verify", "serial", "auto", "draft", "parts", "pair", "reverse", "link", "stop", "recovery"))
             val activity = startActivitySync(Intent(targetContext, StudioActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as StudioActivity
             lateinit var setup: PocketSetup
@@ -651,7 +808,43 @@ class StreamDeviceCheck : Instrumentation() {
             await(180, { setup.status }, { setup.busy })
             check(setup.supported) { setup.status }
             report("Studio ready, arch " + setup.runtimeArch + ", MOSS " + setup.ready)
-            if (mode == "portraitExport") {
+            if (mode == "moss") {
+                check(setup.ready) { "MOSS weights unavailable" }
+                check(options.getString("permission") == "confirmed")
+                val projection = (options.getString("projection") ?: "false").toBooleanStrict()
+                val prior = BackendProcess.diagnosticEnv
+                try {
+                    val trace = (options.getString("profile") ?: "false").toBooleanStrict()
+                    if (projection) report("MOSS projection reuse requested")
+                    if (trace) report("MOSS operation profile requested")
+                    BackendProcess.diagnosticEnv = buildMap {
+                        putAll(prior)
+                        if (projection) put("PG_MOSS_PROJECTION", "1")
+                        if (trace) put(OpTotals.PROFILE, "1")
+                    }
+                    checkMoss(activity, if (trace) MossSamplingProfile() else null)
+                } finally {
+                    BackendProcess.diagnosticEnv = prior
+                    runOnMainSync {
+                        ViewModelProvider(activity)[StudioEngine::class.java].apply {
+                            samplingProfile = null
+                            benchmarkFixedSizeText = false
+                            benchmarkAdjacentTextOnly = false
+                        }
+                    }
+                }
+            } else if (mode == "resizeCheck") {
+                StreamScaleCheck(targetContext, ::report).resizeCheck()
+            } else if (mode == "sizeSweep") {
+                val start = requireNotNull(options.getString("start")).toInt()
+                val count = requireNotNull(options.getString("count")).toInt()
+                StreamScaleCheck(targetContext, ::report).sweep(start, count)
+            } else if (mode == "sizeSupport") {
+                StreamScaleCheck(targetContext, ::report).checkSupport()
+            } else if (mode == "scaleExport") {
+                val quality = StreamScale.Quality.valueOf((options.getString("quality") ?: "balanced").uppercase())
+                StreamScaleCheck(targetContext, ::report).run(quality, options.getString("size"))
+            } else if (mode == "portraitExport") {
                 portraitExportCheck()
             } else if (mode == "duration") {
                 durationCheck(960, 544)
@@ -707,8 +900,102 @@ class StreamDeviceCheck : Instrumentation() {
                 check(StreamStorage.ready(targetContext, ModelCatalog.MINIMAX_H3) &&
                     !stream.failedCheck(ModelCatalog.MINIMAX_H3)) { stream.status }
                 val portrait = mode == "portrait"
+                val continuity = mode == "continuity"
+                val firstOnly = continuity && options.getString("firstOnly") == "true"
+                val scalePlan = options.getString("quality")?.let { quality ->
+                    check(continuity && !firstOnly) { "Use full continuity mode for scaled tests" }
+                    StreamScale.plan((options.getString("outputWidth") ?: "544").toInt(),
+                        (options.getString("outputHeight") ?: "960").toInt(),
+                        StreamScale.Quality.valueOf(quality.uppercase()))
+                }
+                // Keep the exact sampled audio and video for decoder comparisons only.
+                // Never touch the user's draft, import paths, or silently resample on a miss.
+                val capture = (options.getString("captureLatents") ?: "false").toBooleanStrict()
+                val replayHash = options.getString("replayHash")
+                val release = (options.getString("releaseLatents") ?: "false").toBooleanStrict()
+                check(!release || replayHash != null)
+                check(!capture || replayHash == null)
+                val fixture = if (capture || replayHash != null) {
+                    val grid = requireNotNull(scalePlan) { "Decoder checks require a single scaled shot" }
+                    val file = File(targetContext.cacheDir, "check-h3-42-" + grid.sourceWidth + "x" + grid.sourceHeight + ".av")
+                    if (capture) {
+                        check(!file.exists() && !File(file.path + ".part").exists()) {
+                            "A decoder fixture already exists. Finish the comparison first."
+                        }
+                    } else {
+                        check(StreamLatents.matches(file, replayHash)) { "Decoder fixture missing or changed" }
+                        report("Decoder replay, no new sampling · SHA256 $replayHash")
+                    }
+                    file
+                } else null
+                val fitTiles = (options.getString("fitTiles") ?: "false").toBooleanStrict()
+                if (fitTiles) {
+                    check(requireNotNull(scalePlan).canFitTiles) {
+                        "No fitted H3 decoder tiles for this source"
+                    }
+                    report("Fitted decoder tiles requested")
+                }
+                val editTarget = options.getString("editSize")?.let { size ->
+                    val current = requireNotNull(scalePlan)
+                    check(continuity && fixture == null && !stream.hasScene)
+                    val (w, h) = size.split('x').also { require(it.size == 2) }.map { it.toInt() }
+                    StreamScale.plan(w, h, current.quality).also {
+                        require(it.source == current.source && it.target != current.target)
+                    }
+                }
+                val keepFrames = (options.getString("keepFrames") ?: "false").toBooleanStrict()
+                require(!keepFrames || editTarget != null)
+                if (keepFrames) report("Retained frame resize requested")
+                val inspect = (options.getString("audioProbe") ?: "false").toBooleanStrict()
+                val pcm = java.util.concurrent.atomic.AtomicReference<Pair<AudioBandProbe, Long>?>()
+                val pcmError = java.util.concurrent.atomic.AtomicBoolean()
+                if (inspect) {
+                    require(continuity && scalePlan != null && editTarget == null)
+                    report("Decoder PCM check requested")
+                }
+                val refine = (options.getString("refineText") ?: "false").toBooleanStrict()
+                if (refine) {
+                    check(continuity && scalePlan != null && fixture == null && editTarget == null)
+                    report("H3 text refiner reuse requested")
+                }
+                val directValues = (options.getString("directValues") ?: "false").toBooleanStrict()
+                if (directValues) {
+                    check(continuity && scalePlan != null && fixture == null && editTarget == null)
+                    report("H3 direct value cast requested")
+                }
+                val rowMerge = (options.getString("rowMerge") ?: "false").toBooleanStrict()
+                if (rowMerge) {
+                    check(continuity && scalePlan != null && editTarget == null)
+                    report("H3 row merge requested")
+                }
+                val halfRope = (options.getString("halfRope") ?: "false").toBooleanStrict()
+                if (halfRope) {
+                    check(continuity && scalePlan != null && fixture == null && editTarget == null)
+                    report("H3 split-half rotations requested")
+                }
+                val fusedModulation = (options.getString("fusedModulation") ?: "false").toBooleanStrict()
+                if (fusedModulation) {
+                    check(continuity && scalePlan != null && fixture == null)
+                    report("Fused H3 modulation requested")
+                }
+                val finalConv = (options.getString("finalConv") ?: "false").toBooleanStrict()
+                if (finalConv) {
+                    require(continuity && scalePlan != null && editTarget == null &&
+                        options.getString("preciseAudio") == "true" && options.getString("splitAudio") != "true")
+                    report("Full precision sound output requested")
+                }
+                val splitAudio = (options.getString("splitAudio") ?: "false").toBooleanStrict()
+                check(!splitAudio || (continuity && options.getString("preciseAudio") == "true"))
                 BackendProcess.diagnosticEnv = buildMap {
-                    if (portrait && options.getString("profile") == "true") put(OpTotals.PROFILE, "1")
+                    if (fixture != null) put(if (capture) "PG_AV_WRITE" else "PG_AV_READ", fixture.absolutePath)
+                    if (finalConv) put("PG_H3_CONV_F32", "1")
+                    if (splitAudio) put("PG_H3_SPLIT_ACT", "1")
+                    if (refine) put("PG_H3_REFINE", "1")
+                    if (directValues) put("PG_H3_DIRECT_V", "1")
+                    if (rowMerge) put("PG_H3_ROW_MERGE", "1")
+                    if (halfRope) put("PG_H3_HALF_ROPE", "1")
+                    if (fusedModulation) put("PG_H3_FUSED_MOD", "1")
+                    if ((portrait || continuity) && options.getString("profile") == "true") put(OpTotals.PROFILE, "1")
                     if (mode == "parts" && options.getString("reuse") == "check") put("PG_CHECK_REPEAT_TEXT", "1")
                     if (mode == "parts" && options.getString("reuse") == "off") put("PG_NO_REPEAT_TEXT", "1")
                 }
@@ -717,7 +1004,30 @@ class StreamDeviceCheck : Instrumentation() {
                     val video = File(targetContext.cacheDir, "video")
                     val existing = video.listFiles().orEmpty().filter { it.extension == "parts" }.toSet()
                     runOnMainSync {
-                        if (name == "portrait720") {
+                        if (name == "continuity") {
+                            val reduced = (options.getString("reducedCopies") ?: "false").toBooleanStrict()
+                            val precise = (options.getString("preciseAudio") ?: "false").toBooleanStrict()
+                            val test = StreamDraft(width = 544, height = 960, seed = "42",
+                                scene = "A woman in a red jacket walks briskly toward the camera on a city sidewalk. She smiles as she speaks and starts jogging.",
+                                camera = "Steady backward tracking shot.", voice = "Warm adult female voice.",
+                                dialogue = "Okay, I know I'm late, but you're never going to believe what just happened to me. Seriously, I couldn't make this stuff up!",
+                                sound = "Quiet footsteps and distant traffic.", ending = "a smile",
+                                steadyHands = true, preciseAudio = precise, packedGate = reduced, compare = true)
+                            if (scalePlan != null) {
+                                stream.keepScene = editTarget != null
+                                stream.keepFrames = keepFrames
+                                stream.draft = test.scaled(scalePlan.withFittedTiles(fitTiles))
+                                check(243 in stream.draft.lengths())
+                                report("Single pass " + scalePlan.quality + " source " + scalePlan.source +
+                                    " output " + scalePlan.target + ", reduced copies $reduced, precise audio $precise")
+                            } else {
+                                check(56 in test.lengths())
+                                val full = test.copy(frames = 56, parts = 5, tail = 22, trimTo = 240)
+                                stream.draft = if (firstOnly) test.copy(frames = 56, scene = full.prompt()) else full
+                                check(stream.draft.prompt() == full.prompt())
+                                report("544 x 960 continuity test, first only $firstOnly, reduced copies $reduced, precise audio $precise")
+                            }
+                        } else if (name == "portrait720") {
                             val audioMode = options.getString("speechTest") ?: "cleanup"
                             require(audioMode in listOf("original", "studio", "cleanup", "both"))
                             val precise = (options.getString("preciseAudio") ?: "false").toBooleanStrict()
@@ -758,14 +1068,59 @@ class StreamDeviceCheck : Instrumentation() {
                         report("Stopped with 22 frames saved")
                         return
                     }
-                    await(1800, { name + " · " + stream.status + "\n" + stream.metrics }, { stream.active })
+                    val reportName = if (replayHash == null) name else "replay"
+                    await(if (name == "continuity") 10800 else 1800, { reportName + " · " + stream.status + "\n" + stream.metrics }, { stream.active })
                     check(stream.preview != null && stream.preview != before) { stream.status + " " + stream.warning }
                     report(stream.details + "\n" + stream.comparison)
                     if (mode == "parts" && options.getString("reuse") == "check")
                         check("Prompt check equal" in stream.metrics) { "Prompt cache was missed or differed" }
+                    if (name == "continuity") {
+                        if (fixture != null) {
+                            val digest = requireNotNull(StreamLatents.fingerprint(fixture)) { "No usable decoder fixture" }
+                            if (capture) {
+                                check("Latent replay" !in stream.metrics && "No native step counters" !in stream.metrics)
+                                report("Captured sample SHA256 $digest, " + fixture.length() + " bytes")
+                            } else {
+                                check(replayHash == digest && "skipped prompt encoding" in stream.metrics &&
+                                    "0 diffusion steps" in stream.metrics) { "Expected a decoder-only pass" }
+                            }
+                        }
+                        val expected = if (firstOnly) 56 else 240
+                        val w = scalePlan?.width ?: 544
+                        val h = scalePlan?.height ?: 960
+                        check("$w × $h · $expected frames" in stream.details)
+                        val hashes = checkNotNull(stream.comparisonHashes) { "Missing raw track comparison" }
+                        report("Raw video SHA256 " + hashes.first + "\nRaw audio SHA256 " + hashes.second)
+                        if (inspect) {
+                            check(!pcmError.get()) { "Invalid or duplicate PCM probe" }
+                            val (probe, elapsed) = checkNotNull(pcm.get()) { "Missing decoder PCM measurements" }
+                            check(hashes.second == probe.sha256) { "Different audio input" }
+                            report(probe.summary() + " checked in " + elapsed + " ms")
+                        }
+                        if (stream.draft.preciseAudio) {
+                            check("High precision audio filters selected" in stream.metrics)
+                            check(("Tiled audio activation selected" in stream.metrics) == !splitAudio)
+                        }
+                        if (stream.draft.packedGate) check("Reduced copies selected" in stream.metrics)
+                        if (refine && "H3 text refiner staged 1 reused 3 bypassed 0" !in stream.metrics)
+                            report("Refiner reuse unavailable or partial, exclude from paired timing")
+                        if (finalConv && "Full precision sound output selected" !in stream.metrics)
+                            report("Full precision sound output unavailable or partial, exclude from paired timing")
+                        if (directValues && "H3 direct value cast selected" !in stream.metrics)
+                            report("Direct value cast unavailable, exclude from paired timing")
+                        if (rowMerge && "H3 row merge selected" !in stream.metrics)
+                            report("Row merge unavailable, exclude from paired timing")
+                        if (halfRope && "H3 split-half rotations selected" !in stream.metrics)
+                            report("Split-half rotations unavailable, exclude from paired timing")
+                        if (fusedModulation && ("Fused H3 modulation selected" !in stream.metrics ||
+                            "Fused H3 residual selected" !in stream.metrics))
+                            report("Fused operations unavailable or partial, exclude from paired timing")
+                        if (fitTiles && "Fitted decoder tiles " !in stream.metrics)
+                            report("Fitted decoder tiles unavailable, exclude this sample from the tile comparison")
+                    }
                     if (name == "portrait720") check("720 × 1280 · 240 frames" in stream.details)
                     if (name == "shortTail") check("60 frames" in stream.details)
-                    if (portrait) BackendProcess.opTotals.lines().forEach { report(it) }
+                    if (portrait || continuity) BackendProcess.opTotals.lines().forEach { report(it) }
                     if (name == "draft") {
                         check(stream.canDecode) { "Missing AV latent" }
                         runOnMainSync {
@@ -776,9 +1131,32 @@ class StreamDeviceCheck : Instrumentation() {
                         }
                     }
                     else {
-                        val out = File(targetContext.cacheDir, "check-$name.mp4")
+                        val suffix = if (name == "continuity") buildString {
+                            if (firstOnly) append("-first")
+                            if (scalePlan != null) append("-" + scalePlan.width + "x" + scalePlan.height +
+                                "-" + scalePlan.quality.name.lowercase())
+                            if (stream.draft.packedGate) append("-packed")
+                            if (stream.draft.preciseAudio) append("-precise")
+                            if (splitAudio) append("-split")
+                            if (finalConv) append("-conv")
+                            if (fusedModulation) append("-mod")
+                            if (halfRope) append("-half")
+                            if (refine) append("-refine")
+                            if (directValues) append("-direct")
+                            if (rowMerge) append("-rows")
+                            if (fitTiles) append("-fit")
+                            if (editTarget != null) append("-scene")
+                            if (capture) append("-capture")
+                            if (replayHash != null) append("-replay")
+                        } else ""
+                        val out = File(targetContext.cacheDir, "check-$name$suffix.mp4")
                         stream.preview!!.copyTo(out, overwrite = true)
                         report("Test clip " + out.name + " " + out.length())
+                        if (editTarget != null) checkQuickEdit(stream, editTarget)
+                        if (release && fixture != null) {
+                            check(StreamLatents.matches(fixture, replayHash) && fixture.delete())
+                            report("Released decoder fixture")
+                        }
                     }
                 }
                 when (mode) {
@@ -794,7 +1172,24 @@ class StreamDeviceCheck : Instrumentation() {
                     }
                     "reverse" -> { render("auto"); Thread.sleep(60000); render("serial") }
                     "pair" -> { render("serial"); Thread.sleep(60000); render("auto") }
-                    else -> render(mode)
+                    else -> if (!inspect) render(mode) else {
+                        check(StreamSession.inspectPcm == null)
+                        try {
+                            StreamSession.inspectPcm = { input ->
+                                val start = SystemClock.elapsedRealtime()
+                                try {
+                                    val result = AudioBandProbe(input)
+                                    if (!pcm.compareAndSet(null, result to (SystemClock.elapsedRealtime() - start)))
+                                        pcmError.set(true)
+                                } catch (_: Exception) {
+                                    pcmError.set(true)
+                                }
+                            }
+                            render(mode)
+                        } finally {
+                            StreamSession.inspectPcm = null
+                        }
+                    }
                 }
             }
             finish(0, Bundle().apply { putString("stream", "StreamCore check passed\n") })

@@ -1,10 +1,14 @@
 #include "shared/streamcore.hpp"
+#include "shared/moss_queue.hpp"
+#include "shared/moss_projection.hpp"
+#include "shared/h3_tiles.hpp"
 #include <cassert>
 #ifdef NDEBUG
 #error "StreamCore correctness checks require assertions"
 #endif
 #include <cstddef>
 #include <iostream>
+#include <limits>
 #include <fstream>
 #include <filesystem>
 
@@ -120,7 +124,122 @@ static void check_projection() {
     }
 }
 
+static void check_queued_text(const std::string& plan) {
+    namespace mq = streamcore::moss_queue;
+    assert(mq::slot(plan).empty());
+    { std::ofstream f(plan); f << "0 0 0 0 0\n0 0\nqueue-text ../invalid\n"; }
+    assert(mq::slot(plan).empty());
+    { std::ofstream f(plan); f << "0 0 0 0 0\n0 0\nqueue-text 0123456789abcdef0123456789abcdef\n"; }
+    const auto file = mq::slot(plan);
+    assert(!file.empty() && !std::filesystem::exists(file));
+    std::vector<float> original(4096 * 2, 0.125f), loaded;
+    original.back() = -0.375f;
+    auto bytes = original.size() * sizeof(float);
+    auto read = [&](uint64_t key, size_t cap) {
+        return mq::load(file, key, cap, [&](auto shape) {
+            assert(shape == std::vector<int64_t>({4096, 2, 1}));
+            loaded.resize(shape[0] * shape[1]);
+            return loaded.data();
+        });
+    };
+    assert(!mq::save(file, 8, {4096, 257}, original.data(), bytes, mq::limit));
+    assert(!mq::save(file, 8, {4096, 2, 2}, original.data(), bytes, mq::limit));
+    assert(!mq::save(file, 8, {4096, 2, 1}, original.data(), bytes, bytes - 1));
+    assert(mq::save(file, 8, {4096, 2, 1}, original.data(), bytes, bytes));
+    assert(!read(9, bytes) && !read(8, bytes - 1) && loaded.empty());
+    assert(read(8, bytes) && loaded == original);
+    { std::ofstream f(file, std::ios::binary | std::ios::app); f.put('x'); }
+    assert(!read(8, bytes));
+    std::filesystem::resize_file(file, sizeof(mq::Header) + bytes);
+    { std::fstream f(file, std::ios::binary | std::ios::in | std::ios::out);
+      f.seekp(sizeof(mq::Header) + 5); f.put('x'); }
+    assert(!read(8, bytes));
+    std::filesystem::resize_file(file, sizeof(mq::Header) + 1);
+    assert(!read(8, bytes));
+    std::filesystem::remove(file);
+    std::filesystem::remove(plan);
+}
+
+static void check_moss_keys() {
+    std::vector<float> text(4096, .125f);
+    streamcore::MossPromptKeys both;
+    auto first = std::make_shared<int>(55);
+    auto second = std::make_shared<int>(55);
+    auto accepts = [&](const std::shared_ptr<const void>& adapter, bool negative) {
+        return both.accepts(adapter, negative, text.data(), text.size(), {4096, 1}, 64, 64);
+    };
+    assert(accepts(first, false));
+    std::shared_ptr<const void> alias(first, &text[0]);
+    assert(!accepts(alias, false));
+    assert(!accepts(second, false));
+    assert(!accepts(nullptr, true));
+    text.front() = 0.f;
+    assert(accepts(first, true));
+    assert(!accepts(first, false));
+    assert(!accepts(second, true));
+    text.front() = .125f;
+    assert(!accepts(first, true));
+    assert(accepts(first, false));
+    alias.reset();
+    assert(first.use_count() == 1);
+    first.reset();
+    assert(!accepts(nullptr, false));
+    assert(!accepts(second, false));
+    streamcore::MossPromptKeys plain;
+    assert(!plain.accepts(second, false, nullptr, 4096, {4096, 1}, 64, 64));
+    assert(plain.accepts(nullptr, false, text.data(), 4096, {4096, 1}, 64, 64));
+    assert(plain.accepts(nullptr, false, text.data(), 4096, {4096, 1}, 64, 64));
+    assert(!plain.accepts(second, false, text.data(), 4096, {4096, 1}, 64, 64));
+}
+
+static void check_moss_projection() {
+    streamcore::MossProjection key;
+    std::vector<float> data(4096 * 128, 0.f);
+    std::vector<int64_t> shape{4096,128,1};
+    const int64_t count = data.size();
+    assert(!key.accepts(nullptr, count, shape, 64, 64));
+    assert(!key.accepts(data.data(), count-1, shape, 64, 64));
+    assert(!key.accepts(data.data(), count, {4096,64,2}, 64, 64));
+    assert(!key.accepts(data.data(), count, {4096,129}, 64, 64));
+    assert(!key.accepts(data.data(), count, {8192,64}, 64, 64));
+    data.back() = std::numeric_limits<float>::infinity();
+    assert(!key.accepts(data.data(), count, shape, 64, 64));
+    data.back() = 0.f;
+    assert(key.accepts(data.data(), count, shape, 64, 64));
+    assert(!key.accepts(data.data(), count, {4096,128}, 64, 64));
+    assert(!key.accepts(data.data(), count, shape, 64, 63));
+    assert(!key.accepts(data.data(), count, shape, 63, 64));
+    data.back() = -0.f;
+    assert(!key.accepts(data.data(), count, shape, 64, 64));
+    data.back() = 0.f;
+    auto same = data;
+    data.front() = .01f;
+    assert(!key.accepts(data.data(), count, shape, 64, 64));
+    assert(key.accepts(same.data(), count, shape, 64, 64));
+}
+
 int main(int argc, char** argv) {
+    check_moss_projection();
+    check_moss_keys();
+    {
+        streamcore::H3Refiner key;
+        std::vector<float> input(5120 * 256, 0.25f);
+        const int64_t n = input.size();
+        const std::vector<int64_t> shape{5120, 256, 1, 1};
+        assert(!key.accepts(input.data(), n, {5120, 257}, 18, 32));
+        assert(!key.accepts(input.data(), n, {5120, 128, 2}, 18, 32));
+        assert(!key.accepts(input.data(), n, {5376, 256}, 18, 32));
+        input.back() = std::numeric_limits<float>::quiet_NaN();
+        assert(!key.accepts(input.data(), n, shape, 18, 32));
+        input.back() = -0.f;
+        assert(key.accepts(input.data(), n, shape, 18, 32));
+        input.back() = 0.f;
+        assert(!key.accepts(input.data(), n, shape, 18, 32));
+        input.back() = -0.f;
+        assert(!key.accepts(input.data(), n, shape, 32, 18));
+        const auto copy = input;
+        assert(key.accepts(copy.data(), n, shape, 18, 32));
+    }
     streamcore::PromptCache<int, std::vector<int>> prompts;
     auto model = std::make_shared<int>(1);
     std::vector<int> result;
@@ -148,6 +267,20 @@ int main(int argc, char** argv) {
         return 0;
     }
     assert(argc == 2 && !std::filesystem::exists(argv[1]));
+    check_queued_text(argv[1]);
+    for (int w = 1; w <= 84; ++w) for (int h = 1; h <= 84; ++h) {
+        const auto tile = streamcore::fit_video_tile(w, h);
+        assert(tile.x * tile.y <= 16 * 16);
+        if (w < 18 || h < 18 || w % 2 || h % 2 || w * h > 576) {
+            assert(tile.x == 16 && tile.y == 16);
+        } else {
+            assert(w <= h ? tile.x == w : tile.y == h);
+            assert(tile.x * tile.y >= 240 && tile.x <= w && tile.y <= h);
+            assert(tile.x >= 10 && tile.y >= 10);
+            const auto reverse = streamcore::fit_video_tile(h, w);
+            assert(w == h || (tile.x == reverse.y && tile.y == reverse.x));
+        }
+    }
     for (int mode : {-1, 0, 1, 2}) {
         int plans = 0;
         for (int graph = 0; graph < 100; ++graph) {

@@ -6,7 +6,19 @@ on:
       - 'app/src/**'
       - 'app/build.gradle.kts'
       - 'tools/StreamCoreCheck.java'
+      - 'tools/AudioBandProbeCheck.java'
       - 'tools/shared/streamcore.hpp'
+      - 'tools/shared/moss_queue.hpp'
+      - 'tools/shared/moss_projection.hpp'
+      - 'tools/shared/h3_rope.hpp'
+      - 'tools/h3_rope_check.cpp'
+      - 'tools/shared/grid_positions.hpp'
+      - 'tools/shared/h3_decode.hpp'
+      - 'tools/shared/h3_tiles.hpp'
+      - 'tools/shared/h3_modulation.hpp'
+      - 'tools/h3_modulation_check.cpp'
+      - 'tools/shared/h3_audio*.hpp'
+      - 'tools/h3_audio_*.cpp'
       - 'tools/streamcore_check.cpp'
       - 'tools/build_streamcore.py'
       - 'tools/check_stream_tests.py'
@@ -16,6 +28,12 @@ on:
       - 'tools/stream_package.py'
       - 'tools/test_stream_package.py'
       - 'tools/stream_report.py'
+      - 'tools/stream_sound.py'
+      - 'tools/test_stream_sound.py'
+      - 'tools/chat/resize.hpp'
+      - 'tools/check_resize.cpp'
+      - 'tools/stream_joins.py'
+      - 'tools/test_stream_joins.py'
       - 'tools/test_stream_report.py'
       - 'tools/stream_profile.py'
       - 'tools/shared/model_fd.c'
@@ -41,21 +59,41 @@ jobs:
           mkdir -p "$RUNNER_TEMP/streamcore"
           javac -d "$RUNNER_TEMP/streamcore" app/src/main/java/com/abrah/nightmare/Stream*.java tools/StreamCoreCheck.java
           java -Xmx32m -cp "$RUNNER_TEMP/streamcore" com.abrah.nightmare.StreamCoreCheck
+          javac -d "$RUNNER_TEMP/streamcore" app/src/androidTest/java/com/abrah/nightmare/AudioBandProbe.java tools/AudioBandProbeCheck.java
+          java -Xmx32m -cp "$RUNNER_TEMP/streamcore" com.abrah.nightmare.AudioBandProbeCheck
       - name: Test native worker, cache and projected frames
         run: |
           g++ -std=c++17 -pthread -Wall -Wextra -O2 tools/streamcore_check.cpp -o "$RUNNER_TEMP/stream-native"
           "$RUNNER_TEMP/stream-native" "$RUNNER_TEMP/stream-test.av"
+      - name: Check H3 modulation ranges and fallback
+        run: |
+          g++ -std=c++17 -Wall -Wextra -O2 tools/h3_modulation_check.cpp -o "$RUNNER_TEMP/h3-modulation"
+          "$RUNNER_TEMP/h3-modulation"
+          g++ -std=c++17 -Wall -Wextra -O2 tools/h3_rope_check.cpp -o "$RUNNER_TEMP/h3-rope"
+          "$RUNNER_TEMP/h3-rope"
+      - name: Check H3 filter accuracy, sample equivalence and image resizing
+        run: |
+          for test in h3_audio_check h3_audio_bench check_resize; do
+            g++ -std=c++17 -Wall -Wextra -O2 "tools/$test.cpp" -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done
       - name: Check timing reports and device sampling with offline fixtures
         run: |
           python3 tools/test_stream_results.py
           python3 tools/test_stream_package.py
           python3 tools/test_stream_report.py
+          python3 tools/test_stream_joins.py
+          python3 tools/test_stream_sound.py
           python3 tools/stream_profile.py --self-test
       - name: Compile Studio and run focused tests
         run: |
           bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process \
             :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest \
             --tests '*Stream*Test' \
+            --tests '*StudioFrameTest' \
+            --tests '*OpTotalsTest' \
+            --tests '*ImageStoreTest' \
+            --tests '*ApiTest' \
             --tests '*MotionTrackTest' \
             --tests '*FrameInterpTest' \
             --tests '*WanPartsTest' \
@@ -78,6 +116,8 @@ jobs:
             --tests '*MossFewStepsTest' \
             --tests '*MossLayoutSnapTest' \
             --tests '*MossLayoutTest' \
+            --tests '*MossProbeTest' \
+            --tests '*MossQueueTextTest' \
             --tests '*HexMossTest' \
             --tests '*AgentCanvasTest' \
             --tests '*DitHvxEnvTest'

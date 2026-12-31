@@ -20,12 +20,15 @@ internal class StreamSession(
     private val recipe: StreamDraft,
     val encodeProgress: (StreamProgress.Display) -> Unit,
     private val partStatus: (String, Boolean) -> Unit,
-    private val report: (String) -> Unit
+    private val start: Long,
+    private val report: (String, StreamClock.Total) -> Unit
 ) {
     companion object {
         @Volatile var active: StreamSession? = null
             private set
         fun forModel(id: String) = active?.takeIf { it.model == id }
+        // A test can inspect the exact comparison audio before the private PCM is discarded.
+        @Volatile var inspectPcm: ((java.io.InputStream) -> Unit)? = null
     }
 
     private var pending: Pair<String, com.abrah.nightmare.npu.StreamCheckpoint>? = null
@@ -44,6 +47,7 @@ internal class StreamSession(
     }
 
     fun checkpoint(key: String, finished: Boolean, complete: Boolean = false) {
+        if (!finished) saveTime()
         if (recipe.input != ClipInput.TEXT || recipe.parts < 2) return
         try {
             if (finished) StreamRecovery.forget(app.cacheDir, key)
@@ -54,9 +58,12 @@ internal class StreamSession(
         }
     }
 
-    val portraitExport get() = recipe.portraitExport
-    val crispPicture get() = portraitExport && recipe.crispPicture
-    val clearSpeech get() = portraitExport && recipe.clearSpeech
+    val scale get() = recipe.scale
+    val crispPicture get() = scale != null && recipe.crispPicture
+    val clearSpeech get() = recipe.cleanupAvailable && recipe.clearSpeech
+    val packedGate get() = recipe.packedGate
+    val preciseAudio get() = recipe.preciseAudio
+    val joins get() = recipe.audioJoins()
     val tail get() = recipe.tail
     val stats = StreamPolicy.Stats()
     private val am = checkNotNull(app.getSystemService(ActivityManager::class.java))
@@ -65,7 +72,13 @@ internal class StreamSession(
     private val arch = DeviceProbe.caps().arch
     private val key = "pressure-" + arch + "-" + model
     private val recovering = prefs.getBoolean(key, false)
-    private val start = SystemClock.elapsedRealtime()
+    private val clock = StreamClock(System.currentTimeMillis() - (SystemClock.elapsedRealtime() - start))
+    private val waits = StreamClock.Waits()
+    fun thermalHold(held: Boolean) = waits.update(SystemClock.elapsedRealtime(), heat = held)
+    private fun saveTime(stopped: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        clock.save(now-start, waits.time(now), true, stopped)
+    }
     private var readyAt = 0L
     private var encodeAt = 0L
     private var serverMs = 0L
@@ -80,12 +93,20 @@ internal class StreamSession(
         StreamLiveFrame.deliver(encoded, { active === this && renderJob.isActive }, send)
     }
 
-    @Synchronized fun encodingSavedParts() {
+    @Synchronized fun encodingSavedParts(tracks: com.abrah.nightmare.npu.StreamCheckpoint) {
+        startingParts(recipe.parts, tracks.marker)
         mode = "v$arch · Encoding saved parts"
-        completedParts(recipe.parts)
     }
 
     @Synchronized fun backendReady() { readyAt = SystemClock.elapsedRealtime() }
+
+    var retainDecoded: ((java.io.File, java.io.File, Pair<String, String>) -> Unit)? = null
+    private var exportingFrames = false
+
+    @Synchronized fun encodingSavedScene() {
+        exportingFrames = true
+        mode = "v$arch \u00b7 Encoding saved frames"
+    }
 
     private var comparedVideo: String? = null
     val videoDigest: ((String) -> Unit)? = if (compare) ({ comparedVideo = it }) else null
@@ -94,6 +115,7 @@ internal class StreamSession(
     }) else null
 
     suspend fun beforeEncode(ms: Long) {
+        thermalHold(false)
         synchronized(this) { serverMs = ms }
         // Release NPU maps before MediaCodec starts. Compare inline as each encoder reads its input.
         BackendProcess.stop()
@@ -115,12 +137,13 @@ internal class StreamSession(
     @Volatile private var resumed = 0
     @Volatile private var elapsedMs = 0L
 
-    fun startingParts(done: Int) {
+    fun startingParts(done: Int, marker: java.io.File) {
+        clock.attach(marker, done)
         resumed = done
         completedParts(done)
     }
 
-    val timing get() = Timing(elapsedMs, resumed, cooledMs)
+    val timing get() = Timing(elapsedMs, resumed, waits.time(start+elapsedMs))
 
     data class Timing(val elapsedMs: Long, val resumed: Int = 0, val pausedMs: Long = 0L) {
         fun comparedWith(previous: Timing): String {
@@ -152,11 +175,15 @@ internal class StreamSession(
                     memory.lowMemory, memory.availMem - memory.threshold)
             }, status = { label, low ->
                 if (low) synchronized(this) { pressure = true }
+                waits.update(SystemClock.elapsedRealtime(), part = true)
                 pauseLabel = label
                 partStatus(label, true)
             })
         } finally {
-            if (pauseLabel.isNotEmpty()) cooledMs += SystemClock.elapsedRealtime() - began
+            synchronized(this) {
+                waits.update(SystemClock.elapsedRealtime(), part = false)
+                if (pauseLabel.isNotEmpty()) cooledMs += SystemClock.elapsedRealtime() - began
+            }
             pauseLabel = ""
         }
         completedParts(number - 1)
@@ -205,26 +232,36 @@ internal class StreamSession(
         return buildMap {
             put("NM_SEG_PRELOAD", if (overlap) "1" else "0")
             put("PG_STREAM_DEPTH", depth.toString())
-            if (portraitExport && recipe.preciseAudio) put("PG_H3_AUDIO_F32", "1")
+            if (scale?.fitTiles == true) put("PG_H3_FIT_TILES", "1")
+            if (packedGate) put("PG_H3_PACKED_GATE", "1")
+            if (preciseAudio) put("PG_H3_AUDIO_F32", "1")
             if (recipe.parts > 1 && !recipe.useReference) put("PG_REPEAT_TEXT", "1")
             if (latent != null) {
                 if (replay) put("PG_AV_READ", latent.absolutePath)
                 else {
                     put("PG_AV_WRITE", latent.absolutePath)
-                    put("PG_AV_DRAFT", "1")
+                    // Scaled scenes store the same sample, but still produce a full preview.
+                    if (scale == null) put("PG_AV_DRAFT", "1")
                 }
             }
         }
     }
 
-    @Synchronized private fun update() {
+    @Synchronized private fun update(state: StreamClock.State = StreamClock.State.ACTIVE) {
         sample(null)
-        elapsedMs = SystemClock.elapsedRealtime() - start
+        val now = SystemClock.elapsedRealtime()
+        elapsedMs = now - start
+        val waiting = waits.time(now)
+        val total = clock.total(elapsedMs, waiting, state)
+        if (state == StreamClock.State.ACTIVE && encodeAt == 0L && pauseLabel.isEmpty() && renderJob.isActive) {
+            StreamProgress.measuredStage(stats.stage(), replay)?.let(encodeProgress)
+        }
+        clock.save(elapsedMs, waiting)
         val elapsed = String.format(Locale.ROOT, "%.2f", elapsedMs / 1000.0)
         report(mode + " · " + elapsed + " s · min available " + minFree / StreamPolicy.MIB +
             " MiB · thermal " + peakThermal +
             (if (peakHeat > 0) String.format(Locale.ROOT, " · peak battery %.1f °C", peakHeat) else "") +
-            launchInfo +
+            "\n" + total.report() + launchInfo +
             (if (resumed > 0) "\nReused saved parts " + resumed else "") +
             (if (pauseLabel.isNotEmpty()) "\n$pauseLabel · checkpoint saved" else "") +
             (if (cooledMs > 0) "\nTime paused between parts " + cooledMs / 1000 + " s" else "") +
@@ -235,7 +272,8 @@ internal class StreamSession(
             (if (finishAt > encodeAt && encodeAt > 0)
                 (if (readyAt > 0 || serverMs > 0) " · encode " else "\nEncode ") + (finishAt - encodeAt) + " ms"
              else "") +
-            "\n" + stats.summary() + stats.phases())
+            "\n" + (if (exportingFrames) "0 diffusion steps\nSaved frames used, skipped prompt encoding and decoding"
+                    else stats.summary() + stats.phases()), total)
     }
 
     suspend fun <T> run(block: suspend () -> T): T = coroutineScope {
@@ -273,7 +311,8 @@ internal class StreamSession(
                 watcher.cancelAndJoin()
                 try {
                     BackendProcess.stop()
-                    update()
+                    update(if (completed) StreamClock.State.FINISHED else StreamClock.State.STOPPED)
+                    if (!completed) saveTime(stopped = true)
                     if (pressure || (completed && readyAt > 0)) prefs.edit().putBoolean(key, pressure).apply()
                 } finally { active = null }
             }

@@ -5,6 +5,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StreamPortraitQualityTest {
+    @Test fun unusedFallbackClosesWithoutStartingWorkersAndCannotReopen() {
+        val unused = PortraitResize(5, 3, parallel = true)
+        unused.close()
+        unused.close()
+        assertThrows(IllegalStateException::class.java) { unused.scale(IntArray(15)) }
+        val used = PortraitResize(5, 3, parallel = true)
+        used.use {
+            val first = it.scale(IntArray(15))
+            assertSame(first, it.scale(IntArray(15) { -1 }))
+            assertTrue(first.all { pixel -> pixel == -1 })
+        }
+        assertThrows(IllegalStateException::class.java) { used.scale(IntArray(15)) }
+    }
+
     @Test fun constantAndStepEdgesPreserveColourWithoutHalos() {
         val scale = PortraitResize(4,4)
         val dark = 0xff304060.toInt()
@@ -35,6 +49,27 @@ class StreamPortraitQualityTest {
                 assertEquals(expected, crc.value)
             }
         }
+    }
+
+    @Test fun samePixelsAsOriginalForLandscapeSquareAndCroppedExports() {
+        // Four sequential frames per shape from the original integer filter.
+        fun checkShape(w: Int, h: Int, width: Int, height: Int, expected: Long) {
+            val rng = java.util.Random(270527)
+            val bytes = java.nio.ByteBuffer.allocate(width * height * 4)
+            val crc = java.util.zip.CRC32()
+            PortraitResize(w, h, parallel = true, width = width, height = height).use { scale ->
+                repeat(4) {
+                    val src = IntArray(w * h) { rng.nextInt() or (255 shl 24) }
+                    bytes.asIntBuffer().put(scale.scale(src))
+                    crc.update(bytes.array())
+                }
+            }
+            assertEquals(expected, crc.value)
+        }
+        checkShape(512, 288, 1280, 720, 2435472576L)
+        checkShape(384, 384, 640, 640, 3507524698L)
+        checkShape(288, 512, 768, 1344, 2197850495L)
+        checkShape(192, 672, 384, 1344, 1367301791L)
     }
 
     @Test fun rgbPackingHonoursStripOffsetsAndFinalShortRow() {

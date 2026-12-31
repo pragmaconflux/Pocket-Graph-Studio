@@ -7,7 +7,8 @@ import java.nio.ShortBuffer
 import kotlinx.coroutines.CancellationException
 
 /** Sequential NMA1 conversion. Scratch space stays fixed even for long multipart clips. */
-internal class StreamPcm(private val input: DataInputStream, length: Long, compare: Boolean = false, speech: Boolean = false) {
+internal class StreamPcm(private val input: DataInputStream, length: Long, compare: Boolean = false, speech: Boolean = false,
+                         private val mix: StreamJoinMix? = null) {
     private val hash = if (compare) java.security.MessageDigest.getInstance("SHA-256") else null
     val rate: Int
     val channels: Int
@@ -29,7 +30,7 @@ internal class StreamPcm(private val input: DataInputStream, length: Long, compa
         count = (frames * channels).toInt()
     }
 
-    // Only the fixed ten-second speech preset buffers a whole track.
+    // Only bounded speech cleanup buffers a whole track. Longer jobs stream the join envelope.
     private var pending = speech && rate == 32000 && channels == 2 && count <= 12 * rate * channels
     private var cleaned: FloatArray? = null
 
@@ -48,7 +49,7 @@ internal class StreamPcm(private val input: DataInputStream, length: Long, compa
             }
             offset += n
         }
-        cleaned = VoiceCleanup().process(source) { cancelled() }
+        cleaned = VoiceCleanup().process(source) { cancelled() }.also { mix?.protectCleanedPeaks(it) }
         pending = false
     }
 
@@ -72,7 +73,8 @@ internal class StreamPcm(private val input: DataInputStream, length: Long, compa
             for (i in 0 until amount) {
                 val value = speech?.get(position + i) ?: floats[i]
                 require(value.isFinite()) { "Invalid audio sample." }
-                shorts[i] = (value.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                val adjusted = if (mix == null) value else value * mix.gain((position+i)/channels)
+                shorts[i] = (adjusted.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
             }
             out.put(shorts, 0, amount)
             left -= amount

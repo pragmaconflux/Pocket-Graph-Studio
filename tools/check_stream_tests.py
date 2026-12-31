@@ -6,10 +6,10 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "com.abrah.nightmare."
 CORE = {BASE + name + "Test" for name in (
-    "StreamCancellation StreamCompletion StreamCopy StreamDocumentIdentity StreamDocuments "
+    "StreamCancellation StreamCompletion StreamContinuity StreamCopy StreamDocumentIdentity StreamDocuments "
     "StreamDraft StreamExport StreamLatents StreamLiveFrame StreamMotion StreamPanel "
-    "StreamPartWait StreamPicture StreamPreviews StreamProgress WanStream "
-    "npu.StreamCheckpoint npu.StreamPcm npu.StreamVideoWriter npu.WanParts npu.FrameInterp "
+    "StreamPartWait StreamPicture StreamPreviews StreamProgress StreamScale WanStream MossQueueText "
+    "npu.StreamCheckpoint npu.StreamJoinMix npu.StreamPcm npu.StreamVideoWriter npu.WanParts npu.FrameInterp "
     "npu.H3Node npu.MotionTrack PocketVideoPolicy"
 ).split()}
 

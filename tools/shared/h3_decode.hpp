@@ -41,45 +41,64 @@ inline bool blend_h3(const sd::Tensor<float>& previous, sd::Tensor<float>& curre
     return true;
 }
 
-// H3 produces 17 frames per tile and five extra on the last tile. The
-// decoder callback still owns the original overlap blend and padding.
-// Only the join changes: copy each channel/batch plane to its final offset.
-template<class Plan, class Decode>
-sd::Tensor<float> join_h3(const sd::Tensor<float>& input, const Plan& plan,
-                          int64_t stride, int64_t tail, Decode decode) {
+// Standard H3 tiles contain 28 decoded frames. Keep 3..19, ignore
+// the next three, then park frames 23..27 at the next tile's start.
+// This removes two sliced tensors per tile and the final concatenation.
+// A nonstandard tile switches back to the original crop/blend callback
+// without rerunning the neural decoder or discarding an earlier overlap.
+template<class Plan, class Decode, class Crop>
+sd::Tensor<float> decode_h3(const sd::Tensor<float>& input, const Plan& plan,
+                            int64_t block, int64_t pad, int64_t tail, Decode decode, Crop crop) {
     using Tensor = sd::Tensor<float>;
-    if (plan.tiles.empty() || stride <= 0 || tail < 0 ||
-        plan.tiles.size() > size_t((std::numeric_limits<int64_t>::max() - tail) / stride)) return {};
-    const auto frames = stride * int64_t(plan.tiles.size()) + tail;
-    Tensor result;
+    constexpr int64_t limit = std::numeric_limits<int64_t>::max();
+    if (plan.tiles.empty() || pad < 0 || block <= pad || tail <= 0 ||
+        tail > block-pad || block > limit-pad-tail) return {};
+    const int64_t stride = block-pad;
+    if (plan.tiles.size() > size_t((limit-tail)/stride)) return {};
+    const int64_t frames = stride*int64_t(plan.tiles.size()) + tail;
     int64_t used = 0;
-    bool fast = plan.tiles.size() > 1;
+    Tensor result, overlap;
+    bool standard = true;
     for (const auto& tile : plan.tiles) {
-        auto part = decode(sd::ops::slice(input, 2, tile.start, tile.end), tile);
-        if (part.empty()) return {};
-        const auto& shape = part.shape();
-        if (fast && (shape.size() != 5 || shape[2] != stride + (tile.last ? tail : 0) ||
-                     shape[2] > frames - used ||
-                     part.numel()/shape[2] > std::numeric_limits<int64_t>::max()/frames)) {
-            // An unusual frame layout keeps the upstream concatenation semantics.
-            if (used) result = sd::ops::slice(result, 2, 0, used);
-            fast = false;
+        auto raw = decode(sd::ops::slice(input, 2, tile.start, tile.end));
+        if (raw.empty()) return {};
+        const auto& shape = raw.shape();
+        if (standard && (shape.size()!=5 || shape[2]!=block+pad+tail ||
+                         raw.numel()/shape[2] > limit/frames ||
+                         tile.last != (used == frames-stride-tail))) {
+            if (used) {
+                overlap = sd::ops::slice(result, 2, used, used+tail);
+                result = sd::ops::slice(result, 2, 0, used);
+            }
+            standard = false;
         }
-        if (!fast) {
-            result = result.empty() ? std::move(part) : sd::ops::concat(result, part, 2);
+        if (!standard) {
+            auto part = crop(raw, tile, overlap);
+            if (part.empty()) return {};
+            result = result.empty() ? std::move(part) : sd::ops::concat(result,part,2);
             continue;
         }
+
         auto full = shape;
         full[2] = frames;
         if (result.empty()) result = Tensor(full);
-        if (result.shape() != full) return {};
-        const auto plane = shape[0] * shape[1];
-        const auto count = plane * shape[2];
-        for (int64_t k=0; k<shape[3]*shape[4]; ++k)
-            std::copy_n(part.data() + k*count, count, result.data() + (k*frames + used)*plane);
-        used += shape[2];
+        if (result.shape()!=full) return {};
+        const int64_t plane = shape[0]*shape[1];
+        const int64_t blend = used ? tail : 0;
+        for (int64_t k=0; k<shape[3]*shape[4]; ++k) {
+            const auto* first = raw.data() + (k*shape[2]+pad)*plane;
+            auto* dest = result.data() + (k*frames+used)*plane;
+            for (int64_t t=0; t<blend; ++t) {
+                const float wb = static_cast<float>(t)/tail;
+                const float wa = 1.f-wb;
+                for (int64_t i=t*plane; i<(t+1)*plane; ++i)
+                    dest[i] = dest[i]*wa + first[i]*wb;
+            }
+            std::copy_n(first+blend*plane, (stride-blend)*plane, dest+blend*plane);
+            std::copy_n(first+block*plane, tail*plane, dest+stride*plane);
+        }
+        used += stride;
     }
-    if (fast && used != frames) return {};
     return result;
 }
 }

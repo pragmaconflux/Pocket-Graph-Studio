@@ -1,0 +1,13 @@
+sample,scope,source_width,source_height,width,height,scaling,frames,video_ms,audio_ms,audio_offset_ms,steps,precise_audio,decoder_tiles,wall_ms,render_wait_ms,encode_ms,first_reported_peak_c,peak_thermal,peak_battery_c,ten_second_wall_goal
+continuity-baseline,ordinary,544,960,544,960,Native,240,10000,10000,+0.00,20,,,3193511,340247,6717,31.5,3,43.9,over
+balanced-544-7,ordinary,256,448,544,960,Balanced,240,10000,10000,+0.00,4,,,615399,0,9376,33.2,2,37.2,within
+detail-544-7,ordinary,288,512,544,960,More detail,240,10000,10000,+0.00,4,,,927887,0,8498,32.7,2,37.8,over
+detail-fit-720-10,profiled,288,512,720,1280,More detail,240,10000,10000,+0.00,4,,18x14,794511,0,10671,25.6,1,36.4,within
+precise-720-16,ordinary,288,512,720,1280,More detail,240,10000,10000,+0.00,4,yes,18x14,708625,0,9461,16.1,1,34.3,within
+mod-720-16,experiment,288,512,720,1280,More detail,240,10000,10000,+0.00,4,yes,18x14,685792,0,9146,18.8,0,33.6,within
+precise-square-22,ordinary,384,384,384,384,More detail,240,10000,10000,+0.00,4,yes,24x10,690967,0,4119,15.8,1,32.8,within
+profile-landscape-25,profiled,512,288,1280,720,More detail,240,10000,10000,+0.00,4,yes,14x18,698777,0,9125,15.2,0,32.1,within
+precise-768x1344-27,ordinary,288,512,768,1344,More detail,240,10000,10000,+0.00,4,yes,18x14,698613,0,9244,16.2,0,32.1,within
+precise-608x1344-30,ordinary,256,576,608,1344,More detail,240,10000,10000,+0.00,4,yes,,700147,0,8262,15.8,0,32.6,within
+capture-544-31,profiled,288,512,544,960,More detail,240,10000,10000,+0.00,4,yes,18x14,710290,0,8493,17.7,0,33.1,within
+precise-928x1088-36,ordinary,352,416,928,1088,More detail,240,10000,10000,+0.00,4,yes,22x11,691905,0,9660,16.4,0,32.6,within

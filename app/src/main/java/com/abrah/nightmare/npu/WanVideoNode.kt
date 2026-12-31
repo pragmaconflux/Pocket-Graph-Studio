@@ -3,6 +3,7 @@ package com.abrah.nightmare.npu
 import android.graphics.Bitmap
 import android.util.Log
 import com.abrah.nightmare.StreamProgress
+import com.abrah.nightmare.StreamScale
 import com.abrah.nightmare.ContextKey
 import com.abrah.nightmare.ModelCatalog
 import com.abrah.nightmare.Node
@@ -648,9 +649,9 @@ object WanVideoNode : NodeType {
         // default 832x480 kept a strip (the user, 2026-10-25). 512x768 at 832x480 worth is 512x768; at 720p, 768x1168.
         val follow = p[FOLLOW_PICTURE] == "true" && inputs["image"] != null
         val followSrc = if (follow) (inputs["image"] as? Value.Image)?.let { ctx.images.get(it.id) } else null
-        val portrait = node.type == H3Node.name &&
-            com.abrah.nightmare.StreamSession.forModel(spec.id)?.portraitExport == true
-        val (w, h) = if (portrait) 288 to 512 else sizeOf(p, sizeProf).let { (sw, sh) ->
+        val scaleTo = if (node.type == H3Node.name)
+            com.abrah.nightmare.StreamSession.forModel(spec.id)?.scale else null
+        val (w, h) = scaleTo?.source ?: sizeOf(p, sizeProf).let { (sw, sh) ->
             followSrc?.let { exactShape(it.width, it.height, sizeProf, area = sw * sh) ?: matchShape(it.width, it.height, sizeProf, area = sw * sh) }
                 ?: (sw to sh)
         }
@@ -796,6 +797,10 @@ object WanVideoNode : NodeType {
                 "smooth=2x".takeIf { smooth },
                 // ⭐ Parts: their count, prompts and colour lock make different frames.
                 tail?.let { "lastFrames=$it" },
+                scaleTo?.let { "export=${it.width}x${it.height}/${com.abrah.nightmare.StreamSession.forModel(spec.id)?.crispPicture}" },
+                "h3-fit-tiles".takeIf { scaleTo?.fitTiles == true },
+                "h3-packed-gate".takeIf { sound && com.abrah.nightmare.StreamSession.forModel(spec.id)?.packedGate == true },
+                "h3-audio-f32".takeIf { sound && com.abrah.nightmare.StreamSession.forModel(spec.id)?.preciseAudio == true },
                 partCount.takeIf { it > 1 }?.let { "parts=$it/${partPrompts.joinToString("\u0001")}/lock=$keepColours" },
                 // ⚠⚠ The FRAMING too: `source.address()` is the unframed photo, so dragging the crop at
                 // the same seed wrote the old clip's name (GitHub #27 again), and a chain served the old
@@ -864,7 +869,9 @@ object WanVideoNode : NodeType {
         // warm, and with Settings' pause on, the render waits between steps while it is hot.
         val clip = com.abrah.nightmare.BatteryHeat.watch(android,
             com.abrah.nightmare.Prefs.heatPause || com.abrah.nightmare.StreamSession.forModel(spec.id) != null,
-            ctx, { Ops.pauseVideo(it) }) {
+            ctx, { held ->
+                if (Ops.pauseVideo(held)) com.abrah.nightmare.StreamSession.forModel(spec.id)?.thermalHold(held)
+            }) {
         if ((motion == null || plan == null) && partCount > 1) runParts(
             ctx, node, spec, arch, partCount, partPrompts, keepColours, neg.text, used, w, h, clipFrames, fps, prof,
             startPng, clipLoras, vaeTile, dir, key, raw, ::unwrap,
@@ -1024,7 +1031,7 @@ object WanVideoNode : NodeType {
             // ⭐ The encoder's lines go to the run log too: GitHub #26 sat at "Encoding" with nothing
             // saying how far it got.
             val (poster, last) = encodeClip(raw, out, VideoWriter.cancelledWith(coroutineContext[kotlinx.coroutines.Job]), smooth = session,
-                canvasLoop = stream == null, progress = stream?.encodeProgress, digest = stream?.videoDigest, portrait = portrait, crisp = stream?.crispPicture == true) {
+                canvasLoop = stream == null, progress = stream?.encodeProgress, digest = stream?.videoDigest, scaleTo = scaleTo, crisp = stream?.crispPicture == true) {
                 com.abrah.nightmare.RunFacts.videoSink(TAG, ctx.say)(it)
             }
             // ⭐ Keep audio: the driving video's sound over exactly the span the clip shows ([AudioMux]).
@@ -1038,7 +1045,8 @@ object WanVideoNode : NodeType {
                 val saved = checkNotNull(sessionTracks.savedTracks) { "Saved audio is unavailable." }
                 sessionTracks.encodeProgress(StreamProgress.Display("Adding saved audio…"))
                 check(AudioMux.muxParts(out, saved.audio, saved.format,
-                    VideoWriter.cancelledWith(coroutineContext[kotlinx.coroutines.Job]), sessionTracks.audioDigest) {
+                    VideoWriter.cancelledWith(coroutineContext[kotlinx.coroutines.Job]), sessionTracks.audioDigest,
+                    speech = sessionTracks.clearSpeech, joins = sessionTracks.joins) {
                     com.abrah.nightmare.RunFacts.videoSink(TAG, ctx.say)(it)
                 }) { "Audio encoding failed. Retry with the saved parts." }
             } else clip.audioPath?.let { File(it) }?.let { pcm ->
@@ -1047,7 +1055,16 @@ object WanVideoNode : NodeType {
                     speech = stream?.clearSpeech == true) {
                     com.abrah.nightmare.RunFacts.videoSink(TAG, ctx.say)(it)
                 }
-                pcm.delete()
+                try {
+                    if (stream?.audioDigest != null && stream.scale != null) {
+                        com.abrah.nightmare.StreamSession.inspectPcm?.let { inspect ->
+                            pcm.inputStream().use(inspect)
+                        }
+                        stream.fingerprint?.let { hashes -> stream.retainDecoded?.invoke(raw, pcm, hashes) }
+                    }
+                } finally {
+                    pcm.delete()
+                }
             }
             stream?.encoded()
             val posterId = ctx.images.put(poster, id = VideoWriter.posterIdFor(out))
@@ -1076,7 +1093,7 @@ object WanVideoNode : NodeType {
             }
             mapOf(
                 "video" to Value.Video(
-                    filmFile.absolutePath, filmFrames, if (portrait) 720 else clip.width, if (portrait) 1280 else clip.height, filmPoster,
+                    filmFile.absolutePath, filmFrames, scaleTo?.width ?: clip.width, scaleTo?.height ?: clip.height, filmPoster,
                     part = out.absolutePath, startId = source?.id.takeIf { motion == null },
                 ),
                 LAST_FRAME to Value.Image(ctx.images.put(last), last.width, last.height, film = filmFile.absolutePath),
@@ -1116,7 +1133,7 @@ object WanVideoNode : NodeType {
         val lastFrames = stream?.tail ?: frames
         val resume = checkpoint.resume(n, frames, w, h, fps, prof.sound, lastFrames)
         stream?.checkSpace(resume?.first ?: 0)
-        stream?.startingParts(resume?.first ?: 0)
+        stream?.startingParts(resume?.first ?: 0, marker)
         val fresh = stream != null && resume == null && checkpoint.fresh()
         if (resume == null) {
             if (marker.exists()) {
@@ -1427,12 +1444,12 @@ object WanVideoNode : NodeType {
         canvasLoop: Boolean = true,
         progress: ((StreamProgress.Display) -> Unit)? = null,
         digest: ((String) -> Unit)? = null,
-        portrait: Boolean = false,
+        scaleTo: StreamScale? = null,
         crisp: Boolean = false,
         log: (String) -> Unit = { Log.i(TAG, it) },
     ): Pair<Bitmap, Bitmap> {
         return Endpoints().use { endpoints ->
-            encodeFrames(raw, out, isCancelled, smooth, canvasLoop, progress, digest, log, endpoints::capture, portrait, crisp)
+            encodeFrames(raw, out, isCancelled, smooth, canvasLoop, progress, digest, log, endpoints::capture, scaleTo, crisp)
             endpoints.take()
         }
     }
@@ -1471,23 +1488,42 @@ object WanVideoNode : NodeType {
                              progress: (StreamProgress.Display) -> Unit) =
         encodeFrames(raw, out, isCancelled, null, false, progress, null, { Log.i(TAG, it) }, null)
 
+    internal fun encodeRetained(raw: File, out: File, isCancelled: () -> Boolean,
+                                stream: com.abrah.nightmare.StreamSession) =
+        encodeFrames(raw, out, isCancelled, null, false, stream.encodeProgress, stream.videoDigest,
+            { Log.i(TAG, it) }, null, checkNotNull(stream.scale), stream.crispPicture)
+
     private fun encodeFrames(raw: File, out: File, isCancelled: () -> Boolean,
                              smooth: FrameInterp.Session?, canvasLoop: Boolean,
                              progress: ((StreamProgress.Display) -> Unit)?, digest: ((String) -> Unit)?,
-                             log: (String) -> Unit, capture: ((Int, Int, Bitmap) -> Unit)?, portrait: Boolean = false,
+                             log: (String) -> Unit, capture: ((Int, Int, Bitmap) -> Unit)?, scaleTo: StreamScale? = null,
                              crisp: Boolean = false) {
         RandomAccessFile(raw, "r").use { f ->
             val header = readFrameHeader(f)
             val (w, h, count, fps) = header
-            if (portrait) check(w == 288 && h == 512 && count == 243 && fps == 24 && !canvasLoop && smooth == null)
-            val scaled = if (portrait) Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888) else null
-            val resize = if (portrait && crisp) PortraitResize(parallel = true) else null
+            if (scaleTo != null) check(scaleTo.source == (w to h) && count == 243 && fps == 24 && !canvasLoop && smooth == null)
+            // The full-detail 384 square already has the requested pixels.
+            val target = scaleTo?.takeIf { it.source != it.target }
+            val scaled = target?.let { Bitmap.createBitmap(it.width, it.height, Bitmap.Config.ARGB_8888) }
+            val resize = if (target != null && crisp)
+                PortraitResize(w, h, parallel = true, width = target.width, height = target.height) else null
             val canvas = if (resize == null) scaled?.let { android.graphics.Canvas(it) } else null
-            val bounds = scaled?.let { android.graphics.Rect(0, 0, it.width, it.height) }
-            val filter = if (portrait) android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG) else null
+            val bounds = scaled?.let {
+                val zoom = maxOf(it.width.toFloat()/w, it.height.toFloat()/h)
+                val x = (it.width - zoom*w)/2f
+                val y = (it.height - zoom*h)/2f
+                android.graphics.RectF(x, y, it.width-x, it.height-y)
+            }
+            val filter = if (canvas != null) android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG) else null
             val comparison = digest?.let { FrameDigest(header) }
-            val pixels = IntArray(if (resize != null) w*h else uploadCapacity(w, h))
-            val strips = smooth == null && pixels.size < w * h
+            // A successful direct resize skips both ARGB staging arrays.
+            // If a device lacks the helper, retry the current frame in
+            // Kotlin and use that same path for the rest of the export.
+            var direct = resize != null
+            val pixels by lazy(LazyThreadSafetyMode.NONE) {
+                IntArray(if (resize != null) w*h else uploadCapacity(w, h))
+            }
+            val strips = resize == null && smooth == null && pixels.size < w * h
             val rgb = ByteArray((if (strips) pixels.size else w * h) * 3)
             // The sharper path reads pixels directly and writes only the output bitmap.
             val frame = if (resize != null) checkNotNull(scaled) else Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -1520,12 +1556,20 @@ object WanVideoNode : NodeType {
                     } else {
                         reader.read(k, rgb)
                         comparison?.frame(k, rgb)
-                        if (resize != null) unpackRgb(rgb, 0, pixels, w*h)
-                        else uploadRgb(rgb, pixels, frame)
+                        if (resize == null) {
+                            uploadRgb(rgb, pixels, frame)
+                        } else {
+                            if (direct && !resize.scaleInto(rgb, frame)) {
+                                direct = false
+                                log("Sharper resize fallback at frame $i")
+                            }
+                            if (!direct) {
+                                unpackRgb(rgb, 0, pixels, w*h)
+                                frame.setPixels(resize.scale(pixels), 0, frame.width, 0, 0, frame.width, frame.height)
+                            }
+                        }
                     }
-                    if (resize != null) {
-                        checkNotNull(scaled).setPixels(resize.scale(pixels), 0, scaled.width, 0, 0, scaled.width, scaled.height)
-                    } else if (canvas != null) canvas.drawBitmap(frame, null, checkNotNull(bounds), filter)
+                    if (canvas != null) canvas.drawBitmap(frame, null, checkNotNull(bounds), filter)
                     val output = scaled ?: frame
                     if (i == 0 || i == outCount - 1) capture?.invoke(i, outCount, output)
                     // ⚠ The loop from the model's frames only: [com.abrah.nightmare.ClipStore.FPS] is paired with its
@@ -1533,6 +1577,7 @@ object WanVideoNode : NodeType {
                     if (thumbs != null && !between && selected.binarySearch(k) >= 0) thumbs.add(com.abrah.nightmare.ClipStore.thumb(frame))
                     output
                 }
+                if (direct) log("Sharper resize direct RGB")
                 if (comparison != null) digest(comparison.finish())
                 if (doubling) log("  smooth motion: ${count - 1} frames in ${"%.1f".format(midMs / 1000.0)} s")
                 if (thumbs != null) com.abrah.nightmare.ClipStore.putThinned(out.absolutePath, thumbs)

@@ -69,6 +69,10 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     private val draft = File(app.filesDir, "studio.json")
     private val backup = File(app.filesDir,"studio.previous.json")
     private val marker = File(app.filesDir,"studio-render.pending")
+    private val queueText = MossQueueText(File(app.cacheDir,"studio-native"))
+    internal var benchmarkFixedSizeText = false
+    internal var benchmarkAdjacentTextOnly = false
+    internal var benchmarkFixedGuidanceText = false
     private fun recover() = StudioJobs.recover(draft,backup)
     private val prefs = app.getSharedPreferences("studio",0)
     val recovery=StudioRecovery(app)
@@ -105,6 +109,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var calibration by mutableStateOf(prefs.getString("calibration","").orEmpty())
     var trialReport by mutableStateOf(prefs.getString("trialReport","").orEmpty())
     private var probeJobs=emptyList<StudioGraph>()
+    @Volatile internal var samplingProfile: MossSamplingProfile? = null
     fun probeEngine(){
         if(busy || importing || releasing)return
         val seed=kotlin.random.Random.nextInt(1,Int.MAX_VALUE-1)
@@ -116,11 +121,11 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             panel=""
         }else probeJobs=emptyList()
     }
-    fun benchmarkEngine()=viewModelScope.launch{
+    fun benchmarkEngine(edge:Int=1024,resize:Boolean=false,alternate:Boolean=false,guidance:Boolean=false)=viewModelScope.launch{
         try{
             exclusive { /* discard previous images and restart once before timing */ }
-            val jobs=probeSeries(170593567,1024)
-            trialReport="1024 px · cold / warm / changed prompt"
+            val jobs=probeSeries(170593567,edge,resize,alternate,guidance)
+            trialReport=if(guidance)"MOSS 512 guidance 1.25 / 1.50 / 1.75" else if(alternate)"MOSS 512 brass / silver / brass" else if(resize)"MOSS size change 512 / 1024 / 512" else if(edge==512)"512 px · cold / warm" else "1024 px · cold / warm / changed prompt"
             probeJobs=jobs
             submit(jobs)
             if(busy)panel="" else probeJobs=emptyList()
@@ -744,6 +749,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         restoreTabs()
         File(app.filesDir,"last.pending.png").delete()
         StudioNative.clear(app)
+        queueText.clearInterrupted()
         if(marker.exists()) {
             if(prefs.getBoolean("keepMoss81",false)){
                 prefs.edit().putBoolean("keepMoss81",false).apply()
@@ -866,7 +872,8 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     measurements=emptyList()
                     stagedPasses.clear()
                     val watcher=monitor()
-                    val png = try { withContext(Dispatchers.IO) { render(snapshot,resuming) } }
+                    val next = queue.firstOrNull()
+                    val png = try { withContext(Dispatchers.IO) { render(snapshot,resuming,next) } }
                     finally {
                         withContext(NonCancellable) { watcher.cancelAndJoin() }
                         StudioNative.clear(app,waiting>0 && !stopped && chain.guides.isNotEmpty());liveImage=null
@@ -879,15 +886,20 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     metrics.outputSize=png.width to png.height
                     val probe=probeJobs.indexOfFirst{it===snapshot}
                     if(probe>=0){
+                        samplingProfile?.record(probe+1, BackendProcess.opTotals)
                         val npu=BackendProcess.engineNpu["arch"]?.let{"Hexagon $it initialized"}?:"No confirmed Hexagon record"
                         val cache=when{
                             metrics.cached->"image reused"
-                            metrics.signals.any{it=="Text embeddings reused" || it=="Native text cache hit"}->"text cache hit"
+                            metrics.queuedTextHits.get()>0->"text cache hit · queued embeddings reused "+metrics.queuedTextHits.get()
+                            metrics.textHit->"text cache hit"
                             else->"no text hit reported"
                         }
                         val timing=metrics.times.filterKeys{it in listOf("TEXT","DIT","DECODE")}.entries.joinToString(" "){it.key+" %.2fs".format(it.value)}
                         trialReport+="\nRun "+(probe+1)+" · "+duration/1000.0+" s · "+cache+" · "+npu+" · retention "+metrics.retentionMode+
-                            "\n"+timing+" · min free "+metrics.low+" MiB · app PSS "+metrics.peak+" MiB"
+                            (if(metrics.projectionHits.get()>0)" · reused text projection in "+metrics.projectionHits.get()+" graphs" else "")+
+                            (if(metrics.projectionStages.isNotEmpty())" · text projection "+metrics.projectionStages.sorted().joinToString(",") else "")+
+                            "\n"+timing+" · min free "+metrics.low+" MiB · app PSS "+metrics.peak+" MiB"+
+                            " · seed "+plan.seed+" · "+(if(metrics.directFrame)"preview from memory" else "PNG preview")
                         prefs.edit().putString("trialReport",trialReport).apply()
                         track("Probe "+(probe+1)+" · $cache · $npu")
                     }
@@ -963,6 +975,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 paused=false;pausedBetween=false
                 withContext(NonCancellable+Dispatchers.IO) {
                     checkedFiles.clear()
+                    queueText.clear()
                     runCatching { StudioNative.clear(app) }
                     runCatching { clearAlternate() }
                 }
@@ -1002,12 +1015,15 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             ImageSaver.savePngFile(app,tmp,prefix,null)
         }finally{tmp.delete()}
     }
-    private fun render(snapshot: StudioGraph,resuming:Boolean=false):android.graphics.Bitmap {
+    private fun render(snapshot: StudioGraph,resuming:Boolean,next:StudioGraph?):android.graphics.Bitmap {
         val pipe=snapshot.pipeline()
         val p=pipe.first
         val classic=StudioNative.classic(p.parts["model"])
         val kQuant=p.parts["model"] in StudioNative.quants
-        if(pipe.load!=null || resuming || classic)StudioNative.clear(app)
+        if(pipe.load!=null || resuming || classic){
+            queueText.clear()
+            StudioNative.clear(app)
+        }
         val setupStart=android.os.SystemClock.elapsedRealtime()
         if((pipe.load!=null || resuming) && BackendProcess.isRunning && BackendProcess.launchedKeptBytes>0L)BackendProcess.stop()
         val resolved=if(pipe.needsDiffusion)weights.resolve(p,checkedFiles) else emptyMap()
@@ -1061,7 +1077,12 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             else->{
                 if(kQuant)track("Experimental GGUF · CPU diffusion")
                 val preparing=android.os.SystemClock.elapsedRealtime()
-                StudioNative.prepare(app,p,pipe.guides,pipe.continuations,live,compact){stopped}
+                val compactNow=compact
+                val textId=queueText.prepare(pipe,runCatching{next?.pipeline()}.getOrNull(),LabShared.active,compactNow,
+                    resize = !benchmarkFixedSizeText || probeJobs.none { it === snapshot },
+                    alternate = !benchmarkAdjacentTextOnly || probeJobs.none { it === snapshot },
+                    guidance = !benchmarkFixedGuidanceText || probeJobs.none { it === snapshot })
+                StudioNative.prepare(app,p,pipe.guides,pipe.continuations,live,compactNow,textId){stopped}
                 StudioMetrics.current?.elapsed("REFERENCES",preparing)
                 try{renderWithPolicy(snapshot,pipe)}finally{StudioNative.clear(app,waiting>0 && !stopped && pipe.guides.isNotEmpty())}
             }
@@ -1331,7 +1352,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         }
         try {
             check(!stopped) { "cancelled" }
-            val answer = engine.run(job) { event, data ->
+            val (answer, direct) = engine.runStudioImage(job) { event, data ->
                 when (event) {
                     "node" -> {
                         status = when(data.optString("node")) {
@@ -1378,7 +1399,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                         track("$status · $outcome in ${data.optLong("ms")} ms")
                     }
                 }
-            }.answer
+            }
             check(!stopped) { "cancelled" }
             if (answer.has("error")) {
                 val problem=answer.getString("error")
@@ -1395,11 +1416,14 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 error(problem + if (lastIssue.isBlank()) "" else "\n$lastIssue")
             }
             if (session != null) track("Negative Subtract ${session.confirmation()} amount=${session.amount}")
-            val output = answer.getJSONArray("results").optJSONObject(0) ?: error(lastIssue.ifBlank { "No image returned." })
-            val file = engine.resultFileOf(output.getString("url"))
+            val bitmap = direct ?: run {
+                val output = answer.getJSONArray("results").optJSONObject(0) ?: error(lastIssue.ifBlank { "No image returned." })
+                val file = engine.resultFileOf(output.getString("url"))
+                checkNotNull(BitmapFactory.decodeFile(file.path)) { "Cannot decode result." }
+            }
             if(!cached)StudioNative.confirm(app)
-            StudioMetrics.current?.cached=cached
-            val bitmap = checkNotNull(BitmapFactory.decodeFile(file.path)) { "Cannot decode result." }
+            StudioMetrics.current?.let { it.cached=cached; it.directFrame=direct!=null }
+            if (direct != null) track("MOSS frame received in memory")
             check(!stopped) { "cancelled" }
             return bitmap
         } catch (e: Exception) {

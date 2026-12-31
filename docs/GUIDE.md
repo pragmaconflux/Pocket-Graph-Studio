@@ -6,9 +6,13 @@ For Pocket Graph Studio 1.0.0-rc1. See the [installation instructions](../README
 
 Open **Menu → MiniMax H3 video** and follow the [model setup guide](STREAMCORE.md). Choose a resolution or type a width and height. Enter the total length in seconds. Try **960 × 544** and **10**. Studio joins the parts automatically. More parts extend the video and can introduce visible changes between sections.
 
-For a ten-second portrait video, choose **Text**, **FastH3**, then **Resolution → 720p portrait · 10 seconds** on a supported phone. Studio generates one clip at 288 × 512 and enlarges it to 720 × 1280. **Sharper picture** is on by default.
+For one continuous ten-second shot, choose **Text** and **FastH3** on a supported phone. Pick **720p portrait** or **720p landscape**. For a custom output size, enter the dimensions and tap **Fast 10-second video**. The size fields show the final video. **Edit native size and length** takes you back to regular generation.
 
-To test the [experimental audio decoder](STREAMCORE.md#high-precision-audio-experimental), enter a spoken line and use a fixed seed. Save a clip with all three audio switches off. Turn on only **High precision audio**, generate again and listen at the same volume. Try **Studio mic** separately to ask for less echo during generation, or **Clearer speech** to reduce noise in the finished sound. The [updated APK](../README.md#install) includes all three switches.
+To match the [walking sample](../README.md#walking-and-talking-for-10-seconds), choose **720p portrait**, **More detail** and **Faster video and audio**. Studio generates one shot at 288 × 512 and enlarges it to 720 × 1280. **Balanced** uses a smaller picture for faster rendering. **Sharper picture** is on by default.
+
+For longer scenes, type your line once and leave **Next actions** empty. **Split speech automatically** previews the words for each part. The voice can still change between parts.
+
+To compare the [audio decoder](STREAMCORE.md#high-precision-audio-experimental), keep the same prompt and seed, switch off **Studio mic** and **Clearer speech**, and compare **Standard** with **High precision audio** at the same volume. Try **Studio mic** separately to ask for less echo during generation, or **Clearer speech** to reduce noise in the finished sound.
 
 Use **Hide** to return to the canvas while Studio works. Open the panel again to review the result. **Save to Movies** writes the clip to **Movies/PocketGraphStudio**. Save it before restarting Studio.
 
