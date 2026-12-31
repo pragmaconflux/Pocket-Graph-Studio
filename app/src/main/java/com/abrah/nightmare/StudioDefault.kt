@@ -25,6 +25,24 @@ Models stay on your phone. Nothing is uploaded.
 Nodes start locked in place. Hold one and tap Unlock to move it. This note never affects a picture, so edit or delete it freely.
 """.trim()
 
+    /** Start from the normal MOSS wiring without the example cat prompt or its negative. */
+    fun imageEdit(): StudioGraph {
+        val edited = graph.toPhoto()
+        return edited.copy(nodes = edited.nodes.filterNot { it.kind == StudioType.LATENT }.map { node ->
+            when (node.kind) {
+                StudioType.ADVANCED -> node.copy(kind = StudioType.TEXT,
+                    params = mapOf("text" to "Keep the subject and composition. Use soft natural light and realistic colours."))
+                StudioType.TEXT -> node.copy(params = mapOf("text" to "blurry, distorted, watermark"))
+                StudioType.NOTE -> node.copy(params = mapOf("note" to
+                    "1. Choose your picture in Load Image.\n2. Describe the edit in the positive prompt.\n" +
+                    "3. Open Image to Image to choose Light edit, Balanced or Restyle.\n4. Tap Generate."))
+                StudioType.PHOTO -> node.copy(x = -360f, y = 220f)
+                StudioType.ENCODE -> node.copy(x = -360f, y = 500f)
+                else -> node
+            }
+        })
+    }
+
     val graph by lazy {
         fun n(id:Int,kind:StudioType,x:Int,y:Int,width:Int,vararg ins:Pair<String,Int>)=
             StudioNode(id,kind,x.toFloat(),y.toFloat(),ins=mapOf(*ins),width=width.toFloat(),pinned=true)

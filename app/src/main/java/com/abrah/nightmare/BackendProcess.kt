@@ -1308,6 +1308,9 @@ object BackendProcess {
                         // in [DitMemoryPlan] (the ~3.1 GB map below v79, the free-RAM rules, Wan's budget per clip).
                         val belowV79 = hc.let { it.known && it.arch < ModelCatalog.DIT_MIN_ARCH }
                         memPlan?.budget?.let { put("DIT_MAX_VRAM", it); launchedDitBudget = it }
+                        StreamSession.forModel(modelId)?.let { session ->
+                            putAll(session.launchEnvironment(memPlan?.budget))
+                        }
                         // ⭐⭐ The v75 skel's fused upsample+conv (`CONV_2D_UPSCALE`, the VAE decoder's
                         // up blocks) computes garbage: 1.6.131's 8 Gen 3 renders came back solid red /
                         // black. Reproduced on the S25 with the v75 skel forced (`GGML_HEXAGON_ARCH=75`):
@@ -1457,7 +1460,7 @@ object BackendProcess {
                 // is resident — not just while a render is in flight. See
                 // [BackendKeepAliveService].
                 BackendKeepAliveService.hold(context.applicationContext, BackendKeepAliveService.BACKEND)
-                monitor(p)
+                monitor(p, StreamSession.forModel(modelId)?.stats)
                 Start.Ok
             } catch (e: Exception) {
                 Log.e(TAG, "start failed", e)
@@ -1479,10 +1482,10 @@ object BackendProcess {
      * pipe buffer and appear to hang, which reads as "the NPU is slow" rather
      * than "nobody is listening". It is also the only place the QNN errors go.
      */
-    private fun monitor(p: Process) {
+    private fun monitor(p: Process, streamStats: StreamPolicy.Stats?) {
         Thread {
             try {
-                p.inputStream.bufferedReader().forEachLine { say(it) }
+                p.inputStream.bufferedReader().forEachLine { streamStats?.observe(it); say(it) }
             } catch (_: Exception) {
                 // Stream closes when the process dies; that is not an error.
             }

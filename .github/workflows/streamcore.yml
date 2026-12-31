@@ -1,0 +1,84 @@
+name: StreamCore checks
+on:
+  push:
+    branches: [streamcore/moss-h3]
+    paths:
+      - 'app/src/**'
+      - 'app/build.gradle.kts'
+      - 'tools/StreamCoreCheck.java'
+      - 'tools/shared/streamcore.hpp'
+      - 'tools/streamcore_check.cpp'
+      - 'tools/build_streamcore.py'
+      - 'tools/check_stream_tests.py'
+      - 'tools/test_stream_results.py'
+      - 'tools/check_studio_apk.py'
+      - 'tools/check_pack.py'
+      - 'tools/stream_package.py'
+      - 'tools/test_stream_package.py'
+      - 'tools/stream_report.py'
+      - 'tools/test_stream_report.py'
+      - 'tools/stream_profile.py'
+      - 'tools/shared/model_fd.c'
+      - '.github/workflows/streamcore.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test pack imports and scheduling without weights
+        run: |
+          mkdir -p "$RUNNER_TEMP/streamcore"
+          javac -d "$RUNNER_TEMP/streamcore" app/src/main/java/com/abrah/nightmare/Stream*.java tools/StreamCoreCheck.java
+          java -Xmx32m -cp "$RUNNER_TEMP/streamcore" com.abrah.nightmare.StreamCoreCheck
+      - name: Test native worker, cache and projected frames
+        run: |
+          g++ -std=c++17 -pthread -Wall -Wextra -O2 tools/streamcore_check.cpp -o "$RUNNER_TEMP/stream-native"
+          "$RUNNER_TEMP/stream-native" "$RUNNER_TEMP/stream-test.av"
+      - name: Check timing reports and device sampling with offline fixtures
+        run: |
+          python3 tools/test_stream_results.py
+          python3 tools/test_stream_package.py
+          python3 tools/test_stream_report.py
+          python3 tools/stream_profile.py --self-test
+      - name: Compile Studio and run focused tests
+        run: |
+          bash gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process \
+            :app:compileDebugAndroidTestKotlin :app:testDebugUnitTest \
+            --tests '*Stream*Test' \
+            --tests '*MotionTrackTest' \
+            --tests '*FrameInterpTest' \
+            --tests '*WanPartsTest' \
+            --tests '*WanFunTest' \
+            --tests '*PocketVideoPolicyTest' \
+            --tests '*H3NodeTest' \
+            --tests '*H3ReferenceNoteTest' \
+            --tests '*H3ImageEditTest' \
+            --tests '*H3ImageFamilyTest' \
+            --tests '*DitMemoryPlanCasesTest' \
+            --tests '*DitMemoryPlanInvariantsTest' \
+            --tests '*SharedFilesTest' \
+            --tests '*SharedPartsTest' \
+            --tests '*VideoGraphTest' \
+            --tests '*VideoGateTest' \
+            --tests '*VideoPromptsTest' \
+            --tests '*WanPartsReadoutTest' \
+            --tests '*VideoDeleteConfirmTest' \
+            --tests '*Moss4StepCatalogTest' \
+            --tests '*MossFewStepsTest' \
+            --tests '*MossLayoutSnapTest' \
+            --tests '*MossLayoutTest' \
+            --tests '*HexMossTest' \
+            --tests '*AgentCanvasTest' \
+            --tests '*DitHvxEnvTest'
+          python3 tools/check_stream_tests.py

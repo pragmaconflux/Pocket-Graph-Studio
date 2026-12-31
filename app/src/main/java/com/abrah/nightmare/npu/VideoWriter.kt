@@ -13,8 +13,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import java.io.File
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Write the generated frames out as a real H.264 MP4.
@@ -129,15 +129,68 @@ object VideoWriter {
         require(count > 0) { "no frames to write" }
         // H.264 wants even dimensions; 320x512 and 640x1024 both qualify, but a future
         // resolution might not and the failure would be an opaque codec error.
+        require(w > 0 && h > 0 && fps > 0) { "Invalid video dimensions or frame rate" }
         require(w % 2 == 0 && h % 2 == 0) { "odd frame size ${w}x$h" }
-        val software = softwareAvcEncoder()
-        try {
-            return encodeOnce(null, count, w, h, fps, out, log, isCancelled, frameAt)
-        } catch (e: EncoderStalled) {
-            if (software == null || e.codecName == software) throw e
-            log("      ${e.message}. Trying again on the software encoder")
+        return stageVideo(out, isCancelled) { tmp ->
+            withFallback(::softwareAvcEncoder, isCancelled, log) { name ->
+                encodeOnce(name, count, w, h, fps, tmp, log, isCancelled, frameAt)
+            }
         }
-        return encodeOnce(software, count, w, h, fps, out, log, isCancelled, frameAt)
+    }
+
+    internal fun withFallback(softwareEncoder: () -> String?, cancelled: () -> Boolean,
+                              log: (String) -> Unit, attempt: (String?) -> Unit) {
+        fun ensureRunning() {
+            if (cancelled()) throw kotlinx.coroutines.CancellationException("cancelled while encoding")
+        }
+        ensureRunning()
+        try {
+            attempt(null)
+        } catch (failure: EncoderStalled) {
+            ensureRunning()
+            val software = softwareEncoder()
+            ensureRunning()
+            if (software == null || failure.codecName == software) throw failure
+            log("      " + failure.message + ". Trying again on the software encoder")
+            attempt(software)
+        }
+    }
+
+    // Limit conversion to the codec factory. An IOException writing the MP4 must propagate.
+    internal fun <T> openEncoder(name: String?, create: () -> T): T = try {
+        create()
+    } catch (failure: Exception) {
+        if (failure !is java.io.IOException && failure !is IllegalArgumentException &&
+            failure !is IllegalStateException || failure is kotlinx.coroutines.CancellationException) throw failure
+        val label = name ?: "default AVC"
+        throw EncoderStalled("Could not open the video encoder ($label). " + failure.message, label)
+            .also { it.initCause(failure) }
+    }
+
+    internal fun stageVideo(out: File, isCancelled: () -> Boolean, write: (File) -> Unit): File {
+        fun ensureActive() {
+            if (isCancelled()) throw kotlinx.coroutines.CancellationException("cancelled while encoding")
+        }
+        ensureActive()
+        val parent = checkNotNull(out.absoluteFile.parentFile)
+        parent.mkdirs()
+        val tmp = File.createTempFile("streamcore-work-video-", ".mp4", parent)
+        try {
+            write(tmp)
+            ensureActive()
+            check(tmp.length() > 0) { "Empty video output" }
+            Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            return out
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    internal fun finishVideo(name: String, expected: Int, written: Long, muxing: Boolean, finish: () -> Unit) {
+        if (!muxing || written != expected.toLong()) {
+            throw EncoderStalled("The encoder ($name) returned $written of $expected frames", name)
+        }
+        finish()
     }
 
     /** The platform's software H.264 encoder (`c2.android.avc.encoder` on Android 10+), or null. */
@@ -158,12 +211,7 @@ object VideoWriter {
         isCancelled: () -> Boolean,
         frameAt: (Int) -> Bitmap,
     ): File {
-        // Encode to a temp file first. MediaMuxer needs a seekable FileDescriptor, and a
-        // MediaStore uri opened for write is not reliably seekable across OEMs.
         val tmp = out
-        if (tmp.exists()) tmp.delete()
-        tmp.parentFile?.mkdirs()
-
         val fmt = MediaFormat.createVideoFormat(MIME, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT,
                        MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -172,14 +220,17 @@ object VideoWriter {
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
         }
 
-        val codec = codecName?.let { MediaCodec.createByCodecName(it) } ?: MediaCodec.createEncoderByType(MIME)
-        val encoderName = codec.name
+        val codec = openEncoder(codecName) {
+            codecName?.let { MediaCodec.createByCodecName(it) } ?: MediaCodec.createEncoderByType(MIME)
+        }
+        var encoderName = codecName ?: "default AVC"
         // ⚠⚠ The setup releases what it made when any step throws (an unsupported size refuses at
         // `configure`). It ran before the `try` below, so each failed attempt leaked a started
         // hardware codec and its surface, until codec creation failed app-wide. A start failure is
         // [EncoderStalled], so [encode] retries it on the software encoder as it does a stall.
         var surface: android.view.Surface? = null
         val muxer = try {
+            encoderName = codec.name
             codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             surface = codec.createInputSurface()
             codec.start()
@@ -189,7 +240,7 @@ object VideoWriter {
             runCatching { codec.stop() }
             runCatching { codec.release() }
             runCatching { surface?.release() }
-            if (e is java.io.IOException) throw e
+            if (e is java.io.IOException || e is kotlinx.coroutines.CancellationException) throw e
             throw EncoderStalled("the video encoder ($encoderName) could not start at ${w}x$h: ${e.message}", encoderName)
         }
         val inputSurface = surface!!
@@ -200,21 +251,10 @@ object VideoWriter {
 
         // ⭐ Progress = a frame taken or a buffer given back. Read by the loops below AND by the
         // watchdog, which is the only thing that can end a `lockCanvas` blocked on a stalled encoder.
-        val progressAt = AtomicLong(System.currentTimeMillis())
-        val stop = AtomicReference<String?>(null)
-        fun reason(): String? {
-            stop.get()?.let { return it }
-            val why = when {
-                isCancelled() -> CANCELLED
-                System.currentTimeMillis() - progressAt.get() > STALL_MS -> STALLED
-                else -> return null
-            }
-            stop.compareAndSet(null, why)
-            return stop.get()
-        }
+        val watch = VideoWatch(isCancelled)
         val watchdog = Thread {
             try {
-                while (reason() == null) Thread.sleep(250)
+                while (watch.reason() == null) Thread.sleep(250)
                 runCatching { codec.release() }
             } catch (_: InterruptedException) {
             }
@@ -222,7 +262,7 @@ object VideoWriter {
 
         fun drain(endOfStream: Boolean) {
             while (true) {
-                if (reason() != null) throw Stopped()
+                if (watch.reason() != null) throw Stopped()
                 val idx = codec.dequeueOutputBuffer(info, TIMEOUT_US)
                 when {
                     idx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
@@ -237,7 +277,7 @@ object VideoWriter {
                         muxer.start(); muxing = true
                     }
                     idx >= 0 -> {
-                        progressAt.set(System.currentTimeMillis())
+                        watch.progress()
                         val buf = codec.getOutputBuffer(idx)!!
                         // CODEC_CONFIG carries SPS/PPS, which addTrack already took.
                         if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
@@ -273,7 +313,7 @@ object VideoWriter {
         var finished = false
         try {
             for (i in 0 until count) {
-                if (reason() != null) throw Stopped()
+                if (watch.reason() != null) throw Stopped()
                 val bmp = frameAt(i)
                 // Even with the muxer override, feeding the encoder a sane cadence keeps
                 // its rate control sensible rather than treating the clip as 62 fps.
@@ -281,18 +321,23 @@ object VideoWriter {
                 val canvas = inputSurface.lockCanvas(dst)
                 canvas.drawBitmap(bmp, null, dst, null)
                 inputSurface.unlockCanvasAndPost(canvas)
-                progressAt.set(System.currentTimeMillis())
+                watch.progress()
                 drain(false)
                 if ((i + 1) % 16 == 0) log("      encoded ${i + 1}/$count")
             }
             codec.signalEndOfInputStream()
             drain(true)
+            if (watch.reason() != null) throw Stopped()
+            finishVideo(encoderName, count, outFrame, muxing) {
+                muxing = false
+                muxer.stop()
+            }
             finished = true
         } catch (e: Exception) {
             // A codec the watchdog released throws from wherever this thread was inside it.
-            when (stop.get()) {
+            when (watch.stopped) {
                 null -> throw e
-                CANCELLED -> throw kotlinx.coroutines.CancellationException("cancelled while encoding the clip")
+                StopReason.CANCELLED -> throw kotlinx.coroutines.CancellationException("cancelled while encoding the clip")
                 else -> throw EncoderStalled(
                     "the video encoder ($encoderName) stopped responding after $outFrame of $count frames", encoderName,
                 )
@@ -311,8 +356,28 @@ object VideoWriter {
         return tmp
     }
 
-    private const val CANCELLED = "cancelled"
-    private const val STALLED = "stalled"
+    internal enum class StopReason { CANCELLED, STALLED }
+
+    internal class VideoWatch(
+        private val cancelled: () -> Boolean,
+        private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    ) {
+        private var last = now()
+        @Volatile var stopped: StopReason? = null
+            private set
+
+        @Synchronized fun progress() { last = now() }
+
+        @Synchronized fun reason(): StopReason? {
+            stopped?.let { return it }
+            stopped = when {
+                cancelled() -> StopReason.CANCELLED
+                now() - last >= STALL_MS -> StopReason.STALLED
+                else -> null
+            }
+            return stopped
+        }
+    }
 
     /** Thrown inside [encodeOnce] once [STALL_MS] or a cancel is seen; mapped to the public outcome. */
     private class Stopped : Exception()

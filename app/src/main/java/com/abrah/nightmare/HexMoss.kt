@@ -45,27 +45,30 @@ object MossGrid {
     /** ⚠ Pure: one channel, 0..255, in place. */
     internal fun clean(a: FloatArray, w: Int, h: Int) {
         val n = w * h
-        val t = FloatArray(n)
-        val hp = FloatArray(n)
+        // The first pass uses q as scratch and p as the high-pass baseline.
+        // Once the residual is known, both buffers hold the grid components.
         val p = FloatArray(n)
         val q = FloatArray(n)
+        val line = FloatArray(maxOf(w, h * BAND))
+        val sums = DoubleArray(BAND)
         val level = FloatArray(n)
         // ⚠ The correction fades out beside pure black and pure white, where the picture is clipped and holds no grid.
-        box(a, t, w, h, HIGH_PASS, true)
-        box(t, level, w, h, HIGH_PASS, false)
+        box(a, q, w, h, HIGH_PASS, true, line, sums)
+        box(q, level, w, h, HIGH_PASS, false, line, sums)
         for (down in booleanArrayOf(true, false)) {
-            box(a, t, w, h, HIGH_PASS, down)
-            box(t, hp, w, h, HIGH_PASS, down)
+            // The vertical average in q is still intact on the first iteration.
+            if (!down) box(a, q, w, h, HIGH_PASS, false, line, sums)
+            box(q, p, w, h, HIGH_PASS, down, line, sums)
             for (y in 0 until h) for (x in 0 until w) {
                 val i = y * w + x
                 val k = (if (down) y else x) and 3
-                val v = a[i] - hp[i]
+                val v = a[i] - p[i]
                 p[i] = v * COS[k]
                 q[i] = v * SIN[k]
             }
             for (z in arrayOf(p, q)) {
-                box(z, t, w, h, ALONG, down)
-                box(t, z, w, h, ACROSS, !down)
+                box(z, z, w, h, ALONG, down, line, sums)
+                box(z, z, w, h, ACROSS, !down, line, sums)
             }
             for (y in 0 until h) for (x in 0 until w) {
                 val i = y * w + x
@@ -76,20 +79,50 @@ object MossGrid {
         }
     }
 
-    /** The average of [n] samples along y ([down]) or x, the edges repeated. */
-    private fun box(src: FloatArray, dst: FloatArray, w: Int, h: Int, n: Int, down: Boolean) {
-        val len = if (down) h else w
-        val lines = if (down) w else h
-        val step = if (down) w else 1
-        val line = if (down) 1 else w
+    private const val BAND = 32
+
+    /** Preserve the running-sum order and float subtraction of the original filter.
+     * Vertical passes visit adjacent columns together to avoid striding through a
+     * full frame for every column. Snapshot only the band being overwritten. */
+    private fun box(src: FloatArray, dst: FloatArray, w: Int, h: Int, n: Int, down: Boolean,
+                    scratch: FloatArray, sums: DoubleArray) {
         val r = n / 2
-        for (l in 0 until lines) {
-            val base = l * line
-            var s = 0.0
-            for (k in -r until -r + n) s += src[base + k.coerceIn(0, len - 1) * step]
-            for (i in 0 until len) {
-                dst[base + i * step] = (s / n).toFloat()
-                s += src[base + minOf(len - 1, i - r + n) * step] - src[base + maxOf(0, i - r) * step]
+        if (!down) {
+            for (y in 0 until h) {
+                val base = y * w
+                src.copyInto(scratch, 0, base, base + w)
+                var sum = 0.0
+                for (k in -r until n-r) sum += scratch[k.coerceIn(0, w-1)]
+                for (i in 0 until w) {
+                    dst[base+i] = (sum/n).toFloat()
+                    sum += scratch[minOf(w-1, i-r+n)] - scratch[maxOf(0, i-r)]
+                }
+            }
+            return
+        }
+        for (x in 0 until w step BAND) {
+            val count = minOf(BAND, w-x)
+            val inPlace = src === dst
+            val input = if (inPlace) scratch else src
+            val stride = if (inPlace) BAND else w
+            val start = if (inPlace) 0 else x
+            if (inPlace) for (y in 0 until h) {
+                val base = y*w+x
+                src.copyInto(scratch, y*BAND, base, base+count)
+            }
+            sums.fill(0.0)
+            for (k in -r until n-r) {
+                val row = start + k.coerceIn(0, h-1)*stride
+                for (j in 0 until count) sums[j] += input[row+j].toDouble()
+            }
+            for (y in 0 until h) {
+                val add = start + minOf(h-1, y-r+n)*stride
+                val drop = start + maxOf(0, y-r)*stride
+                val out = y*w+x
+                for (j in 0 until count) {
+                    dst[out+j] = (sums[j]/n).toFloat()
+                    sums[j] += (input[add+j] - input[drop+j]).toDouble()
+                }
             }
         }
     }
@@ -126,14 +159,34 @@ object MossPreview {
     fun frame(): ByteArray? {
         val f = file?.takeIf { it.isFile } ?: return null
         val m = map ?: return null
-        val bytes = runCatching { f.readBytes() }.getOrNull() ?: return null
-        val step = if (bytes.size >= 16) ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(12) else return null
-        if (step == seen) return null
+        val bytes = runCatching { readNew(f, m, seen) }.getOrNull() ?: return null
+        val step = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(12)
         val (px, w) = pixels(m, bytes) ?: return null
         seen = step
         val bmp = Bitmap.createBitmap(px, w, px.size / w, Bitmap.Config.ARGB_8888)
         return java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it); bmp.recycle() }.toByteArray()
     }
+
+    // Polling often sees the same step. Validate size and identity on the same
+    // open file before allocating a full buffer. A short write can be retried.
+    internal fun readNew(file: File, m: Map, previous: Int): ByteArray? =
+        java.io.RandomAccessFile(file, "r").use { input ->
+            val header = ByteArray(16)
+            if (input.length() < header.size) return null
+            input.readFully(header)
+            val b = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            val h = b.int
+            val w = b.int
+            val c = b.int
+            if (b.int == previous || h !in 1..1024 || w !in 1..1024 || c != m.channels) return null
+            val length = 16L + 4L*c*h*w
+            if (input.length() != length || length > Int.MAX_VALUE) return null
+            val data = header.copyOf(length.toInt())
+            input.readFully(data, 16, data.size - 16)
+            input.seek(0)
+            input.readFully(header)
+            if (input.length() != length || header.indices.any { header[it] != data[it] }) null else data
+        }
 
     internal fun parse(all: ByteArray): Map {
         val b = ByteBuffer.wrap(all).order(ByteOrder.LITTLE_ENDIAN)
@@ -154,7 +207,7 @@ object MossPreview {
         b.int
         if (c != m.channels || h !in 1..1024 || w !in 1..1024 || bytes.size.toLong() != 16L + 4L * c * h * w) return null
         val n = h * w
-        val z = FloatArray(c * n) { b.float }
+        val z = b.asFloatBuffer()
         val k = 3 * m.block * m.block
         val outW = w * m.block
         val px = IntArray(outW * h * m.block)
@@ -172,14 +225,16 @@ object MossPreview {
             }
         }
         // The fit's own 2x2 blocks would show as a grid: [1 2 1] passes hide them.
-        repeat(m.blurs) { blur(px, outW, h * m.block) }
+        if (m.blurs > 0) {
+            val tmp = IntArray(px.size)
+            repeat(m.blurs) { blur(px, outW, h * m.block, tmp) }
+        }
         return px to outW
     }
 
     private fun byte(v: Float): Int = Math.round((v + 1f) * 127.5f).coerceIn(0, 255)
 
-    private fun blur(px: IntArray, w: Int, h: Int) {
-        val tmp = IntArray(px.size)
+    private fun blur(px: IntArray, w: Int, h: Int, tmp: IntArray) {
         for (y in 0 until h) for (x in 0 until w) {
             tmp[y * w + x] = mix(px[y * w + maxOf(x - 1, 0)], px[y * w + x], px[y * w + minOf(x + 1, w - 1)])
         }

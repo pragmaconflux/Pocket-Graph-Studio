@@ -111,6 +111,9 @@ int main(int argc,char **argv) {
     // bridge, socket, model directory, five destination fds, original absolute executable + args
     if(argc<9 || strncmp(argv[1],"pgl-moss-",9)!=0 || argv[2][0]!='/' ||
        (argv[8][0]!='/' && strcmp(argv[8],"--check")))return reject("bad arguments");
+    if(getenv("PG_H3_SHARED")){
+        names[2]="vae.gguf"; names[3]="audio_vae.safetensors"; names[4]="clipproj.safetensors";
+    }
     alarm(15);
     int target[N],high=2;
     for(int i=0;i<N;i++){

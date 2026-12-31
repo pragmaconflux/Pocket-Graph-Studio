@@ -833,7 +833,7 @@ data class ModelSpec(
         get() = buildFor(DeviceProbe.caps())?.files?.takeIf { it.isNotEmpty() } ?: files
 
     /** ⭐ [partsFrom]'s folder beside [modelDir], or null. */
-    fun donorDir(modelDir: File): File? = partsFrom?.let { File(modelDir.parentFile, it) }
+    fun donorDir(modelDir: File): File? = partsFrom?.let { SharedH3.directory(it) ?: File(modelDir.parentFile, it) }
 
     /** ⭐ Every folder that lends to this model, nearest first: [donorDir] and, with [partsChain], its donor's. */
     fun donorDirs(modelDir: File): List<File> {
@@ -1016,6 +1016,7 @@ data class ModelSpec(
      * Local Dream copy stays ours, so Repair and Delete still act on our folder.
      */
     fun dir(context: Context): File {
+        SharedH3.directory(id)?.let { return it }
         if (id == PocketPack.MODEL) LabShared.directory(id)?.let { return it }
         home?.let { return File(it) }
         val own = ownDir(context)

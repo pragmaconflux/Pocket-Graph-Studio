@@ -1070,7 +1070,15 @@ object Ops {
         controlVideo: String? = null,
         refPng: ByteArray? = null,
     ): Result<Clip> {
+        val session = StreamSession.active
         val body = JSONObject()
+            .apply {
+                if (session?.previewFrame != null) {
+                    put("show_diffusion_process", true)
+                    put("show_diffusion_stride", 1)
+                    put("preview_format", "jpeg")
+                }
+            }
             .put("prompt", prompt)
             .put("negative_prompt", negative)
             .put("width", width)
@@ -1115,9 +1123,10 @@ object Ops {
         val r = Backend.postSse("/video", body, readTimeoutMs = Backend.DIT_SSE_READ_TIMEOUT_MS) { ev ->
             val j = try { JSONObject(ev.data) } catch (e: Exception) { null }
             when (j?.optString("type")) {
-                "progress" -> onProgress(
-                    Progress(j.optInt("step"), j.optInt("total_steps"), ev.atMs, null, null)
-                )
+                "progress" -> {
+                    if (session?.previewFrame != null) session.preview(j.optString("image"))
+                    onProgress(Progress(j.optInt("step"), j.optInt("total_steps"), ev.atMs, null, null))
+                }
                 "complete" -> complete = j
                 "error" -> streamError = j.optString("message")
                 else -> streamError = streamError

@@ -119,6 +119,7 @@ class HarnessOps(private val ctx: Context, private val sink: Sink) {
             loadedKey = { BackendProcess.launchedKey },
             // ⭐ The NSFW output filter: a no-op while it is off ([ContentFilter.screen]).
             screen = { v -> ContentFilter.screen(ctx, images, v) },
+            graphPolicy = PocketVideoPolicy::graphError,
         )
     }
 
@@ -2874,6 +2875,9 @@ class HarnessOps(private val ctx: Context, private val sink: Sink) {
          */
         pinned: Map<String, Map<String, String>> = emptyMap(),
     ): GraphRun {
+        PocketVideoPolicy.graphError(workflow.graph)?.let {
+            return GraphRun(emptyList(), emptyMap(), 0L, it)
+        }
         // ⭐ In use for the whole run, so an out-of-sight release waits for it
         // ([BackendIdle]) — and `finally`, so a failed run still ends the use.
         // ⚠ Off Main: `begin` waits on a release that may be mid-stop (up to 5 s), and this
@@ -3196,6 +3200,7 @@ class HarnessOps(private val ctx: Context, private val sink: Sink) {
         /** ⚠ The caller's registry — the VM avoids building the plugin host for a plugin-free graph. */
         types: Map<String, NodeType> = nodeTypes(),
     ): Boolean {
+        PocketVideoPolicy.graphError(graph)?.let { say(it, bad = true); return false }
         // ⚠⚠ The prompt's describe models hold up to ~2 GB at their peak and their
         // idle window is a minute, and "describe, then Run" is the flow they exist
         // for — a checkpoint load must not meet them (`PictureModels`' lmkd note).

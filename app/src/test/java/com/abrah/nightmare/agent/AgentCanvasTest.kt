@@ -90,7 +90,7 @@ class AgentCanvasTest {
         assertNotNull(vm.canvas.workflow.graph.byId[id])
         val sampler = vm.canvas.workflow.graph.nodes.first { it.type in com.abrah.nightmare.IMAGE_SAMPLER_TYPES }.id
         assertTrue(call("connect", """{"from":"$id","to":"$sampler","port":"image"}""").ok)
-        assertEquals(id, vm.canvas.workflow.graph.byId[sampler]!!.inputs["image"].node)
+        assertEquals(id, vm.canvas.workflow.graph.byId[sampler]!!.inputs.getValue("image").node)
         assertFalse("a port the node has not got", call("connect", """{"from":"$id","to":"$sampler","port":"nope"}""").ok)
         assertTrue(call("remove_node", """{"id":"$id"}""").ok)
         assertNull(vm.canvas.workflow.graph.byId[id])

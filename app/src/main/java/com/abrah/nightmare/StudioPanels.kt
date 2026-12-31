@@ -90,6 +90,7 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                 }
                 Column(Modifier.weight(1f,false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     when(vm.panel){
+                        STREAM_PANEL -> StreamPanel(vm)
                         "Offline chat" -> ChatPanel(vm)
                         "Performance & recovery" -> PerformancePanel(vm)
                         "Appearance" -> {
@@ -140,7 +141,9 @@ internal val studioColors=intArrayOf(0xff9ac5ff.toInt(),0xff82e4c0.toInt(),0xffd
                             vm.change(vm.graph.copy(nodes=vm.graph.nodes.map{if(it.id in vm.selectedIds)it.copy(group=name.trim(),tint=tint) else it}))
                             vm.selectedIds=emptySet();close()
                         }){Text("Apply")}
-                    } else Button(onClick=close){Text("Done")}
+                    } else Button(onClick=close) {
+                        Text(if (vm.panel == STREAM_PANEL && vm.stream.active) "Hide" else "Done")
+                    }
                 }
         }
     }

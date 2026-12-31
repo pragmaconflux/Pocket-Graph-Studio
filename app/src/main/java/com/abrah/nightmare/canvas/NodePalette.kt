@@ -136,7 +136,7 @@ fun paletteTabs(
 ): List<Pair<String, List<List<NodeType>>>> {
     // ⭐ An adult model's node only with Show mature content on ([com.abrah.nightmare.ModelSpec.mature]).
     val shown = types.values.filterNot {
-        it.hidden || (!mature && com.abrah.nightmare.npu.WanVideoNode.specOf(com.abrah.nightmare.Node("_", it.name))?.mature == true)
+        it.hidden || !com.abrah.nightmare.PocketVideoPolicy.allowsNode(it.name) || (!mature && com.abrah.nightmare.npu.WanVideoNode.specOf(com.abrah.nightmare.Node("_", it.name))?.mature == true)
     }
     val byTab = shown.groupBy { tabFor(it.category) }
     return TAB_ORDER.filter { it in byTab }.map { tab ->

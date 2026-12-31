@@ -30,12 +30,13 @@ object H3Node : NodeType {
      * [ModelCatalog.MINIMAX_H3_REF]. ⚠ Not with `image`: sd.cpp refuses a first frame and references in one run.
      */
     const val REFERENCE = "reference"
+    const val WEIGHTS = "h3_weights"
 
     override val inputs = listOf(Port("prompt", "PROMPT"), Port("image", "IMAGE"), Port(REFERENCE, "IMAGE"))
 
     /** ⭐ The weights a node runs: the Ref2VA set with a reference wired, FastH3 otherwise. */
     fun specFor(node: Node): com.abrah.nightmare.ModelSpec =
-        if (node.inputs[REFERENCE] != null || probeRefWeights) ModelCatalog.MINIMAX_H3_REF else ModelCatalog.MINIMAX_H3
+        if (node.inputs[REFERENCE] != null || node.params[WEIGHTS] == ModelCatalog.MINIMAX_H3_REF.id || probeRefWeights) ModelCatalog.MINIMAX_H3_REF else ModelCatalog.MINIMAX_H3
 
     /** ⚠ Harness only (`h3_video_refw`, `h3_i2v_refw`): the Ref2VA weights with no reference, for the one-model A/B. */
     @Volatile internal var probeRefWeights = false
@@ -108,7 +109,7 @@ object H3Node : NodeType {
         runPorts(ctx, node, inputs).getValue("video")
 
     override suspend fun runPorts(ctx: NodeCtx, node: Node, inputs: Map<String, Value>): Map<String, Value> =
-        WanVideoNode.runClip(ctx, node, inputs, if (inputs[REFERENCE] != null || probeRefWeights) ModelCatalog.MINIMAX_H3_REF else ModelCatalog.MINIMAX_H3, null)
+        WanVideoNode.runClip(ctx, node, inputs, if (inputs[REFERENCE] != null) ModelCatalog.MINIMAX_H3_REF else specFor(node), null)
 
     /**
      * ⚠ Pure: H3's frames for [seconds] at 24 fps, on its 17k+5 grid (5 frames, then 17 a latent step), the nearest

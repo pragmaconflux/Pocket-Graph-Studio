@@ -608,25 +608,21 @@ val RECIPES: List<Recipe> = listOf(
     // 2026-10-15: "merge them, default to Wan 2.2 5B"), the model a choice on the video node.
     Recipe(
         T2V, "Text to video",
-        "A prompt into a clip. Wan 2.2 Turbo by default (minutes, much better); switch the video node to " +
-            "Neodragon for 2 s in about 30 s.",
-        { wanVideoWorkflow(i2v = false) },
+        "A prompt into a clip with synchronized audio using MiniMax H3.",
+        { h3VideoWorkflow(i2v = false) },
         usesCheckpoint = false,
-        minArch = com.abrah.nightmare.ModelCatalog.WAN22.builds.minOf { it.minArch },
+        minArch = com.abrah.nightmare.ModelCatalog.MINIMAX_H3.builds.minOf { it.minArch },
         section = VIDEO,
         labelRes = R.string.flow_t2v_name,
-        aboutRes = R.string.flow_t2v_about,
     ),
     Recipe(
         I2V, "Image to video",
-        "A picture as the first frame of a clip, moving the way the prompt says. Wan 2.2 Turbo by default; " +
-            "Neodragon on the video node for speed.",
-        { wanVideoWorkflow(i2v = true) },
+        "Animate the first frame you choose, with synchronized sound using MiniMax H3.",
+        { h3VideoWorkflow(i2v = true) },
         usesCheckpoint = false,
-        minArch = com.abrah.nightmare.ModelCatalog.WAN22.builds.minOf { it.minArch },
+        minArch = com.abrah.nightmare.ModelCatalog.MINIMAX_H3.builds.minOf { it.minArch },
         section = VIDEO,
         labelRes = R.string.flow_i2v_name,
-        aboutRes = R.string.flow_i2v_about,
     ),
     // ⭐⭐ Reference to video (GitHub #82): a picture's subject in a new scene, with sound, on MiniMax H3 Reference. Its
     // picture wires to the H3 node's `reference`, not `image` (that is the first frame). After the 5B's flows: the 8 Gen 3
@@ -680,7 +676,8 @@ val RECIPES: List<Recipe> = listOf(
         aboutRes = R.string.flow_music_about,
         offeredPerModel = false,
     ),
-).filter { it.id != SNAPREF || com.abrah.nightmare.SnapRef.inBuild }
+).filter { com.abrah.nightmare.PocketVideoPolicy.allowsRecipe(it.id) }
+    .filter { it.id != SNAPREF || com.abrah.nightmare.SnapRef.inBuild }
 
 /** ⭐ The video recipes' ids ([com.abrah.nightmare.HarnessViewModel.askUseWan]). ⚠ `t2v`/`i2v` are the
  *  ids the Neodragon flows had: saved references and the Flows icons keep working. */
@@ -1119,6 +1116,33 @@ fun wanVideoWorkflow(i2v: Boolean): Workflow = Workflow(
                 "video", com.abrah.nightmare.npu.WanVideoNode.name,
                 // ⚠ An 8 Gen 3 opens on the longest clip its NPU holds ([WanVideoNode.fitsNpuMap]).
                 params = mapOf("seed" to "0", "seconds" to com.abrah.nightmare.npu.WanVideoNode.openingSeconds().toString()),
+                inputs = if (i2v) sources("prompt" to "prompt", "image" to "image") else sources("prompt" to "prompt"),
+            ),
+            // ⚠ The PORT is named: the Wan node has two outputs (`last_frame`), and the executor
+            // refuses a bare wire from a node with more than one.
+            Node("output", "core.output", inputs = sources("media" to "video:video")),
+        )
+    ),
+    if (i2v) flowLayout("prompt", "image", "video", "output") else flowLayout("prompt", "video", "output"),
+)
+
+/** Pocket Graph's native audio/video recipes. */
+fun h3VideoWorkflow(i2v: Boolean): Workflow = Workflow(
+    Graph(
+        listOfNotNull(
+            Node(
+                "prompt", "core.prompt",
+                params = mapOf(
+                    // ⭐ Each video model's own opening prompt ([com.abrah.nightmare.npu.VideoPrompts]).
+                    "prompt" to com.abrah.nightmare.npu.VideoPrompts.forType(com.abrah.nightmare.npu.H3Node.name, i2v),
+                    "negative" to "",
+                ),
+            ),
+            if (i2v) Node("image", "core.image", params = mapOf("uri" to "")) else null,
+            Node(
+                "video", com.abrah.nightmare.npu.H3Node.name,
+                // H3's existing conservative defaults are used on both target phones.
+                params = mapOf("seed" to "0"),
                 inputs = if (i2v) sources("prompt" to "prompt", "image" to "image") else sources("prompt" to "prompt"),
             ),
             // ⚠ The PORT is named: the Wan node has two outputs (`last_frame`), and the executor

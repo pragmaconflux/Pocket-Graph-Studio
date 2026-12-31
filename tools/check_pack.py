@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 import zipfile
+from stream_package import check_engine, check_members, h3_sizes
 
 root = Path(__file__).resolve().parents[1]
 src = root / 'app/src/main'
@@ -31,6 +32,8 @@ manifest = json.loads(raw)
 require(len(manifest['files']) == 5, 'Unexpected pack')
 require(sum(item['bytes'] for item in manifest['files']) == manifest['total_bytes'], 'Bad manifest length')
 with zipfile.ZipFile(apk) as z:
+    catalog = (src / "java/com/abrah/nightmare/ModelCatalog.kt").read_text(encoding="utf8")
+    check_members(z.infolist(), h3_sizes(catalog) | {item["bytes"] for item in manifest["files"]})
     require(z.testzip() is None, 'APK CRC')
     require(z.read('assets/pocket-moss.json') == raw, 'APK and local model manifests differ')
     kt = src / 'java/com/abrah/nightmare'
@@ -49,6 +52,9 @@ with zipfile.ZipFile(apk) as z:
     with zipfile.ZipFile(io.BytesIO(z.read("assets/pocket-runtime/engine.zip"))) as engine_zip:
         require(engine_zip.namelist()==["libdit_engine.so"], "Invalid native archive")
         lib=engine_zip.read("libdit_engine.so")
+        check_engine(lib)
+        print("Verified StreamCore draft, replay and prefetch markers and external weight exclusions")
+        require(b"PG_H3_AUDIO_F32" in lib, "Missing H3 precision audio decoder")
         require(b"PG_MOSS_CONTEXT_8192" in lib,"Missing extended MOSS prompt support")
         require(b"PG_SUBTRACT_ACK" in lib and b"NM_TE_CACHE" in lib, "Experimental engine missing")
         speed = b"moss_sft_4step_rank_64_lora.safetensors"
@@ -77,6 +83,8 @@ with zipfile.ZipFile(apk) as z:
     require(speed in bridge, "Missing four-step shared path")
     require(all(b"PG_MOSS_FD_DIR" in payload for payload in (bridge,lib)) and b"funopen" in lib,
             "Shared model reader and engine must support descriptor handoff")
+    require(all(b"PG_H3_SHARED" in payload and b"audio_vae.safetensors" in payload
+                for payload in (bridge,lib)), "Missing FastH3 shared folder support")
     require(b"open model-directory tokenizer" in bridge and b"read model-directory tokenizer" in bridge,
             "Missing native host tokenizer check")
     print("Verified combined MOSS engine, tokenizer check, shared reader, detectors, chat and external model manifests")

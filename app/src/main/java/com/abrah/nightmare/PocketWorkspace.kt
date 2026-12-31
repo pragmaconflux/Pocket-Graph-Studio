@@ -70,6 +70,7 @@ internal class PocketSetup(app: Application) : AndroidViewModel(app) {
                         }
                         !privateOnly -> LabShared.reopen(ctx,null,null,report)
                     }
+                    if (tree == null && !privateOnly) SharedH3.reopen(ctx)
                     ready = PocketPack.ready(ctx)
                 }
                 status = if (ready && LabShared.active != null) "Shared MOSS-S24 · read only" else if (ready) "All five files installed" else "Choose the folder containing all five files."

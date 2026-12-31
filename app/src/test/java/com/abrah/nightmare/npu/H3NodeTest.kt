@@ -293,6 +293,59 @@ class H3NodeTest {
     }
 
     @Test
+    fun tenStereoPartsUseAbsoluteBoundariesAndRecoverFromRepeatedAppend() {
+        val dir = java.nio.file.Files.createTempDirectory("h3timeline").toFile()
+        try {
+            val raw = java.io.File(dir, "all.audio")
+            val fmt = java.io.File(dir, "all.fmt")
+            val input = java.io.File(dir, "part.pcm")
+            fun part(count: Int, rate: Int = 32000) {
+                val data = ByteBuffer.allocate(20 + count * 8).order(ByteOrder.LITTLE_ENDIAN)
+                data.put("NMA1".toByteArray()).putInt(rate).putInt(2).putLong(count.toLong())
+                repeat(count) { data.putFloat(.25f).putFloat(-.25f) }
+                input.writeBytes(data.array())
+            }
+            var start = 0
+            repeat(10) { index ->
+                val end = 22 + index * 21
+                part(if (index % 2 == 0) 30000 else 29000)
+                val drop = if (index == 0) 0 else 1
+                AudioMux.appendPart(input, raw, fmt, drop, 24, start, end)
+                if (index == 4) AudioMux.appendPart(input, raw, fmt, drop, 24, start, end)
+                assertEquals(((end * 32000L + 12) / 24) * 8, raw.length())
+                start = end
+            }
+            val saved = raw.length()
+            part(30000, 44100)
+            assertTrue(runCatching { AudioMux.appendPart(input, raw, fmt, 1, 24, start, start + 21) }.isFailure)
+            part(100)
+            assertTrue(runCatching { AudioMux.appendPart(input, raw, fmt, 1, 24, start, start + 21) }.isFailure)
+            assertEquals(saved, raw.length())
+            val out = AudioMux.finishParts(raw, fmt, java.io.File(dir, "joined.pcm"))!!
+            val pcm = AudioMux.readNma1(out.readBytes())!!
+            assertEquals(211.0 / 24, pcm.seconds, 1.0 / 32000)
+            assertTrue(pcm.samples[0] > 0 && pcm.samples[1] < 0)
+            assertEquals(0, pcm.samples.last().toInt())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun invalidSoundtrackCountsFailBeforeEncoding() {
+        fun file(frames: Long, channels: Int = 2, sample: Float = .25f) =
+            ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN)
+                .put("NMA1".toByteArray()).putInt(32000).putInt(channels).putLong(frames)
+                .putFloat(sample).putFloat(-.25f).array()
+        assertEquals(2, AudioMux.readNma1(file(2, 1))!!.samples.size)
+        assertEquals(2, AudioMux.readNma1(file(1))!!.samples.size)
+        for (count in listOf(-1L, 0L, 2L, Long.MAX_VALUE)) assertNull(AudioMux.readNma1(file(count)))
+        assertNull(AudioMux.readNma1(file(1, 3)))
+        assertNull(AudioMux.readNma1(file(1).copyOf(27)))
+        assertNull(AudioMux.readNma1(file(1).copyOf(29)))
+        assertNull(AudioMux.readNma1(file(1, sample = Float.NaN)))
+        assertNull(AudioMux.readNma1(file(1, sample = Float.POSITIVE_INFINITY)))
+    }
+
+    @Test
     fun theSoundtrackFileIsRead() {
         // ⭐ Backend 050's NMA1: "NMA1", int32 rate, int32 channels, int64 frames, f32 interleaved.
         val samples = floatArrayOf(0f, 0.5f, -0.5f, 1f, 2f, -3f)
