@@ -1,12 +1,26 @@
 # Testing and results
 
-How to measure Pocket Graph Studio on a phone, and where the measurements go. Needs 0.8.11 or newer.
+[Image queues](#image-queues) · [Image processor tests](#image-processors) · [Earlier size tests](#results) · [Experimental video](#experimental-video)
 
-See the [S26 Ultra video results](STREAMCORE.md#galaxy-s26-ultra-results) for H3 render timings, recovery tests and 10-second export checks in the 1.0.0-rc1 development cycle.
+## Image queues
+
+These Galaxy S26 Ultra measurements come from the 1.0.0-rc1 development cycle. Each test used the four-step MOSS model and produced three previews. Times are sums of per-image timings. Each comparison used the same settings and seeds for its two runs. All nine images in the three paired tests matched the corresponding control PNG files byte for byte.
+
+| Change across the queue | Control | Reuse | Reduction |
+| --- | ---: | ---: | ---: |
+| Guidance 1.25, 1.50 and 1.75 at 512 × 512 | 54.215 s | 46.842 s | 13.6% |
+| Brass, silver, then brass again at 512 × 512 | 52.467 s | 49.025 s | 6.6% |
+| 512 × 512, 1024 × 1024, then 512 × 512 | 73.293 s | 68.011 s | 7.2% |
+
+In the first comparison, time spent reading the prompt fell from 10.66 to 3.46 seconds. In the mixed-size comparison it fell from 10.37 to 5.83 seconds. Other stages also varied. These are individual pairs, not guarantees.
+
+A separate three-image **1024 × 1024** series took 36.362, 32.722 and 35.795 seconds. The second image used a new seed with the same prompt. The third changed the prompt. This series provides a timing reference only.
+
+[See the lanterns](../README.md#sample-pictures) · [Download all 21 image timings](samples/moss-s26.csv) · [Reproduce the guidance comparison](STREAMCORE.md#comparing-moss-guidance-settings)
 
 ## What the app records
 
-Every run adds one row to a results table, including runs that fail or are stopped. The newest 300 are kept.
+Each image run adds one row to a results table, including runs that fail or are stopped. The newest 300 are kept.
 
 | Recorded | Not recorded |
 | --- | --- |
@@ -24,7 +38,7 @@ Every run adds one row to a results table, including runs that fail or are stopp
 - **Export logs…** in the menu saves the table and the event log in one text file. Best for finding a problem.
 - **Test grid & benchmarks → Export results table** saves the table alone, ready to paste into a GitHub page.
 
-## Image processors in 0.9.8
+## Image processors
 
 1. Open **Menu → Performance & recovery → Image processing** on a cool phone with at least 1600 MiB of available RAM. Choose **Benchmark image processors**. The test unloads MOSS and uses local synthetic inputs for four upscalers, two detectors, MoveNet and U²-Net.
 2. Each route runs once from startup and three more times with the same session. Auto estimates job time by adding startup and first inference to the median warm time for each remaining call. It includes the CPU first-tile check for accelerated upscaling. The table estimates cost per tile for 16 tiles or the total for one detection, pose or mask. Real jobs use the actual tile count.
@@ -35,7 +49,7 @@ Accelerated sessions require full provider support for the graph. The comparison
 
 The host check `CheckHardware` runs the model shape rewrite against the packaged models, compares CPU outputs, checks native library packaging and exercises simulated errors and cancellation. Actual NPU and GPU eligibility and speed require a compatible phone.
 
-## Engine comparison in 0.9.7
+## Image engine comparison
 
 Open **Menu → Performance & recovery**. The 512 px probe runs two different seeds with a shared prompt. **Benchmark MOSS · 1024 px** first restarts the local backend and clears the graph cache. It runs three four-step previews without saving to the gallery or replacing your canvas.
 
@@ -73,6 +87,8 @@ If a run only returns the earlier picture, the table says `base image reused`. C
 Start from 1024 × 1024 and turn on one node at a time: Refine only, Upscale only, then both.
 
 ## Results
+
+**Historical image size comparison.** These runs used 0.8.9. For current queue timings see [Image queues](#image-queues).
 
 ### Size test, 25 December 2026
 
@@ -133,3 +149,27 @@ person, human, human face, human hands, clothes, collar, leash, kitten, second c
 ### Refine and Upscale limit
 
 A 1152 × 1152 start with Refine 1.5× and Upscale 2× stopped at Upscale, after 272 s in Refine. The result would have been 3456 × 3456, which is over the app's 9.4 megapixel limit.
+
+## Experimental video
+
+The [MiniMax H3 measurements](STREAMCORE.md#s26-ultra-measurements) cover a ten-second walking and talking scene with seed 42 on a Galaxy S26 Ultra. Each full export has 240 frames at 24 fps and 10 seconds of stereo sound. The [14-run table](samples/streamcore-fast.csv) includes setup, generation, pauses and export to preview. Saving to Movies is separate.
+
+For a repeatable comparison use the same prompt, seed, source size and processing settings. Record starting temperature and any pauses. Use **Show details → Save measurements** in the video panel. Compare total render time across attempts. An interrupted job may only have a lower bound.
+
+### Fast resizing
+
+[Watch the original](samples/resize-original.mp4) · [Watch the faster resize](samples/resize-fast.mp4) · [Download the three test records](samples/resize-s26.csv)
+
+FastH3 generated the same raw picture and stereo sound at 352 × 416 in each test. The first output was 928 × 1088. The edit changed the output to 544 × 640. Studio offered 48 compatible sizes. Only one destination was timed.
+
+| Run | Full render | Paused during render | Test cooldown before resize | Resize only |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier build, rebuild picture and sound | 11 min 31.9 sec | None | Unmeasured | 144.953 s |
+| StreamCore Fast, first attempt | 14 min 37.1 sec | None | 10 min limit reached | Did not start |
+| StreamCore Fast, repeat | 27 min 5.6 sec | 13 min 20.2 sec | 9 min 8.7 sec | 3.468 s |
+
+**What the result means.** The successful edit used saved picture and sound, skipped all generation and decoding, and took 141.485 seconds less than the earlier edit. The earlier build also used an older encoder path. The 41.8× difference covers the whole edit and cannot be attributed to frame reuse alone. The repeat included a longer wait allowance in the test runner. The app and temperature threshold stayed the same.
+
+**Quality.** Both sizes kept 240 distinct frames, regular timestamps, zero initial audio offset and identical AAC audio. The newer 544 × 640 video averaged 1.40 Mb/s compared with 3.66 Mb/s on the earlier build. It looked slightly softer. Raw inputs matched, but the encoded pictures differed. Speech still sounded somewhat hollow and some gestures blurred.
+
+**Storage.** Studio cleared the temporary scene after the test. The two released MP4s contain only the finished picture and sound. See [Quick resize instructions](GUIDE.md#resize-an-existing-scene) and the [device test procedure](STREAMCORE.md#resize-or-change-the-sound-of-a-finished-scene).

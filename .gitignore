@@ -85,38 +85,25 @@ app/src/main/assets/npu/
 # ones already in history are left alone; nothing NEW is added.
 docs/DEVICES.md
 
-# ⚠⚠ DOCS AND NOTES ARE LOCAL ONLY (the user's call, 2026-09-10).
-#
-# Everything in docs/ and notes/, CLAUDE.md, and backend-patches/README.md are
-# working material: measurements, wrong turns, device serials in prose, and the
-# reasoning behind decisions that have since changed. They are what makes the
-# next session cheap and they are not what a reader of a public repo wants.
-#
-# ⚠ The root README.md is the ONE exception and is negated below. It is the
-# canonical description of the project; if something matters to an outsider it
-# belongs there, not in a doc that is no longer published.
-#
-# ⚠⚠ These files still exist on disk and are still the source of truth for
-# working on this. "Not in the repo" is not "deleted".
+# Publish the Studio manuals and the historical upstream reference only.
+# Work logs, private measurements and other Markdown stay local.
 *.md
-# The ROOT readme only. A bare `!README.md` would also un-ignore
-# backend-patches/README.md, which is working material like the rest.
 !/README.md
-# ⭐ The user guide IS public: it is the GitHub Pages site (guide/, built by
-# .github/workflows/guide.yml). Its pages are Markdown, so they are negated here.
-# ⚠ guide/ only — docs/ and notes/ stay private.
-!/guide/**/*.md
-# ⚠ `models/` (line ~23, for model binaries) also matches the guide's models/ PAGES,
-# and git cannot re-include a file whose parent directory is excluded.
-!/guide/pages/models/
-# ⭐ The build guide is public too: how to get a working APK from a clean clone.
 !/docs/BUILDING.md
-# Pocket Graph Studio: its user guide and model list.
 !/docs/GUIDE.md
+!/docs/index.md
+!/docs/HISTORY.md
 !/docs/MODELS.md
+!/docs/STREAMCORE.md
+!/docs/TESTING.md
+!/docs/WORKFLOWS.md
+!/guide/README.md
+!/guide/upstream/models/
+!/guide/upstream/**/*.md
+!/tools/subtraction/README.md
 # Small old workflows that tools/check_all.py reads.
 !/tools/fixtures/legacy-inputs.zip
-# MkDocs build output, from `mkdocs build -f guide/mkdocs.yml` (site_dir: ../site).
+# Older MkDocs output. Current guide builds into build/.
 /site/
 
 # ⚠ The icon SOURCE artwork. `tools/build_icon.py` generates every asset under

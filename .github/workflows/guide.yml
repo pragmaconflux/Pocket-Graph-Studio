@@ -1,45 +1,55 @@
-# Builds the user guide (guide/, MkDocs Material) and publishes it on GitHub Pages:
-# https://abrahampaulj.github.io/nightmare-mobile/
-#
-# Runs on every push to main that touches the guide, and by hand. Pages must be
-# set to "GitHub Actions" as its source (Settings → Pages), once.
-name: guide
-
+name: Studio guide
 on:
-  # Manual only in Pocket Graph Studio: this is the upstream app's guide.
+  push:
+    branches: [streamcore/moss-h3, main]
+    paths:
+      - 'README.md'
+      - 'docs/**'
+      - 'guide/**'
+      - 'workflows/*.json'
+      - '.github/workflows/guide.yml'
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish the current Studio guide to a configured GitHub Pages site
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
-      # ⚠ mkdocs<2: MkDocs 2.0 drops the plugin and theme systems Material depends on.
-      - run: pip install "mkdocs<2" "mkdocs-material==9.*"
-      # --strict: a broken link or a missing image fails the build instead of shipping.
-      - run: mkdocs build --strict -f guide/mkdocs.yml
-      - uses: actions/upload-pages-artifact@v3
+      - run: python -m pip install "mkdocs>=1.6,<2" "mkdocs-material>=9.5,<10"
+      - run: python -m mkdocs build --strict -f guide/mkdocs.yml
+      - run: python guide/check.py
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
         with:
-          path: site
+          path: build/studio-guide
 
   deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
     needs: build
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     runs-on: ubuntu-latest
+    concurrency: pages
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

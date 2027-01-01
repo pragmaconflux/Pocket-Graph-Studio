@@ -215,7 +215,7 @@ internal fun routeOf(
     /** ⭐ The Run on pick to judge by ([com.abrah.nightmare.DitRoute]); the stored one unless asked what Auto would do. */
     pick: com.abrah.nightmare.RunOn = com.abrah.nightmare.DitRoute.choice(spec.id),
 ): String = when {
-    // ⭐ An imported SDXL MNN renders on the GPU where there is OpenCL (`guide/pages/features.md`), else the CPU.
+    // ⭐ An imported SDXL MNN renders on the GPU where there is OpenCL (`guide/upstream/features.md`), else the CPU.
     spec.backendType == com.abrah.nightmare.ModelCatalog.SDXL_MNN -> if (com.abrah.nightmare.DitGpu.hasOpenCl) "GPU" else "CPU"
     spec.runtime == com.abrah.nightmare.Runtime.CPU -> "CPU"
     !spec.isDit -> if (caps.qualcomm) "NPU" else "CPU"

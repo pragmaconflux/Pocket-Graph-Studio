@@ -1,5 +1,7 @@
 # Studio 0.3.9 offline build
 
+> **Historical reference.** These tools use the old 0.3.9 package. Follow the [current build instructions](../../docs/BUILDING.md) for StreamCore Fast.
+
 The Studio application ID stays app.pocketgraph.studio. Install this update over Studio 0.3.4 through 0.3.8, separately from the Lab app. No phone or ADB connection is needed to build.
 
 From the Studio checkout, using a trusted signed copy of the 0.3.9 APK, run these commands in PowerShell if the ignored binaries need restoring.

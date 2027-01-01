@@ -15,7 +15,7 @@
 # a working one.
 #
 # A release ships the CI build, so the SHA-256 in the backend.yml run's summary is the one in the APK and
-# anyone can check it (docs/BUILDING.md, "Which build is in the APK"). -FromCI picks the newest green
+# anyone can check it (guide/upstream/BUILDING.md, "Which build is in the APK"). -FromCI picks the newest green
 # run whose commit has the SAME backend/ tree as HEAD and refuses if there is none (push first).
 param(
     [switch]$FromCI,

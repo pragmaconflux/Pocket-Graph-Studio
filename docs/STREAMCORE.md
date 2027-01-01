@@ -1,4 +1,8 @@
-# StreamCore on Android
+# Experimental video with MiniMax H3
+
+[Studio home](../README.md) · [Getting started](GUIDE.md#make-a-video) · [Model files](#local-packs) · [S26 Ultra measurements](#s26-ultra-measurements) · [Resize results](TESTING.md#fast-resizing)
+
+**1.0.0-rc1 · StreamCore Fast** runs H3 on a supported phone. The latest two ten-second generations at 928 × 1088 took **14 min 37 sec** and **27 min 6 sec**. The second included **13 min 20 sec** of heat pauses. A separate edit took **3.468 seconds** using cached frames. Large outputs use upscaling in Fast mode. Expect some softness in speech, distortion around moving hands and occasional changes of voice across parts.
 
 StreamCore 1.0.0-rc1 is an experimental ARM64 build for Hexagon v75 and v81. Device validation is in progress. Model weights are separate and the Android manifest still removes network permissions. The [MiniMax H3 community license](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE) excludes the United States, EU, UK and Republic of Korea. In excluded regions obtain separate authorization before using the weights, including for private offline use. The in-app confirmation records no identity and does not grant a license.
 
@@ -38,7 +42,9 @@ The 15-minute target includes setup, inference, cooling and export to the previe
 
 ### S26 Ultra measurements
 
-[Watch the portrait sample](samples/streamcore-fast-720p.mp4) or [download all 12 full render measurements](samples/streamcore-fast.csv). The sample is the row named `precise-720-16`. Times in `wall_ms` include setup, waiting and preview export. The first reported peak is the highest battery reading up to the first progress report. The CSV distinguishes ordinary runs, runs with profiling enabled and an experimental run. Replays and synthetic encoder checks are excluded. The measurements span development builds.
+[Watch the portrait sample](samples/streamcore-fast-720p.mp4) or [download all 14 full render measurements](samples/streamcore-fast.csv). The sample is the row named `precise-720-16`. Times in `wall_ms` include setup, waiting and preview export. The first reported peak is the highest battery reading up to the first progress report. The CSV distinguishes ordinary runs, runs with profiling enabled and an experimental run. Replays and synthetic encoder checks are excluded. The first 12 records span development builds. The final two rows use the published StreamCore Fast APK. Both completed generation. Only the second completed the subsequent resize. The [separate edit table](samples/resize-s26.csv) includes the first test’s cooling timeout.
+
+Eleven of the 14 measured generations finished within 15 minutes across seven output sizes. This set includes profiling, an experimental setting and repeat runs of the same scene. It is not a probability estimate. The [short encoder sweep](#check-advertised-h264-formats) checked 754 output sizes with synthetic frames. Generation time is unknown for the other 747 sizes.
 
 The same woman walks and then jogs toward the camera in a red jacket while speaking. The runs used the FastH3 pack, seed 42, four sampling steps per pass and no voice cleanup. The first four used standard audio decoding. Faster video and audio uses the high precision sound decoder. Each produced 240 frames and 10.000 seconds of stereo audio. Times include waits and export to the preview.
 
@@ -52,6 +58,12 @@ The same woman walks and then jogs toward the camera in a red jacket while speak
 | 288 × 512 More detail with Faster video and audio | 768 × 1344 | 1 | 11 min 38.6 sec | 0 sec | 32.1 °C |
 | 384 × 384 More detail with Faster video and audio | 384 × 384 | 1 | 11 min 31.0 sec | 0 sec | 32.8 °C |
 | 512 × 288 More detail with Faster video and audio, profiling on | 1280 × 720 | 1 | 11 min 38.8 sec | 0 sec | 32.1 °C |
+| 256 × 576 More detail with High precision audio | 608 × 1344 | 1 | 11 min 40.1 sec | 0 sec | 32.6 °C |
+| 352 × 416 More detail with Faster video and audio, earlier build | 928 × 1088 | 1 | 11 min 31.9 sec | 0 sec | 32.6 °C |
+| 352 × 416 More detail with Faster video and audio, published APK | 928 × 1088 | 1 | 14 min 37.1 sec | 0 sec | 44.5 °C |
+| 352 × 416 More detail with Faster video and audio, published APK repeat | 928 × 1088 | 1 | 27 min 5.6 sec | 13 min 20.2 sec | 45.5 °C |
+
+The table highlights 12 runs. The CSV also includes a 720p experiment and a profiled 544 × 960 capture. The first reported battery readings for the three 928 × 1088 runs were 16.4, 31.0 and 35.7 °C. The generated picture and sound matched before compression despite the timing differences. The temperature column uses Studio’s sampled peak, which can differ from separate device polling.
 
 The largest portrait export and the 720p portrait with the same settings matched exactly before resizing and compression. After export, the decoded stereo samples still matched. The 768 × 1344 crop removed four source pixels at the top and bottom. On the shared 288 × 504 region the two exports had mean brightness SSIM of 0.9916 over 240 frames. Both retain the same underlying detail. The square example used its native size. Its face stayed consistent, although one word sounded unclear and the hands showed trails.
 
@@ -67,7 +79,7 @@ The phone completed the 720p run in 13 minutes 14.5 seconds with three spatial t
 
 Replaying the **same sampled scene** at 720 × 1280 with the original six tiles took 240.46 seconds to decode the frames. The three-tile version saved 116.44 seconds in that stage (48.4%). Both kept identical raw audio and all 320,000 decoded stereo sample pairs matched. The pictures differed by an average of 3.43 brightness levels on a 0–255 scale across 240 frames. Neither contact sheet showed a horizontal seam. Both showed distorted fingers. Phone temperatures and preceding workloads differed. This comparison measures one scene and cannot establish equal quality on every scene. The replay skipped sampling, so its 322.79 seconds do not count as a generation time.
 
-The four sampling steps took 411.47 seconds on Balanced. Sound creation took another 99.91 seconds and frame decoding took 85.85 seconds. The local progress display now names these two stages and hides the step counter while they run.
+The four sampling steps took 411.47 seconds on Balanced. Sound creation took another 99.91 seconds and frame decoding took 85.85 seconds. The progress display now names these two stages and hides the step counter while they run.
 
 ### Native 544 × 960 comparison
 
@@ -88,7 +100,11 @@ Compare the raw track hashes reported by the runner. Omit `-e firstOnly true` fo
 
 ### Earlier H3 renders
 
-The [paper boat samples](../README.md#streamcore-video-samples) use the same prompt, seed and 384 × 384 settings. The table gives elapsed time on the phone. The [full CSV](samples/stream-timings.csv) includes all eight runs in recorded order. Blank cells mean a measurement was unavailable.
+[Earlier 720p sample with sound](samples/walk-720p.mp4) · [Contact sheet](samples/walk-720p.png) · [Timing and temperature](samples/walk-720p.csv)
+
+[Single-part boat frames](samples/boat-serial.png) · [Resumed boat frames](samples/boat-parts.png)
+
+The paper boat samples below use seed 42 and 384 × 384 frames. The prompt asks for a red paper boat drifting across a shallow pool with a still camera, gentle splashes and soft wind. The table gives elapsed time on the phone. The [full CSV](samples/stream-timings.csv) includes all eight runs in recorded order. Blank cells mean a measurement was unavailable.
 
 | Run | Output frames | Elapsed | Peak battery temperature | Lowest available memory |
 | --- | ---: | ---: | ---: | ---: |
@@ -121,7 +137,7 @@ For the debug test runner, use mode `portrait` for a 640 × 1152, 39-frame run, 
 
 ### 720p portrait
 
-Under **MiniMax H3 video**, select **Text**, **FastH3** and **Resolution → 720p portrait · 10 seconds**. The option appears on devices that support the full source length. Select another resolution to edit size and duration again.
+Under **MiniMax H3 video**, select **Text**, **FastH3** and **Resolution → 720p portrait · 10 seconds**. The option appears on devices that support the full source length. Use **Edit native size and length** to return to manual duration settings.
 
 The phone generates 243 frames at 288 × 512 in one pass, scales each frame to 720 × 1280 during encoding with **Sharper picture** enabled by default, and keeps 240 frames at 24 fps with audio. It skips the joins between sections. Upscaling preserves the portrait framing but cannot recover native 720p detail. The debug runner uses mode `portrait720` for the walking and talking test with seed 42.
 
@@ -141,7 +157,7 @@ A third replay with the high precision filters run separately took 12.38 seconds
 
 The host check compares full buffers with tiled output byte for byte, including short signals and worker boundaries. With synthetic parameters and signals on the Windows development PC, the median for the combined filters and activation fell from 9.23 to 7.80 ms (3,000 × 256), 19.57 to 16.35 ms (12,000 × 128) and 31.59 to 26.94 ms (320,000 × 8). This measures one operation on one CPU thread. It does not establish voice quality or Android speed.
 
-Compile `tools/h3_audio_bench.cpp` with C++17 and optimization enabled for a single-thread filter benchmark. On the Windows development PC the original and paired filters produced identical samples. Median times over seven measured pairs of passes fell from 21.19 to 5.33 ms (3,000 × 256), 43.36 to 11.14 ms (12,000 × 128) and 18.22 to 4.55 ms (76,800 × 8). These measurements cover only the resampling filters in the optional precision path. See the complete S26 portrait test above for the combined video and sound settings.
+Compile `tools/h3_audio_bench.cpp` with C++17 and optimization enabled for a single-thread filter benchmark. For the exact sample comparison on GCC or Clang, use `-ffp-contract=off` so both implementations round products and sums the same way. On the Windows development PC the original and paired filters produced identical samples. Median times over seven measured pairs of passes fell from 21.19 to 5.33 ms (3,000 × 256), 43.36 to 11.14 ms (12,000 × 128) and 18.22 to 4.55 ms (76,800 × 8). These measurements cover only the resampling filters in the optional precision path. See the complete S26 portrait test above for the combined video and sound settings.
 
 For a phone comparison, run `portrait720` with `-e speechTest original` both times. Set `-e preciseAudio false` for the baseline and `-e preciseAudio true` for the experiment. Save each result separately. Keep seed 42, scene and speech unchanged. Check the exported audio tracks for a sample difference, then compare voice texture, timing, decode time and peak memory. If hashes match, investigate fallback before interpreting the listening test.
 
@@ -260,7 +276,7 @@ The v75 policy requires thermal status NONE and at least 2,560 MiB beyond the ma
 
 ## Native build
 
-On this Windows workstation run **python tools/build_streamcore.py --install** with the original PocketGraph build cache and NDK r29. The script checks the baseline Studio guidance archive and static library, compiles the modified engine sources in build/stream-native, relinks a private copy, compares ARM64 exports and verifies feature markers. Installation backs up the previous engine, stages the new archive and updates the Kotlin size and hash pins. No model is included. The ignored native inputs are required to reproduce this build on another computer.
+For a native rebuild on Windows, run **python tools/build_streamcore.py --install** with the original PocketGraph build cache and NDK r29. The script checks the baseline Studio guidance archive and static library, compiles the modified engine sources in build/stream-native, relinks a private copy, compares ARM64 exports and verifies feature markers. Installation backs up the previous engine, stages the new archive and updates the Kotlin size and hash pins. No model is included. The ignored native inputs are required to reproduce this build on another computer. For an Android build with the packaged engine, follow [Building Studio](BUILDING.md).
 
 For the standalone C++ checks, compile tools/streamcore_check.cpp as C++17 with threading and pass a nonexistent temporary file path to the program. It tests thread reuse, projected colours and timing, malformed caches and tensor round trips. For comparable timings use an optimized build with assertions enabled. The check compares 31 alternating samples of the reference and fused RGB projection for three grids and verifies identical output. Host timings do not measure Hexagon or full video generation.
 

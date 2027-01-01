@@ -1,12 +1,12 @@
-# Model files
+# Studio model files
 
-These are the files Pocket Graph Studio is used with. The [1.0.0-rc1 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v1.0.0-rc1) includes the app. See [StreamCore](STREAMCORE.md) for MiniMax H3 video files and permissions. Obtain model weights separately. Some files may be renamed or split.
+[Install Studio](../README.md#install) · [MOSS sources and checksums](#sources-and-credits) · [Optional encoder](#optional-encoder) · [Experimental video](#experimental-video)
 
-GitHub accepts files up to 2 GiB, so `dit.gguf`, `llm.gguf` and the Huihui encoder are in parts.
+The [1.0.0-rc1 prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v1.0.0-rc1) contains the application. Download model files separately from the listed sources. The [optional Portrait Continuity pack](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/experimental-moss-portrait-v1) is an editing adapter and test workflow. It still needs the base MOSS files.
 
 ## Required pack
 
-Put these five in one folder named `MOSS-S24`, with these exact names. The app checks each one.
+The five files total **9,460,920,713 bytes**. Use the [source table](#sources-and-credits) below to find each original and rename it as shown. Place them together in **Download/MOSS-S24**. In Studio, choose **Use MOSS-S24 in place** to avoid a second model copy. Studio checks the files. Keep the folder in place after setup.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -28,7 +28,13 @@ Put these five in one folder named `MOSS-S24`, with these exact names. The app c
 - **Snapshot Photo** gives a phone-photo look. Put `photo` in the prompt and start at strength 0.5. It was trained for MOSS Base, so results with this SFT model are experimental.
 - **NSFW Uncensored** is for **explicit adult content, 18+ only**. It is not hosted here. Get it from its [Hugging Face page](https://huggingface.co/axiomofmind/Moss-image-nsfw-uncensored-lora). Trigger `moss_xvstyle`, strength 0.7 to 0.9. Use it only for adults, only with consent, and only where it is lawful.
 
+## Optional encoder
+
+Huihui is one alternative text encoder. If supplied as five parts, all five together make a single 5.33 GB file. In **Load Text Encoder → Import 5 parts**, select all five parts together, then choose Huihui and tap **Apply**. Allow about 11 GB while keeping the parts and the joined file. Choose the standard encoder in the same node to switch back.
+
 ## Joining the parts
+
+Skip this section if you have the complete files. For a compatible split pack, keep each set in order and verify the result against the sizes and hashes above. The [Windows join script](../tools/join-models.ps1) checks each file.
 
 **Windows.** Run `join-models.ps1` in the download folder. Add `-Huihui` to also build the single Huihui file.
 
@@ -57,7 +63,7 @@ Compare the output with the tables above.
 
 ## Sources and credits
 
-Each author publishes the file under Apache-2.0. The licence text and the four-step LoRA's notice are in `MODEL-LICENSES.txt` in the model distribution.
+See each source for its licence and attribution requirements. Retain the supplied licences and notices with the files.
 
 | File | Author's page and file |
 | --- | --- |
@@ -69,3 +75,7 @@ Each author publishes the file under Apache-2.0. The licence text and the four-s
 | Huihui encoder | [mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF](https://huggingface.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-i1-GGUF/tree/4cc15cd6f643e668e18902550f80e2274a212473). Made from [huihui-ai's model](https://huggingface.co/huihui-ai/Huihui-Qwen3.5-9B-abliterated) |
 | Snapshot Photo LoRA | [ai-characters/Smartphone-Snapshot-Photo-Reality_for_MOSS-Image-Base](https://huggingface.co/ai-characters/Smartphone-Snapshot-Photo-Reality_for_MOSS-Image-Base/tree/8267be9245f72f509efb24751337fe4c7104ebe8), version 15, renamed |
 | NSFW LoRA | [axiomofmind/Moss-image-nsfw-uncensored-lora](https://huggingface.co/axiomofmind/Moss-image-nsfw-uncensored-lora/tree/5f24e258ebb2a7d8aa77ee4940504dd57b54d5b9) (adult content) |
+
+## Experimental video
+
+MiniMax H3 uses **different model files**. Keep them in a separate folder because some short filenames overlap with MOSS. For FastH3, put the five authorized files in **Internal storage/PSG/H3** and choose **Use folder in place**. The total is 17,527,788,344 bytes. [Check model permissions and filenames](STREAMCORE.md#local-packs) before setup. The optional reference model has additional requirements.

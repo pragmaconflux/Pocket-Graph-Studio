@@ -1,20 +1,8 @@
-# User guide
+# Pocket Graph Studio user guide
 
-For Pocket Graph Studio 1.0.0-rc1. See the [installation instructions](../README.md#install).
+[Install Studio](../README.md#install) · [First picture](#making-a-picture) · [Workflows](WORKFLOWS.md) · [Experimental video](#experimental-video) · [Troubleshooting](#if-something-goes-wrong)
 
-## Make a video
-
-Open **Menu → MiniMax H3 video** and follow the [model setup guide](STREAMCORE.md). Choose a resolution or type a width and height. Enter the total length in seconds. Try **960 × 544** and **10**. Studio joins the parts automatically. More parts extend the video and can introduce visible changes between sections.
-
-For one continuous ten-second shot, choose **Text** and **FastH3** on a supported phone. Pick **720p portrait** or **720p landscape**. For a custom output size, enter the dimensions and tap **Fast 10-second video**. The size fields show the final video. **Edit native size and length** takes you back to regular generation.
-
-To match the [walking sample](../README.md#walking-and-talking-for-10-seconds), choose **720p portrait**, **More detail** and **Faster video and audio**. Studio generates one shot at 288 × 512 and enlarges it to 720 × 1280. **Balanced** uses a smaller picture for faster rendering. **Sharper picture** is on by default.
-
-For longer scenes, type your line once and leave **Next actions** empty. **Split speech automatically** previews the words for each part. The voice can still change between parts.
-
-To compare the [audio decoder](STREAMCORE.md#high-precision-audio-experimental), keep the same prompt and seed, switch off **Studio mic** and **Clearer speech**, and compare **Standard** with **High precision audio** at the same volume. Try **Studio mic** separately to ask for less echo during generation, or **Clearer speech** to reduce noise in the finished sound.
-
-Use **Hide** to return to the canvas while Studio works. Open the panel again to review the result. **Save to Movies** writes the clip to **Movies/PocketGraphStudio**. Save it before restarting Studio.
+Studio 1.0.0-rc1 opens with an image workflow. Tap **Use MOSS-S24 in place** to select the [five-file model folder](MODELS.md#required-pack). For a quick start, tap **Advanced Prompt**, describe your subject and tap **Generate**. Images save to **Pictures/PocketGraphStudio**.
 
 ## Moving around
 
@@ -28,7 +16,7 @@ Use **Hide** to return to the canvas while Studio works. Open the panel again to
 
 ## Making a picture
 
-1. Tap **Advanced Prompt** and describe the subjects and the scene. Blank fields are skipped. For animals, creatures and humanoids, see the [field examples](../README.md#animals-creatures-and-humanoids).
+1. Tap **Advanced Prompt** and describe the subjects and the scene. Blank fields are skipped. For animals, creatures and humanoids, see the [field examples](WORKFLOWS.md#animals-creatures-and-humanoids).
 2. Put things you do not want in the negative prompt. It only works when CFG is above 1.
 3. Tap **Generate**. While a render runs, use **Add to queue** to schedule another one. To name your picture, tap the workflow name and choose **Image title**.
 4. Pinch the result to zoom. Pictures are saved in **Pictures/PocketGraphStudio**.
@@ -61,7 +49,7 @@ If a LoRA needs a trigger word, turn on **Requires a trigger word**. When the fi
 
 ## Text encoders
 
-The default is Qwen3.5 9B (`llm.gguf`). To try Huihui, open **Load Text Encoder**, import it, select it and tap **Apply**. You can choose the single GGUF, or tap **Import 5 parts** and select all five `Huihui-0x.part` files together, without joining them first. [Why five parts?](../README.md#why-is-huihui-in-five-parts) Allow about 11 GB of free space. Switch back in the same node at any time.
+The default is Qwen3.5 9B (`llm.gguf`). To try Huihui, open **Load Text Encoder**, import it, select it and tap **Apply**. You can choose the single GGUF, or tap **Import 5 parts** and select all five `Huihui-0x.part` files together, without joining them first. [Why five parts?](MODELS.md#optional-encoder) Allow about 11 GB of free space. Switch back in the same node at any time.
 
 ## Image References
 
@@ -71,7 +59,7 @@ The first MOSS text-to-image sampler feeding the output takes up to three guides
 
 Saved reference links, masks, crops and subject associations still work. An older unconnected reference stays inactive until you choose a photo again. Remove a legacy link in its destination's Connections section, or in Preview for Advanced Prompt. Workflow JSON stores a photo identifier. When moving to a different device, select the local photo again.
 
-## Create & manage
+## Create and manage
 
 Open **Menu → Create & manage** or press **Ctrl+Shift+N** on DeX.
 
@@ -165,3 +153,28 @@ Faces and hands are found by detectors inside the app. Feet are estimated from t
 - **An alternate model will not start:** choose the stock model again in the loader.
 - **Reporting a problem:** use **Menu → Studio settings → Export logs**. Read the file before sharing it.
 - **Before sharing a PNG:** check **Menu → Studio settings → PNG workflow metadata**. A saved picture can contain its workflow, including the prompt.
+
+## Experimental video
+
+### Make a video
+
+Open **Menu → MiniMax H3 video** and follow the [model setup guide](STREAMCORE.md). This feature needs a separate H3 pack and permission to use it. Choose a resolution or type the dimensions, then enter the **total** seconds you want. Studio handles parts and joins automatically. More parts let you make a longer scene and can introduce changes in voice or appearance.
+
+For one continuous ten-second shot, choose **Text** and **FastH3** on a supported phone. Pick **720p portrait** or **720p landscape**. For a custom output size, enter the dimensions and tap **Fast 10-second video**. The size fields show the final video. **Edit native size and length** takes you back to regular generation.
+
+To match the [walking sample](../README.md#walking-and-talking-for-10-seconds), choose **720p portrait**, **More detail** and **Faster video and audio**. Studio generates one shot at 288 × 512 and enlarges it to 720 × 1280. **Balanced** uses a smaller picture for faster rendering. **Sharper picture** is on by default.
+
+For longer scenes, type your line once and leave **Next actions** empty. **Split speech automatically** previews the words for each part. The voice can still change between parts.
+
+To compare the [audio decoder](STREAMCORE.md#high-precision-audio-experimental), keep the same prompt and seed, switch off **Studio mic** and **Clearer speech**, and compare **Standard** with **High precision audio** at the same volume. Try **Studio mic** separately to ask for less echo during generation, or **Clearer speech** to reduce noise in the finished sound.
+
+Use **Hide** to return to the canvas while Studio works. Open the panel again to review the result. **Save to Movies** writes the clip to **Movies/PocketGraphStudio**. Save it before restarting Studio.
+
+### Resize an existing scene
+
+1. In a Fast 10-second text video, enable **Keep scene for quick edits**, then **Keep frames for faster resizing** before you generate. This extra option starts off.
+2. Save the first preview to Movies if you want to keep both sizes. Stay in the same session.
+3. Choose **Quick resize** and a compatible size. Keep the prompt, seed, rendering speed and picture and sound processing unchanged. Tap **Apply changes to saved scene**. **Generate clip** starts a new render.
+4. Tap **Clear quick edits** when finished. This releases temporary storage, up to 106 MiB for retained tracks at More detail, and leaves your saved movies in place.
+
+In an [S26 Ultra comparison](TESTING.md#fast-resizing), the edit took 3.468 seconds after generation and a cooling wait. Changing the source size requires another generation. Changing decoder settings or losing cached frames can require Studio to rebuild the picture and sound.

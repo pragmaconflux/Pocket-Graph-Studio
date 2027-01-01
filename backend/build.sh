@@ -5,7 +5,7 @@
 #   bash backend/build.sh                # fetch what is missing, configure, build, stage
 #   bash backend/build.sh --no-stage     # build only
 #
-# Linux, WSL, or Git Bash on Windows (docs/BUILDING.md has the full list of prerequisites).
+# Linux, WSL, or Git Bash on Windows (guide/upstream/BUILDING.md has the full list of prerequisites).
 # Environment, all optional:
 #   ANDROID_NDK_ROOT  the NDK (default: <Android SDK>/ndk/27.2.12479018, the version it is tested with)
 #   NM_QAIRT_SDK      a full QAIRT 2.49.0.260730 install; without it fetch_qairt.py fetches the ~3 MB needed.
@@ -31,7 +31,7 @@ die() { echo "!! $*" >&2; exit 1; }
 # --- tools ------------------------------------------------------------------------------------
 export PATH="$HOME/.cargo/bin:$PATH"
 for t in git cmake ninja cargo patch; do
-    command -v "$t" >/dev/null || die "$t is not on PATH (docs/BUILDING.md, Prerequisites)"
+    command -v "$t" >/dev/null || die "$t is not on PATH (guide/upstream/BUILDING.md, Prerequisites)"
 done
 PY=""
 for p in python3 python; do

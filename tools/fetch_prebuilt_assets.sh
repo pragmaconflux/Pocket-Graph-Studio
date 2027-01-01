@@ -12,7 +12,7 @@
 #   bash tools/fetch_prebuilt_assets.sh
 #
 # Rebuilding them instead: the skels come out of .github/workflows/dit-engine.yml (Hexagon SDK in a
-# container) with the patch series in backend-patches/dit/series; see docs/BUILDING.md. Both are optional:
+# container) with the patch series in backend-patches/dit/series; see guide/upstream/BUILDING.md. Both are optional:
 # without the skels the DiT models cannot run on the NPU, without the canary the NPU video route
 # stays off; everything else works.
 set -euo pipefail

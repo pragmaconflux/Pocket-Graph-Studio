@@ -1,0 +1,142 @@
+# Inpaint
+
+> **Nightmare Mobile archive** · This page describes the original project. For Pocket Graph Studio, use the [current guide](../../../docs/GUIDE.md) or [build instructions](../../../docs/BUILDING.md).
+
+*Paint over part of a photo and only that part is re-imagined.*
+
+**Nodes:** Prompt and Image → Inpaint → Output.
+
+Remove something, replace it, change clothes, fix a face, or extend the photo past its edges
+(outpainting).
+
+## Steps
+
+1. **Flows → Inpaint: paint an area to redo.**
+2. Tap the **image** node and choose the photo.
+3. Tap the **Inpaint** node. Its sheet shows small pictures: **Crop**, **Mask** and **Draw**.
+4. Tap **Mask** and paint over what you want redone (details below). Pull the window down to
+   close it.
+5. Write the prompt: describe **what should be in the painted area**, in the context of the
+   whole picture. `a red leather jacket` rather than `change the jacket`.
+6. Optional: tap **Draw** and paint, inside the masked area, what should be there in its colours and rough
+   shape (a red blob where a red scarf should go). The repaint follows it. The drawing is on the image node, so
+   it shows on that node too.
+7. **Run.**
+
+<div class="screens" markdown>
+<figure markdown>
+  ![The Inpaint node's sheet](../img/inspector-inpaint.png){ .screen }
+  <figcaption>The sheet: Crop and Mask, with the settings below.</figcaption>
+</figure>
+<figure markdown>
+  ![The mask editor](../img/inpaint-popup-mask.png){ .screen }
+  <figcaption>The mask editor. Red is what gets repainted.</figcaption>
+</figure>
+</div>
+
+## Which model to use
+
+Any SD 1.5, SDXL or Anima model inpaints. **AbsoluteReality Inpaint** (in Models → SD 1.5) is
+a dedicated inpainting model: it sees the hole and the pixels around it, so the new part fits
+better, especially for large areas. Use it when you can. An SD 1.5 Swap or SDXL Swap model
+converted in npuforge with **Inpaint** ticked is one too.
+
+**FLUX.1 Fill dev** is the inpainting model of the DiT families: like AbsoluteReality Inpaint it sees the hole and the
+pixels around it, so it can fill a large area (remove a person, add a window) and the new part fits. It runs at Denoise
+1.0 and opens only in Inpaint. Describe what should be there (`a red wooden door`), not a change. 8 Elite or newer, 12 GB.
+
+**Z-Image**, **Qwen Image**, **Krea 2**, **Anima DiT**, **FLUX.1 dev** and **MOSS-Image** inpaint as well, by redrawing the area around your
+mask at the **Denoise** strength and blending the result back along the mask. They do not see
+the hole the way an inpainting model does, so they are best for changing what is there
+(Denoise 0.5–0.8) rather than filling a large empty area.
+
+**FLUX.2 Klein** inpaints as an edit: write the change as an instruction (`make the jacket red`), not a
+description. It edits the area around your mask and only the masked part is pasted back, so everything
+outside the mask stays exactly as it was. Its **Denoise** starts at 1.0, the full edit, as on Image edit; lower values make Klein start from your picture too, which tends to keep it as it is. Try it.
+
+## The mask editor
+
+| tool | does |
+|---|---|
+| 🖌 **Paint** | Paint the area to redo. Pinch to zoom in for precise edges |
+| **Erase** | Remove paint |
+| ↶ ↷ | Undo / redo a stroke |
+| ◑ **Invert** | Swap painted and unpainted: "redo everything except this" |
+| 🖼 **Mask picture** | Load a black-and-white picture as the mask: white is redone, black is kept. Paint on top to add to it; tap it again to remove it |
+| **Clear** | Remove all paint (and the mask picture) |
+| **Size** | Brush size in pixels |
+
+The line under the tools says how much of the picture is covered. In the Advanced view every Inpaint node also has a
+**mask** input: wire any picture into it (white = redo, black = keep), for example a mask made by another node.
+
+### Tap to select
+
+Switch on **Enable tap to select** in the Inpaint sheet (the first time, it offers an 87 MB
+download). In the mask editor, tap an object and the mask follows its outline. Tap it again
+to take more of it, and once more to let it go. This is Segment Anything 2.1, running on the
+phone's CPU.
+
+**Save cut-out** under the editor saves what is selected with its background removed: a PNG
+with a transparent background in your gallery, cropped to the selection, for stickers or to
+paste onto something else.
+
+### Mask the subject
+
+On an 8 Gen 3 or newer with 12 GB of RAM, the mask editor has a **sparkle** button. Tap it and
+**RMBG 3.0** finds the photo's subject, people, animals or things, and masks all of it, with hair
+and other soft edges kept soft. It takes about 2 minutes the first time on each photo (it is an 8B
+model; download **RMBG 3.0** in **Models** first, 4.9 GB beside Fibo 2.0 Edit Turbo). Tap it again to
+take the mask away, or **Invert** to repaint the background instead of the subject. **Save
+cut-out** saves the subject with its background removed. To do only that, use the
+[Remove background](remove-background.md) flow.
+
+### Auto mask
+
+Switch on **Enable auto mask** (a 29 MB download) and chips appear in the mask editor:
+**Clothes**, **Face**, **Hair**, **Shoes**, **Bag**. Tap one and that part of the person is
+masked. The flow **remembers** the choice and masks every new photo by itself. For example a
+clothes-swap flow where you only change the photo and press Run.
+
+After a tap or a pick, **Grow** widens or narrows the selected area, and **Feather** softens its
+edge.
+
+### Layout boxes (MOSS-Image)
+
+With a **MOSS-Image** model, the Inpaint node has a **Layout** tab. Draw a box on your photo where
+each new thing should go and say what it is (an object, a character, or text with its exact words).
+Every box is repainted, so the boxes are the mask: you do not have to paint anything. Describe the
+whole edited picture in the prompt. The first box sets **Denoise** to 1 and a light **Feather**,
+which give the cleanest edits. Boxes can overlap what is already there: a title box placed over a
+tree comes out woven through its branches.
+
+## Only masked, and Stitch to original image
+
+- **Only masked** (on by default): the model works on a crop around your mask rather than the
+  whole photo, so the painted area gets far more detail. Leave it on for small areas.
+- **Stitch to original image** (off by default): off, the result is the frame you chose; on, the
+  repainted area is pasted back into the original photo, at the photo's own size. Outpainting
+  grows the picture up to 2048 pixels on its longer side (or the photo's own size, if that is
+  bigger); past that, the extended picture comes back scaled down to fit.
+
+## Outpainting: extending the photo
+
+In the **Crop** view you can zoom *out* past the photo's edges (up to twice its area). The empty
+part is generated. What fills it before generation is the **Pad** choice:
+
+| pad | use it for |
+|---|---|
+| **Black** | Plain extension; the model invents everything |
+| **Blur** | The photo's own edges, blurred: a smoother start for scenery |
+| **Green** (`#00FF00`) | Outpaint LoRAs trained on a green screen |
+
+<figure markdown>
+  ![Framing past the photo's edge](../img/inpaint-popup-crop.png){ .screen }
+</figure>
+
+## Tips
+
+- Paint a little **beyond** the edge of the thing you are replacing, so the model can blend it.
+- If the result ignores your prompt, raise **denoise**; if it changes too much around the edge,
+  lower it or tighten the mask.
+- To paste in a real object from another photo instead of generating one, see
+  [Add Objects](add-objects.md).

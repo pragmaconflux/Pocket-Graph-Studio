@@ -195,7 +195,7 @@ object UpscalerCatalog {
         ),
         // ⭐⭐ GitHub #189: two full ESRGANs (RRDB 23 blocks) that keep grain and texture, where the built-ins are
         // denoising Lite/compact nets. Files unchanged on our HF ([HOSTED]), pinned by the SHA-256 OpenModelDB
-        // publishes; CC BY-NC-SA 4.0, credited in `guide/pages/credits.md` and NOTICE. Run by the DiT engine
+        // publishes; CC BY-NC-SA 4.0, credited in `guide/upstream/credits.md` and NOTICE. Run by the DiT engine
         // (`.pth`, backend 054), the route an imported ESRGAN takes.
         UpscalerSpec(
             id = "upscaler_remacri",

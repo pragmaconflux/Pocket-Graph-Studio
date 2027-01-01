@@ -1,5 +1,5 @@
 # Builds the C++ backend (libstable_diffusion_core.so) from backend/ on a clean Linux runner, the way
-# docs/BUILDING.md describes it: vendor sources at their pinned commits (backend/deps.lock), the QAIRT
+# guide/upstream/BUILDING.md describes it: vendor sources at their pinned commits (backend/deps.lock), the QAIRT
 # 2.49 headers and SampleApp fetched from Qualcomm and checked against backend/qairt-*.sha256, NDK
 # 27.2.12479018, rustc 1.91.0.
 #
