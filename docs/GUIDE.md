@@ -116,6 +116,14 @@ Upscaling alone makes a picture bigger. To add detail, redraw first and enlarge 
 
 Faces and hands are found by detectors inside the app. Feet are estimated from the leg position, so cropped legs and unusual poses can be missed.
 
+### Finishing edits on the Snapdragon Galaxy S24+
+
+In the [S24+ detail build](HISTORY.md#galaxy-s24-detail-build), set **CFG** to **1**, connect the same negative prompt to Negative Subtract and KSampler, and try **0.15** for the subtraction amount. Connect Negative Subtract's output to KSampler's positive input. Above CFG 1, Studio uses standard negative guidance and ignores the subtraction amount.
+
+For a full-body portrait, connect **VAE Decode → Upscale Image → Face / Hand / Foot Detail → Sharpen Detail → Save Image**. Use the base KSampler for the detail node's settings. Negative Subtract runs on the base image. The detailer redraws the selected crops with its regular settings. Choose **Face + hands + feet** and **All** to include every detected area.
+
+Keep the seed fixed and change only scale or sharpening to reuse the decoded base. Look for **Base image cached** in the results. Changing a prompt, seed, subtraction amount or model starts a fresh render. Reuse is temporary and can be lost under memory pressure. Face-only mode can also reuse an identical crop. All-target mode still redraws the detected areas.
+
 ## What each node does
 
 | Node | Use |

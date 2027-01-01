@@ -88,7 +88,11 @@ internal fun StudioGraph.mainSampler():StudioNode {
     error("Check the sampler wiring.")
 }
 internal fun StudioGraph.pipeline():StudioPipeline = executionPlan
-internal fun StudioGraph.buildPipeline():StudioPipeline {
+internal fun StudioGraph.buildPipeline(
+    allowSharedDetail: () -> Boolean = {
+        StudioBaseImageCache.supportsFace(DeviceProbe.caps().arch, android.os.Build.MODEL)
+    }
+):StudioPipeline {
     val resolvedGraph=unroute()
     val g=if(resolvedGraph.nodes.none{it.skipped})resolvedGraph else StudioGraph(resolvedGraph.nodes.map{n->
         when{
@@ -274,7 +278,17 @@ internal fun StudioGraph.buildPipeline():StudioPipeline {
                 walk(source(n,"image"))
                 val settings=source(n,"settings")
                 if(main==0)main=settings.id
-                add(n,plan(settings,null).let{if(first!=null)it.copy(layout="",rescale=0.0,taper=false) else it})
+                val pass=plan(settings,null)
+                // Negative Subtract runs in the base sampler's isolated process.
+                // A detail crop sharing that sampler uses the ordinary image-edit engine.
+                // Keep rejecting subtraction explicitly wired to a separate edit sampler.
+                val sharedDetail = n.kind == StudioType.DETAIL && pass.subtraction > 0.0 &&
+                    photo == null && settings.id == main && first?.subtraction == pass.subtraction &&
+                    allowSharedDetail()
+                add(n, if(first == null) pass else pass.copy(
+                    layout="", rescale=0.0, taper=false,
+                    subtraction=if(sharedDetail) 0.0 else pass.subtraction
+                ))
             }
             else -> error("Connect a supported image path to the output.")
         }

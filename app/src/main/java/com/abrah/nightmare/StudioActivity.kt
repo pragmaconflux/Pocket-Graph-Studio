@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.system.Os
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -78,7 +79,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     val recovery=StudioRecovery(app)
     var canResume by mutableStateOf(recovery.available())
     private var pendingResume:StudioGraph?=null
-    override fun onCleared(){stopImageTest=true;stageCache.clear();chat.cancel();super.onCleared()}
+    override fun onCleared(){stopImageTest=true;trimCache();chat.cancel();super.onCleared()}
     val chat=StudioChat(app,viewModelScope){job->exclusive { job() }}
     val stream by lazy {
         StreamCore(app, viewModelScope, { ops }) { task ->
@@ -90,6 +91,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     }
     private suspend fun exclusive(job: suspend () -> Unit){
         check(!busy && !importing && !releasing && !LabEdit.running && !LabShared.working.get()){"Wait for the active job."}
+        baseImageCache.clear()
         releasing=true
         try{
             withContext(Dispatchers.IO){
@@ -187,7 +189,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         val begin=android.os.SystemClock.elapsedRealtime()
         var lastSevere=begin
         val previous=status
-        stageCache.clear()
+        trimCache()
         try{
             while(true){
                 check(!stopped){"cancelled"}
@@ -260,7 +262,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             if(!fast || samples%2==0)runCatching {
                 val stats=StudioStats.read(app)
                 StudioMetrics.current?.sample(stats)
-                if(stats.mb<2000 || stats.thermalLevel>=3)stageCache.clear()
+                if(stats.mb<2000 || stats.thermalLevel>=3)trimCache()
             }
             if (samples++ % (if(fast)20 else 10) == 0) stats("During")
             if(fast)runCatching{
@@ -480,6 +482,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     var stageImages by mutableStateOf(emptyList<Pair<String,android.graphics.Bitmap>>())
     var measurements by mutableStateOf(emptyList<String>())
     private val stageCache = StudioStageCache()
+    private val baseImageCache = StudioBaseImageCache()
     val library = StudioLibrary(File(app.filesDir, "studio/workflows"))
     var graph by mutableStateOf(recover())
         private set
@@ -508,10 +511,13 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
     private val ops by opsHolder
     private val engine by lazy { ApiCore(app, ops, "studio") }
 
-    fun trimCache()=stageCache.clear()
+    fun trimCache(){
+        stageCache.clear()
+        baseImageCache.clear()
+    }
     fun release(clear: Boolean) {
         if (busy || releasing || importing || LabEdit.running) return
-        if(clear)stageCache.clear()
+        if(clear)trimCache()
         releasing = true
         status = "Unloading…"
         viewModelScope.launch {
@@ -956,11 +962,12 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                     fraction = 1f
                 }
             } catch (e:OutOfMemoryError) {
-                stageCache.clear()
+                trimCache()
                 status="Stopped";notice="Out of memory. Try 512 px tiles or a lower scale."
                 failed?.invoke("Failed: memory")
                 track("Stopped due to memory pressure.")
             } catch (e: Exception) {
+                baseImageCache.clear()
                 failed?.invoke(if(stopped || failureKind(e)=="cancelled")"Stopped by user" else "Failed: ${failureKind(e)}")
                 track("Stopped at $status · ${failureKind(e)}")
                 status = "Stopped"
@@ -1007,6 +1014,34 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         }
     }
     private val tileProgress=Regex("""(\d+)\s*/\s*(\d+)""")
+    private fun baseImageKey(pipe: StudioPipeline, overrides: Map<String,File>): StudioBaseImageCache.Key? {
+        val p = pipe.first
+        // Keep experimental routes and input files outside the pinned MOSS pack out of this cache.
+        val caps = DeviceProbe.caps()
+        if (!StudioBaseImageCache.supports(caps.arch, pipe, android.os.Build.MODEL) || !caps.qualcomm || Prefs.contentFilter ||
+            BackendProcess.diagnosing || BackendProcess.diagnosticEnv.isNotEmpty()) return null
+        return runCatching {
+            if (StudioStats.read(app).let { it.mb < 2000 || it.thermalLevel >= 3 }) return null
+            val model = ModelCatalog.byId(PocketPack.MODEL) ?: return null
+            if (DitRoute.gpu(model, caps) || DitRoute.hexAnima(model, caps)) return null
+            val stock = model.ownDir(app)
+            val shared = LabShared.active
+            shared?.check()
+            // Each queue recreates the selected model view, including its tokenizer copy.
+            // Use the source files and verified descriptors so those copies cannot invalidate a hit.
+            val stamps = LabShared.NAMES.mapIndexed { i, name ->
+                val override = overrides[name]
+                if (override == null && shared != null && name != "tokenizer.json") shared.info(i)
+                else {
+                    val stat = if (override != null) StudioFiles.openWeight(app, override).use { Os.fstat(it.fileDescriptor) }
+                    else Os.stat((shared?.tokenizer ?: File(stock, name)).path)
+                    StudioFileCheck.Stamp(stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime,stat.st_ctime).key()
+                }
+            }
+            StudioBaseImageCache.Key(p.copy(prefix = ""), stamps, compact, DitRoute.effective(model, caps),
+                BackendProcess.hmxEnv(model, caps), Prefs.ditSpectrum)
+        }.getOrNull()
+    }
     private fun saveExtra(bitmap:android.graphics.Bitmap,prefix:String){
         val tmp=File.createTempFile("studio-extra-", ".png",app.cacheDir)
         try{
@@ -1052,18 +1087,34 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
         }
         var checkpointOwned=resuming
         var canWrite=pipe.save && tuning.checkpoints
+        val faceFast = StudioBaseImageCache.supportsFace(DeviceProbe.caps().arch, android.os.Build.MODEL)
+        fun faceStage(stage: Int): Boolean {
+            val node = post.getOrNull(stage)?.node ?: return false
+            return node.kind == StudioType.DETAIL && node.value("detect") == "Face"
+        }
         fun checkpoint(stage:Int,crops:CropCursor?,pixels:android.graphics.Bitmap){
             if(!canWrite)return
             try{
                 val began=android.os.SystemClock.elapsedRealtime()
-                val bytes=recovery.save(snapshot,stage,crops,pixels)
+                val faceCheckpoint = faceFast && (faceStage(stage) || faceStage(stage - 1))
+                val bytes=recovery.save(snapshot,stage,crops,pixels,faceCheckpoint)
                 StudioMetrics.current?.apply{checkpoints++;checkpointBytes+=bytes;elapsed("CHECKPOINT",began)}
                 checkpointOwned=true;canResume=true
             }catch(e:Exception){canWrite=false;track("Checkpoint unavailable · "+e.javaClass.simpleName)}
         }
+        val baseKey = if (!resuming && started == 1 && next == null && probeJobs.isEmpty())
+            baseImageKey(pipe, overrides) else null
+        val finishing = if (baseKey == null) emptyList() else post.map { StudioBaseImageCache.Finish(it) }
+        if (baseKey == null) baseImageCache.clear()
+        val reusedBase = baseKey?.let { baseImageCache.take(it, finishing) }
         var image=when{
             cursor!=null->requireNotNull(cursor.bitmap)
             pipe.load!=null->readPhoto(app,pipe.load)
+            reusedBase!=null->{
+                StudioMetrics.current?.cached=true
+                track("Reused exact decoded v75 base for finishing edits")
+                reusedBase
+            }
             classic->{
                 check(!Prefs.contentFilter){"The active content filter is unavailable on experimental checkpoints."}
                 check(RunLock.tryAcquire("studio-cpu")){"Wait for the current render."}
@@ -1087,6 +1138,10 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                 try{renderWithPolicy(snapshot,pipe)}finally{StudioNative.clear(app,waiting>0 && !stopped && pipe.guides.isNotEmpty())}
             }
         }
+        if (reusedBase == null && baseKey != null) {
+            if (baseKey == baseImageKey(pipe, overrides)) baseImageCache.store(baseKey, finishing, image)
+            else baseImageCache.clear()
+        }
         stagedBefore=null
         val startMs=android.os.SystemClock.elapsedRealtime()-start
         measurements=listOf(when{
@@ -1098,7 +1153,7 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
             if(pipe.load!=null || resuming)inputSize=image.width to image.height
             time(when{resuming->"RESTORE";pipe.load!=null->"LOAD";else->"GENERATION"},startMs/1000.0)
         }
-        if(!resuming && pipe.load==null)track("Native image returned for "+label)
+        if(!resuming && pipe.load==null && reusedBase==null)track("Native image returned for "+label)
         if(pipe.stages.isNotEmpty()){
             check(RunLock.tryAcquire("studio-chain")){"Wait for the model to become idle."}
             BackendIdle.begin()
@@ -1174,7 +1229,9 @@ internal class StudioEngine(private val app: Application) : AndroidViewModel(app
                                 committedNextStage=true
                             }else checkpoint(stage,progress,pixels)
                         },
-                        {label->stageMarker(label);if(tuning.cool)optionalPause()})){partial,completed->
+                        {label->stageMarker(label);if(tuning.cool)optionalPause()},
+                        if (faceFast && baseKey != null && faceStage(stage) && step.settings?.adapters?.isEmpty() == true)
+                            baseImageCache else null)){partial,completed->
                         val now=android.os.SystemClock.elapsedRealtime()
                         if(live && !Prefs.contentFilter && !stopped && now-lastDraft>=800L){
                             lastDraft=now

@@ -198,8 +198,17 @@ internal fun refineDetails(c:Context,step:ImageStep,source:Bitmap,report:(String
                 val mask=keep(Bitmap.createBitmap(pixels,side,side,Bitmap.Config.ARGB_8888))
                 val matte=keep(Bitmap.createScaledBitmap(mask,size,size,true))
                 val tile=keep(LabEdit.sample(dest,RectF(x.toFloat(),y.toFloat(),(x+side).toFloat(),(y+side).toFloat()),size,size,false))
-                val redrawn=keep(worker.diffuse(tile,matte,prompt,strength,plan.seed,label))
+                val cache = progress?.faceCache?.takeIf { a.kind == "Face" }
+                val face = cache?.let { StudioBaseImageCache.Face(plan.copy(prefix = ""),prompt,strength) }
+                val hit = if (cache != null && face != null) cache.findFace(face,tile,matte) else null
+                val redrawn=keep(hit ?: worker.diffuse(tile,matte,prompt,strength,plan.seed,label))
                 check(!stop()){"cancelled"}
+                if (hit != null) {
+                    report("Detailer reused exact face tile")
+                    StudioMetrics.current?.signals?.add("Face tile reused")
+                } else if (cache != null && face != null) {
+                    cache.storeFace(face,tile,matte,redrawn)
+                }
                 val patch=keep(Bitmap.createScaledBitmap(redrawn,side,side,true))
                 LabBlend.merge(dest,patch,mask,x,y,0,0)
                 progress?.save?.invoke(dest,CropCursor(ordered,faces,index+1))

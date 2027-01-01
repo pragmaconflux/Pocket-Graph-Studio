@@ -6,7 +6,7 @@ Create and edit images offline on Android with **MOSS-Image**. Start with a read
 
 **[Download Studio 1.0.0-rc1 for Android](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v1.0.0-rc1/Pocket-Graph-Studio-1.0.0-rc1-streamcore-fast-debug.apk)** · [Install](#install) · [User guide](docs/GUIDE.md) · [Model files](docs/MODELS.md) · [Experimental video](#experimental-video) · [Release notes](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v1.0.0-rc1)
 
-> **Prerelease** · Choose the **streamcore-fast** APK. It is debug-signed for ARM64. Model weights are separate.
+> **Prerelease** · StreamCore Fast is the general RC1 build. For the Snapdragon Galaxy S24+, see [finishing edits and Negative Subtract](docs/GUIDE.md#finishing-edits-on-the-snapdragon-galaxy-s24) and [build details](docs/HISTORY.md#galaxy-s24-detail-build). Both ARM64 builds are debug-signed. Model weights are separate.
 
 ## Sample pictures
 
@@ -23,7 +23,7 @@ The second and third images reused the prompt. A separate 1024 × 1024 test took
 
 Studio requires Android 12 or newer. Testing covers the Snapdragon **Galaxy S24+** (8 Gen 3) and **Galaxy S26 Ultra** (8 Elite Gen 5). The smallest tested configuration had 12 GB of RAM.
 
-1. [Download the latest prerelease APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v1.0.0-rc1/Pocket-Graph-Studio-1.0.0-rc1-streamcore-fast-debug.apk) and open it on the phone. For an update, save any open preview first and install over your existing copy. Uninstalling deletes private app data.
+1. Choose the [general RC1 APK](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/download/v1.0.0-rc1/Pocket-Graph-Studio-1.0.0-rc1-streamcore-fast-debug.apk) or the [Galaxy S24+ detail build](docs/HISTORY.md#galaxy-s24-detail-build) and open it on the phone. For an update, save any open preview first and install over your existing copy. Uninstalling deletes private app data.
 2. For image generation, get the [five MOSS files](docs/MODELS.md#required-pack) and put them together in **Download/MOSS-S24**. The folder takes 9.46 GB. Already have the folder? Keep using it.
 3. In Studio, tap **Use MOSS-S24 in place** and select the folder. This keeps one copy of the model.
 4. Open **Advanced Prompt**, describe your image and tap **Generate**. The starter workflow makes a 512 × 512 image. Find saved pictures in **Pictures/PocketGraphStudio**.

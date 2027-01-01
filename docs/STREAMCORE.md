@@ -217,6 +217,45 @@ In the S26 Ultra lantern test at 1024 × 1024, the second seed took 40.218 secon
 
 With independent reuse enabled, the same second seed took 33.596 seconds and both embeddings were reused. Changing the lantern from brass to silver kept only the unchanged negative embedding. Text encoding for that edit went from 3.46 to 2.51 seconds, and the complete render went from 37.580 to 36.592 seconds. All three images matched the corresponding uncached outputs pixel for pixel. The series ended at 31.0 °C. Each figure is from a single trial.
 
+### Reusing a decoded MOSS image on Hexagon v75
+
+Run one fixed-seed MOSS image, then change only a finishing node such as Neural upscale or Sharpen. Studio can reuse the decoded image and run the new finishing steps. The results table reports **base image reused**. The stock encoder and a verified Huihui encoder are supported. Changing the prompt, seed, sampling settings, weights or processor requires a new base. References, extra adapters, multi-image queues and checkpoint recovery skip this optimization. The v81 renderer keeps its existing behavior.
+
+Studio keeps one private ARGB copy in memory, up to 8 MiB. At 896 × 1152 it takes about 3.94 MiB. Clearing the render cache, memory pressure or severe heat can discard the copy. The cache adds no image files.
+
+On the Snapdragon Galaxy S24+ (SM-S926, Hexagon v75), this also works after Negative Subtract at CFG 1. The first render must receive the engine's subtraction confirmation. Keep both prompts, the subtraction amount and the seed fixed when editing upscale or sharpening. Changing any of them runs generation again. An unchanged workflow also requests a fresh render. This does not change how the native engine handles subtraction or enable it on refinement passes.
+
+For a preview-only device check, use the MOSS instrumentation mode with `-e subtractFinishing true -e permission confirmed` and prompt history off. It uses the stock encoder, an 896 × 1152 base, four steps, CFG 1 and subtraction 0.15. The check returns to Neural 3× and sharpen 0.35 after each edit and compares every pixel to the fresh preview. It does not save gallery images.
+
+One SM-S926U run with Neural on CPU took 50.0 s for the fresh preview, 5.6 s after switching from 2× back to 3× and 5.7 s after restoring sharpening from 0.20 to 0.35. Both restored 2688 × 3456 previews matched the fresh pixels exactly. The cached base took 5–13 ms across the four edits. These times exclude gallery saving and Face Detail.
+
+To check a finishing edit, render Neural 2×, change to Neural 3× and generate again. Repeat 3× without editing the workflow. Compare the two **3×** results. Confirm the first reports reuse and the second shows fresh sampling and decoding times. Compare decoded pixels, check whether Face Detail redrew a crop on both runs, and record the starting temperature for each.
+
+### Face Detail on the Snapdragon Galaxy S24+
+
+When Face / Hand / Foot Detail shares the base KSampler, keep the existing settings wire connected. At CFG 1 with Negative Subtract enabled, the first text-to-image pass applies the selected amount once. The detailer uses the resulting pixels and ordinary crop settings. It does not subtract the prompt again. The saved graph keeps its original wiring and parameters. A separate edit sampler, photo refinement and High-res Refine still reject active subtraction.
+
+To include the shared detailer in the preview check above, add `-e sharedDetail true`. This variant requires the verified Huihui encoder and renders a full-body Advanced Prompt portrait. A Neural loader feeds Upscale Image, followed by Face / Hand / Foot Detail with all targets, then Sharpen Detail. This check keeps Neural at 3× and varies sharpening. With all targets enabled, editing sharpening can reuse the base but the detailer still processes the detected areas.
+
+In a separate full-body preview on the SM-S926U, the detailer processed one face, two hands and two feet. The workflow used Huihui, 896 × 1152, four steps, CFG 1, subtraction 0.15, Neural 3× on CPU and a requested detail tile of 768 px. Studio reported 129.8 s for 2688 × 3456, including 43.3 s for the base, 4.5 s for upscale, 81.1 s for detail and 0.8 s for sharpening. This was one run without gallery saving. The number of detected areas affects timing.
+
+The SM-S926 series with Hexagon v75 uses lossless WebP for supported Face Detail recovery checkpoints. Studio can still read PNG checkpoints and falls back to PNG if encoding fails. Gallery images remain PNG.
+
+For a fixed-seed image with **Detect** set to **Face**, try editing Sharpen after Face Detail. Studio repeats detection and blending. It can skip diffusion for the last face if the sampled input, mask, prompt, strength and generation settings all match. The event log reports **Detailer reused exact face tile** on a hit. Changing the scale before Face Detail normally changes the crop pixels and requires a new redraw.
+
+The input tile, mask and redrawn tile occupy 4.69 MiB together at 640 × 640. Their combined limit is 8 MiB in addition to the base copy. Evicting the base releases the tiles. To verify the path, compare an edit against the same settings rendered from scratch and check the decoded pixels, the edit tile count and the checkpoint time.
+
+The S24+ test used Huihui, 896 × 1152, four Euler steps, CFG 1, Neural 3× and one face at strength 0.32. The effective tile was 640 px. Each build rendered a fresh portrait, then changed only Sharpen from 0.35 to 0.30. Both pairs of 2688 × 3456 outputs had identical decoded pixels across builds. Each run wrote four checkpoints.
+
+| Single trial | Face Detail | Total | Sampled peak app PSS |
+| --- | ---: | ---: | ---: |
+| Fresh, previous build | 38.7 s | 103.1 s | 548 MiB |
+| Fresh, optimized | 26.6 s | 86.4 s | 605 MiB |
+| Sharpen edit, previous build | 29.7 s | 45.3 s | 489 MiB |
+| Sharpen edit, optimized | 4.3 s | 13.2 s | 880 MiB |
+
+Checkpoint time across the fresh render fell from 21.7 s to 3.0 s. The face model still ran on that render. Only the matching edit skipped it. Temporary encoding allocations can exceed the size of the retained tiles. App PSS excludes the separate inference process.
+
 ## Local packs
 
 FastH3 needs its own first row plus all four shared rows, totaling 17,527,788,344 bytes. Reference needs its three rows plus all four shared rows, totaling 20,300,801,568 bytes. When FastH3 is installed and verified, a separate Reference folder containing just the three Reference rows works as an add-on. Studio borrows the other four files from FastH3. This needs 14,356,553,832 more bytes. Keep FastH3 installed. Two separate full packs use 37.83 GB and the shared arrangement uses 31.88 GB. Leave another 1 GiB for import and more for long clips. Do not put the two files named `dit.gguf` in the same folder.
@@ -452,6 +491,8 @@ Run the 1024 image series in `moss` mode once normally and once with `-e project
 ### MOSS sampling profile
 
 Use `-e profile true` in `moss` mode to collect operation timings for each image. Run `python tools/stream_report.py --moss-profile run.log` to rank the measured operations. Each percentage uses that image’s measured sampling time on the accelerator. CPU work, loading, waiting, prompt encoding and decoding are outside that total. The collector subtracts earlier images if the same process stays alive and resets when the backend restarts. Use a separate run with profiling disabled to measure ordinary generation time.
+
+Pass `-e expectedArch 75` for an S24+ experiment or `-e expectedArch 81` for an S26 Ultra experiment. The test checks the detected Hexagon architecture before applying its diagnostic options or rendering. Specify `adb -s SERIAL` if multiple devices are connected. The architecture check is in the instrumentation runner and does not change regular Studio renders.
 
 ### Decoder comparisons
 

@@ -2,13 +2,21 @@
 
 For the current Android download see [Install Studio](../README.md#install). Older entries describe when features were introduced. Settings, defaults and model support have changed since those builds.
 
+## Galaxy S24+ detail build
+
+Look for `Pocket-Graph-Studio-1.0.0-rc1-S24-Subtract-Detail.apk` in [GitHub Releases](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases). It uses the same Android package, version code 802 and debug signing certificate as StreamCore Fast. Save any open preview and install over RC1 to keep your workflows and settings.
+
+SHA-256 `64d4e8231f3c2ac8e74582ec4c84079cba0510ff50b601c5a3e745dacd7bd850`
+
+The Snapdragon S24+ can share one sampler between Negative Subtract and Face / Hand / Foot Detail. Finishing edits can reuse the decoded base. Face-only edits can also reuse an identical face tile. The Galaxy S26 Ultra keeps its existing rendering path. See [setup](GUIDE.md#finishing-edits-on-the-snapdragon-galaxy-s24) and [measurements](STREAMCORE.md#reusing-a-decoded-moss-image-on-hexagon-v75).
+
 ## 1.0.0-rc1
 
 Three debug builds share [this prerelease](https://github.com/pragmaconflux/Pocket-Graph-Studio/releases/tag/v1.0.0-rc1). The filenames distinguish them. GitHub's automatic source archives point to the original tag.
 
 | APK name contains | Changes | Matching source |
 | --- | --- | --- |
-| **streamcore-fast** · current | Faster image queues and experimental video with 10-second presets, continuous speech controls and quick resizing | [e3273129](https://github.com/pragmaconflux/Pocket-Graph-Studio/tree/e3273129eb40912fdd7ca9dd7ce6f3a5845ae841) |
+| **streamcore-fast** · general RC1 | Faster image queues and experimental video with 10-second presets, continuous speech controls and quick resizing | [e3273129](https://github.com/pragmaconflux/Pocket-Graph-Studio/tree/e3273129eb40912fdd7ca9dd7ce6f3a5845ae841) |
 | streamcore-audio | Portrait 720p, audio decoder controls and shorter final parts | [520e95b2](https://github.com/pragmaconflux/Pocket-Graph-Studio/tree/520e95b284b1c7c97c7260ebf6e6f10141d9b818) |
 | video-controls | Original candidate with manual duration and resolution controls | [v1.0.0-rc1](https://github.com/pragmaconflux/Pocket-Graph-Studio/tree/v1.0.0-rc1) |
 

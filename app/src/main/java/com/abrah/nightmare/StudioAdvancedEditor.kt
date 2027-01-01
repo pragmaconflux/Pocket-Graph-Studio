@@ -288,7 +288,14 @@ private val accent=StudioChrome.mint
         SelectionContainer{Text(out.text.ifBlank{"Fill in any field to begin."},fontSize=14.sp)}
         PromptMeter(out.text,vm)
         val review=remember(graph,p,ins){
-            runCatching{promptReview(graph.replace(node.copy(params=p,ins=ins)).pipeline().first)}
+            runCatching{
+                val pipe = graph.replace(node.copy(params=p,ins=ins)).pipeline()
+                val review = promptReview(pipe.first)
+                if (pipe.first.subtraction > 0 && pipe.stages.any {
+                        it.node.kind == StudioType.DETAIL && it.node.ins["settings"] == pipe.sampler
+                    }) review + "Negative Subtract applies to the base image. Detail crops use the regular refinement pass."
+                else review
+            }
                 .getOrElse{listOf(it.message?:"Check the active workflow.")}
         }
         review.forEach{Note(it)}

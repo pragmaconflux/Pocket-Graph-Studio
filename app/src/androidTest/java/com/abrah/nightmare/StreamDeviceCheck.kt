@@ -804,9 +804,165 @@ class StreamDeviceCheck : Instrumentation() {
         } finally { fromFile.recycle() }
     }
 
+    // Exercise Android's real codec without touching an interrupted workflow or a gallery image.
+    /** Compare two different finishing edits to the same fresh render. No gallery writes. */
+    private fun checkSubtractFinishing(activity: StudioActivity) {
+        check(options.getString("permission") == "confirmed")
+        check(StudioBaseImageCache.supportsFace(DeviceProbe.caps().arch, android.os.Build.MODEL))
+        check(!StudioHistory.enabled(targetContext)) { "Use this fixture with prompt history off." }
+        val power = checkNotNull(targetContext.getSystemService(android.os.PowerManager::class.java))
+        check(power.currentThermalStatus < 2 && (BatteryHeat.celsius(targetContext) ?: 99.0) < 38.0)
+        lateinit var studio: StudioEngine
+        runOnMainSync {
+            studio = ViewModelProvider(activity)[StudioEngine::class.java]
+            check(!studio.busy && !studio.releasing && !studio.importing)
+            studio.trimCache()
+        }
+        val original = studio.graph
+        val withDetail = options.getString("sharedDetail") == "true"
+        var start = StudioGraph.starter(PocketComfy.Plan(
+            "A brass lantern on a wooden table, a blue cloth, soft window light", 896, 1152, 170593567))
+        if (withDetail) {
+            val sheet = PromptSheet().set("s1.age", "35 years old").set("s1.gender", "man")
+                .set("s1.face", "brown eyes, a short beard and a gentle smile")
+                .set("s1.upper", "plain blue short-sleeved T-shirt").set("s1.lower", "tan knee-length shorts")
+                .set("s1.hands", "both hands open with relaxed, separated fingers, palms facing the camera")
+                .set("s1.feet", "barefoot, both feet flat on the floor with toes visible")
+                .set("scene", "Full-body studio photograph of Subject 1 standing alone, facing the camera, arms slightly away from his sides, feet shoulder-width apart. Frame his entire body from the top of his head to the tips of both feet, with a small margin above his head and floor visible below his toes. Neutral seamless gray backdrop, soft even lighting, sharp focus.")
+            val pos = start.index.getValue(start.samplerNode().ins.getValue("positive"))
+            val clip = start.index.getValue(pos.ins.getValue("clip"))
+            start = start.replace(pos.copy(kind = StudioType.ADVANCED,
+                params = StudioType.ADVANCED.defaults + ("builder" to sheet.json())))
+                .replace(clip.copy(params = mapOf("encoder" to StudioFiles.ENCODER_NAME)))
+        }
+        val sampler = start.samplerNode()
+        val negative = start.index.getValue(sampler.ins.getValue("negative"))
+        val exclusions = if (withDetail) "cropped head, cropped feet, hidden hands, extra fingers, fused fingers, extra limbs, shoes, socks, blur"
+            else "blur, low contrast, distorted shapes"
+        val base = start.replace(negative.copy(params = mapOf("text" to exclusions)))
+            .replace(sampler.copy(params = sampler.params + ("cfg" to "1"))).addSubtraction()
+        val sink = checkNotNull(base.saveNode())
+        fun render(label: String, scale: Int, sharpen: String, reuse: Boolean): android.graphics.Bitmap {
+            val loader = StudioNode(17, StudioType.SUPER, 0f, 0f, mapOf("upscaler" to "Neural"))
+            val up = StudioNode(18, StudioType.UPSCALE, 0f, 0f,
+                StudioType.UPSCALE.defaults + ("scale" to scale.toString()),
+                mapOf("image" to sink.ins.getValue("images"), "upscale_model" to loader.id))
+            val stages = mutableListOf(loader, up)
+            if (withDetail) stages.add(StudioNode(20, StudioType.DETAIL, 0f, 0f,
+                params = StudioType.DETAIL.defaults + mapOf("detect" to DETAIL_ALL, "tile" to "512", "target" to "All"),
+                ins = mapOf("image" to up.id, "settings" to sampler.id)))
+            val sharp = StudioNode(19, StudioType.SHARP, 0f, 0f,
+                StudioType.SHARP.defaults + ("sharpen" to sharpen), mapOf("image" to stages.last().id))
+            val graph = StudioGraph(base.nodes.filterNot { it.id == sink.id } + stages + listOf(sharp,
+                StudioNode(sink.id, StudioType.PREVIEW, 0f, 0f, ins = mapOf("images" to sharp.id))))
+            check(graph.compile().let { it.cfg == 1.0 && it.steps == 4 && it.subtraction == 0.15 })
+            check(graph.pipeline().stages.first().node.value("filter") == "Neural")
+            if (withDetail) {
+                val detail = graph.pipeline().stages.single { it.node.kind == StudioType.DETAIL }
+                check(detail.settings == graph.compile().copy(subtraction = 0.0))
+                check(detail.detailSheet != null && graph.compile().parts["encoder"] == StudioFiles.ENCODER_NAME)
+            }
+            val previous = studio.preview
+            val began = SystemClock.elapsedRealtime()
+            runOnMainSync {
+                check(studio.graph == original && !studio.busy)
+                studio.submit(listOf(graph))
+                check(studio.busy) { studio.notice ?: "Preview not submitted" }
+            }
+            await(480, { studio.status }, { studio.busy })
+            val elapsed = SystemClock.elapsedRealtime() - began
+            val result = checkNotNull(studio.preview)
+            check(previous !== result && studio.graph == original && studio.status.startsWith("Preview"))
+            check(result.width == 896 * scale && result.height == 1152 * scale)
+            report("Subtract $label ${elapsed}ms " + studio.measurements.joinToString(" / "))
+            check(studio.measurements.first().contains("cached") == reuse)
+            return result
+        }
+        try {
+            val fresh = render("fresh", 3, "0.35", false)
+            if (withDetail) {
+                val changed = render("sharpen20", 3, "0.20", true)
+                check(!fresh.sameAs(changed))
+                check(fresh.sameAs(render("sharpen35", 3, "0.35", true))) { "Full-body edit changed pixels" }
+                report("Full-body detail preview matched the fresh 2688x3456 image pixel for pixel")
+                return
+            }
+            render("scale2", 2, "0.35", true)
+            check(fresh.sameAs(render("scale3", 3, "0.35", true))) { "Scale edit changed pixels" }
+            val changed = render("sharpen20", 3, "0.20", true)
+            check(!fresh.sameAs(changed)) { "The sharpening edit had no effect" }
+            check(fresh.sameAs(render("sharpen35", 3, "0.35", true))) { "Sharpen edit changed pixels" }
+            report("Both edited previews match the fresh 2688x3456 image pixel for pixel")
+        } finally {
+            runOnMainSync { if (studio.busy) studio.stop() else studio.trimCache() }
+        }
+    }
+
+    private fun checkFaceCheckpoint() {
+        check(StudioBaseImageCache.supportsFace(DeviceProbe.caps().arch, android.os.Build.MODEL))
+        val dir = java.nio.file.Files.createTempDirectory(targetContext.noBackupFilesDir.toPath(), "face-test-").toFile()
+        val isolated = object : android.content.ContextWrapper(targetContext) {
+            override fun getNoBackupFilesDir() = dir
+        }
+        val recovery = StudioRecovery(isolated)
+        val graph = StudioGraph(listOf(StudioNode(1, StudioType.NOTE, 0f, 0f)))
+        val area = DetailArea("Face", 250f, 300f, 190f, 237f, 0.88f)
+        val cursor = CropCursor(listOf(DetailPick(area, true, 1)), listOf(area), 0)
+        val pixels = IntArray(640 * 640) { 0xff000000.toInt() or ((it * 7663) and 0xffffff) }
+        val image = android.graphics.Bitmap.createBitmap(pixels, 640, 640, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            for (fast in listOf(false, true)) {
+                recovery.save(graph, 1, cursor, image, fast)
+                java.io.DataInputStream(File(dir, "studio-recovery.bin").inputStream().buffered()).use { input ->
+                    RecoveryHeader.read(input)
+                    if (fast) {
+                        check(input.readInt() == 0x52494646) { "Expected RIFF" }
+                        var remaining = Integer.reverseBytes(input.readInt()) - 4
+                        check(input.readInt() == 0x57454250) { "Expected WebP" }
+                        // Extended WebP can include a VP8X header and ICC profile before VP8L.
+                        var lossless = false
+                        while (remaining >= 8) {
+                            val tag = input.readInt()
+                            val size = Integer.reverseBytes(input.readInt())
+                            check(size in 0..(remaining - 8))
+                            if (tag == 0x5650384c) {
+                                lossless = size > 0 && input.readUnsignedByte() == 0x2f
+                                break
+                            }
+                            check(tag != 0x56503820) { "Lossy VP8 payload" }
+                            val padded = size + (size and 1)
+                            check(input.skipBytes(padded) == padded)
+                            remaining -= 8 + padded
+                        }
+                        check(lossless) { "No lossless WebP payload" }
+                    } else check(input.readInt() == 0x89504e47.toInt()) { "Expected PNG" }
+                }
+                val restored = recovery.read(true)
+                val decoded = checkNotNull(restored.bitmap)
+                try {
+                    check(restored.graph == graph && restored.stage == 1 && restored.crops == cursor)
+                    val actual = IntArray(pixels.size)
+                    decoded.getPixels(actual, 0, 640, 0, 0, 640, 640)
+                    check(actual.contentEquals(pixels))
+                    report((if (fast) "Lossless WebP" else "PNG") + " restored exact face pixels and crop cursor")
+                } finally { decoded.recycle() }
+            }
+        } finally {
+            image.recycle()
+            recovery.clear()
+            check(dir.delete())
+        }
+    }
+
     override fun onStart() {
         try {
             val mode = options.getString("mode") ?: "setup"
+            if (mode == "faceCheckpoint") {
+                check(targetContext.packageName == "app.pocketgraph.studio.v75test")
+                checkFaceCheckpoint()
+                finish(0, Bundle().apply { putString("stream", "Face checkpoint check passed\n") })
+                return
+            }
             check(mode in listOf("moss", "resizeCheck", "sizeSupport", "sizeSweep", "scaleExport", "continuity", "portraitExport", "portrait720", "shortTail", "portrait", "duration", "setup", "verify", "serial", "auto", "draft", "parts", "pair", "reverse", "link", "stop", "recovery"))
             val activity = startActivitySync(Intent(targetContext, StudioActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as StudioActivity
@@ -818,6 +974,19 @@ class StreamDeviceCheck : Instrumentation() {
             if (mode == "moss") {
                 check(setup.ready) { "MOSS weights unavailable" }
                 check(options.getString("permission") == "confirmed")
+                if (options.getString("subtractFinishing") == "true") {
+                    checkSubtractFinishing(activity)
+                    finish(0, Bundle().apply { putString("stream", "Negative Subtract check passed\n") })
+                    return
+                }
+                options.getString("expectedArch")?.let { value ->
+                    val expected = requireNotNull(value.toIntOrNull()?.takeIf { it > 0 }) {
+                        "expectedArch must be a positive Hexagon architecture number"
+                    }
+                    check(setup.runtimeArch == expected) {
+                        "MOSS test requires Hexagon v$expected, found v${setup.runtimeArch}"
+                    }
+                }
                 val projection = (options.getString("projection") ?: "false").toBooleanStrict()
                 val prior = BackendProcess.diagnosticEnv
                 try {

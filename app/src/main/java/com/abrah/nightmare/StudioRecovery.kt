@@ -58,12 +58,27 @@ internal class StudioRecovery(c:Context){
     private val file=AtomicFile(File(c.noBackupFilesDir,"studio-recovery.bin"))
     fun available()=file.baseFile.isFile
     fun clear()=file.delete()
-    fun save(graph:StudioGraph,stage:Int,crops:CropCursor?,bitmap:Bitmap):Long{
+    fun save(graph:StudioGraph,stage:Int,crops:CropCursor?,bitmap:Bitmap,faceCheckpoint:Boolean=false):Long{
+        // BitmapFactory reads either encoding after the unchanged recovery header.
+        // For lossless WebP the quality argument selects compression effort.
+        if (faceCheckpoint && android.os.Build.VERSION.SDK_INT >= 30 &&
+            bitmap.config == Bitmap.Config.ARGB_8888 && bitmap.colorSpace?.isSrgb == true &&
+            bitmap.width in 1..16383 && bitmap.height in 1..16383) {
+            try {
+                return write(graph,stage,crops,bitmap,Bitmap.CompressFormat.WEBP_LOSSLESS,0)
+            } catch (_: Exception) {
+                // A codec failure leaves the previous atomic checkpoint intact. Retry with PNG.
+            }
+        }
+        return write(graph,stage,crops,bitmap,Bitmap.CompressFormat.PNG,100)
+    }
+    private fun write(graph:StudioGraph,stage:Int,crops:CropCursor?,bitmap:Bitmap,
+                      format:Bitmap.CompressFormat,effort:Int):Long{
         val stream=file.startWrite()
         try{
             val out=DataOutputStream(BufferedOutputStream(stream))
             RecoveryHeader.write(out,graph,stage,crops)
-            check(bitmap.compress(Bitmap.CompressFormat.PNG,100,out))
+            check(bitmap.compress(format,effort,out))
             out.flush()
             file.finishWrite(stream)
             return file.baseFile.length()
@@ -92,5 +107,6 @@ internal fun exitReport(c:Context,since:Long)=runCatching{
     "Android exit Â· $reason Â· status "+item.status+" Â· last RSS "+item.rss/1024+" MiB"
 }.getOrDefault("Exit history unavailable")
 
-internal class CropProgress(val cursor:CropCursor?,val save:(Bitmap,CropCursor)->Unit,val before:(String)->Unit)
+internal class CropProgress(val cursor:CropCursor?,val save:(Bitmap,CropCursor)->Unit,val before:(String)->Unit,
+                            val faceCache:StudioBaseImageCache?=null)
 
